@@ -27,6 +27,8 @@ func eventAddCmd() *cobra.Command {
 		categories    string
 		class         string
 		transp        string
+		busyFlag      bool
+		freeFlag      bool
 		priority      int64
 		rrule         string
 		timezone      string
@@ -129,6 +131,9 @@ Alarms default to ACTION=DISPLAY unless prefixed (e.g. EMAIL:-PT1H).`,
 				return err
 			}
 
+			if err := applyBusyFreeFlags(cmd, &transp, busyFlag, freeFlag); err != nil {
+				return err
+			}
 			if err := validateEventEnums(status, class, transp, priority); err != nil {
 				return err
 			}
@@ -373,7 +378,11 @@ Alarms default to ACTION=DISPLAY unless prefixed (e.g. EMAIL:-PT1H).`,
 	cmd.Flags().StringVar(&url, "url", "", "associated URL")
 	cmd.Flags().StringVar(&categories, "categories", "", "comma-separated categories (e.g. work,meeting)")
 	cmd.Flags().StringVar(&class, "class", "", "classification (PUBLIC, PRIVATE, CONFIDENTIAL; default: PUBLIC)")
+	cmd.Flags().StringVar(&class, "visibility", "", "alias for --class (public, private, confidential)")
+	_ = cmd.Flags().MarkHidden("visibility")
 	cmd.Flags().StringVar(&transp, "transparency", "", "free/busy visibility (OPAQUE=busy, TRANSPARENT=free; default: OPAQUE)")
+	cmd.Flags().BoolVar(&busyFlag, "busy", false, "mark as busy (alias for --transparency OPAQUE)")
+	cmd.Flags().BoolVar(&freeFlag, "free", false, "mark as free (alias for --transparency TRANSPARENT)")
 	cmd.Flags().Int64Var(&priority, "priority", 0, "priority 0-9 (0=undefined, 1=highest, 9=lowest)")
 	cmd.Flags().StringVar(&rrule, "recurrence-rule", "", "RFC 5545 recurrence rule (e.g. FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO,WE,FR, FREQ=MONTHLY;COUNT=12; alias: --rrule)")
 	registerRecurrenceAliases(cmd, &rrule, &exdates, &rdates)

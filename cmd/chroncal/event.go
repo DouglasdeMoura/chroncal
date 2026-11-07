@@ -22,6 +22,7 @@ alarms, attendees, attachments, and other iCalendar metadata.`,
 		eventListCmd(), eventGetCmd(), eventAddCmd(), eventUpdateCmd(),
 		eventRsvpCmd(), eventDeleteCmd(), eventSearchCmd(),
 		eventRestoreCmd(), eventPurgeCmd(), eventPurgeDeletedCmd(),
+		eventNextCmd(), eventPrevCmd(),
 	)
 	return cmd
 }

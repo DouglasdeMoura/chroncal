@@ -28,6 +28,8 @@ func eventUpdateCmd() *cobra.Command {
 		categories    string
 		class         string
 		transp        string
+		busyFlag      bool
+		freeFlag      bool
 		priority      int64
 		rrule         string
 		timezone      string
@@ -65,6 +67,12 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 			defer a.Close()
 			ctx := context.Background()
 
+			if err := applyBusyFreeFlags(cmd, &transp, busyFlag, freeFlag); err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("visibility") {
+				_ = cmd.Flags().Set("class", class)
+			}
 			// With --recurrence-id and a UID, the calendar names the
 			// series (see resolveEventOccurrence). Else it is the move
 			// target.
@@ -449,7 +457,11 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 	cmd.Flags().StringVar(&url, "url", "", "new URL")
 	cmd.Flags().StringVar(&categories, "categories", "", "new categories (comma-separated)")
 	cmd.Flags().StringVar(&class, "class", "", "new classification (PUBLIC, PRIVATE, CONFIDENTIAL)")
+	cmd.Flags().StringVar(&class, "visibility", "", "alias for --class (public, private, confidential)")
+	_ = cmd.Flags().MarkHidden("visibility")
 	cmd.Flags().StringVar(&transp, "transparency", "", "new free/busy visibility (OPAQUE=busy, TRANSPARENT=free)")
+	cmd.Flags().BoolVar(&busyFlag, "busy", false, "mark as busy (alias for --transparency OPAQUE)")
+	cmd.Flags().BoolVar(&freeFlag, "free", false, "mark as free (alias for --transparency TRANSPARENT)")
 	cmd.Flags().Int64Var(&priority, "priority", 0, "new priority (0-9)")
 	cmd.Flags().StringVar(&rrule, "recurrence-rule", "", "new recurrence rule (alias: --rrule)")
 	registerRecurrenceAliases(cmd, &rrule, &exdates, &rdates)

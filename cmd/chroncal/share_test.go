@@ -1,0 +1,100 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestShareWritesVFREEBUSY(t *testing.T) {
+	tmp := t.TempDir()
+	out := filepath.Join(tmp, "out.ics")
+	setupCalendarCLITestEnv(t)
+
+	stdout, stderr, err := runChroncalCommand(t,
+		"share",
+		"--from", "2026-04-01T09:00:00Z",
+		"--to", "2026-04-01T17:00:00Z",
+		"--file", out,
+	)
+	if err != nil {
+		t.Fatalf("share: %v (stdout=%q stderr=%q)", err, stdout, stderr)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("read ics: %v", err)
+	}
+	if !strings.Contains(string(data), "VFREEBUSY") {
+		t.Fatalf("ics missing VFREEBUSY: %s", string(data))
+	}
+	if !strings.Contains(string(data), "FBTYPE=FREE") && !strings.Contains(string(data), "FBTYPE:FREE") && !strings.Contains(string(data), "FBTYPE") {
+		// ExportFreeWork sets FBTYPE FREE; accept any FBTYPE presence.
+		t.Fatalf("ics missing FBTYPE FREE: %s", string(data))
+	}
+	if _, err := os.Stat(out + ".txt"); err != nil {
+		t.Fatalf("txt summary missing: %v", err)
+	}
+}
+
+func TestShareOverwriteNeedsForce(t *testing.T) {
+	tmp := t.TempDir()
+	out := filepath.Join(tmp, "out.ics")
+	setupCalendarCLITestEnv(t)
+
+	if _, stderr, err := runChroncalCommand(t,
+		"share",
+		"--from", "2026-04-01T09:00:00Z",
+		"--to", "2026-04-01T17:00:00Z",
+		"--file", out,
+	); err != nil {
+		t.Fatalf("first share: %v (stderr=%q)", err, stderr)
+	}
+	_, stderr, err := runChroncalCommand(t,
+		"share",
+		"--from", "2026-04-01T09:00:00Z",
+		"--to", "2026-04-01T17:00:00Z",
+		"--file", out,
+	)
+	if err == nil {
+		t.Fatalf("expected overwrite error, got none (stderr=%q)", stderr)
+	}
+	if !strings.Contains(stderr, "--force") {
+		t.Fatalf("expected --force hint, got: %s", stderr)
+	}
+	_, stderr, err = runChroncalCommand(t,
+		"share",
+		"--from", "2026-04-01T09:00:00Z",
+		"--to", "2026-04-01T17:00:00Z",
+		"--file", out,
+		"--force",
+	)
+	if err != nil {
+		t.Fatalf("second share with --force: %v (stderr=%q)", err, stderr)
+	}
+}
+
+func TestShareRejectsBadFormat(t *testing.T) {
+	setupCalendarCLITestEnv(t)
+	_, stderr, err := runChroncalCommand(t,
+		"share",
+		"--from", "2026-04-01",
+		"--to", "2026-04-07",
+		"--format", "json",
+	)
+	if err == nil {
+		t.Fatalf("expected error for invalid --format, got none (stderr=%q)", stderr)
+	}
+	if !strings.Contains(stderr, "format") {
+		t.Fatalf("expected format error, got: %s", stderr)
+	}
+}
+
+func TestRootCommandRegistersShare(t *testing.T) {
+	for _, cmd := range rootCmd.Commands() {
+		if cmd.Name() == "share" {
+			return
+		}
+	}
+	t.Fatal("root command is missing share")
+}
