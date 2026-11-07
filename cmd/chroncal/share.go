@@ -1,0 +1,198 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/douglasdemoura/chroncal/internal/app"
+	"github.com/douglasdemoura/chroncal/internal/config"
+	"github.com/douglasdemoura/chroncal/internal/freebusy"
+	"github.com/douglasdemoura/chroncal/internal/sharefreebusy"
+)
+
+func shareCmd() *cobra.Command {
+	var (
+		fromStr    string
+		toStr      string
+		calendar   string
+		filePath   string
+		force      bool
+		workHours  bool
+		format     string
+		organizer  string
+	)
+
+	cmd := &cobra.Command{
+		Use:   "share",
+		Short: "Export availability as VFREEBUSY free times (local only)",
+		Long: `Export availability as free times for a time range.
+
+By default this computes busy periods from local data, inverts them
+to free gaps, and writes a VFREEBUSY document with FB type FREE.
+With --file it writes the .ics plus a .ics.txt text summary.
+Without --file it writes the .ics bytes to stdout.
+
+Work-hours clamp keeps free times to 09:00 to 17:00 local each day.
+Calendar filter is All or a comma name list, same rule as the TUI share dialog.
+This command never uploads or hosts a link. It stays local.`,
+		Example: `  chroncal share --from 2026-04-01T09:00:00Z --to 2026-04-01T17:00:00Z
+  chroncal share --from 2026-04-01T09:00:00Z --to 2026-04-01T17:00:00Z --work-hours --file out.ics
+  chroncal share --from 2026-04-01T09:00:00Z --to 2026-04-01T17:00:00Z --calendar "Work,Personal" --file out.ics`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			switch format {
+			case "ics", "text":
+			default:
+				return errInvalidInputf("invalid --format %q (must be ics or text)", format)
+			}
+			now := time.Now()
+			from, err := parseShareTimeFlag("from", fromStr, now)
+			if err != nil {
+				return err
+			}
+			to, err := parseShareTimeFlag("to", toStr, now)
+			if err != nil {
+				return err
+			}
+			if !to.After(from) {
+				return errInvalidInputf("--to must be after --from")
+			}
+			if filePath != "" {
+				if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(filePath)), ".ics") {
+					return errInvalidInputf("--file must end with .ics")
+				}
+				if _, statErr := os.Stat(filePath); statErr == nil && !force {
+					return errInvalidInputf("file exists, use --force to overwrite")
+				}
+			}
+			from, to, capped := sharefreebusy.CapRange(from, to)
+			a, err := initApp()
+			if err != nil {
+				return err
+			}
+			defer a.Close()
+			ctx := context.Background()
+			ids, owners, err := shareIDsOwners(ctx, a, calendar)
+			if err != nil {
+				return err
+			}
+			result, err := freebusy.Compute(ctx, a.Recurrences, from.UTC(), to.UTC(), ids, owners)
+			if err != nil {
+				return fmt.Errorf("compute freebusy: %w", err)
+			}
+			org := organizer
+			if org == "" {
+				org = shareOrganizer(owners)
+			}
+			ics, err := sharefreebusy.ExportFreeWork(result.Periods, from, to, org, workHours)
+			if err != nil {
+				return fmt.Errorf("export share: %w", err)
+			}
+			free := sharefreebusy.Invert(result.Periods, from, to)
+			if workHours {
+				free = sharefreebusy.ClampWorkHours(free)
+			}
+			if format == "text" {
+				_, err = fmt.Fprint(cmd.OutOrStdout(), sharefreebusy.FormatText(free))
+				return err
+			}
+			if filePath != "" {
+				if err := os.WriteFile(filePath, ics, 0o600); err != nil {
+					return fmt.Errorf("write share: %w", err)
+				}
+				if err := os.WriteFile(filePath+".txt", []byte(sharefreebusy.FormatText(free)), 0o600); err != nil {
+					return fmt.Errorf("write share text: %w", err)
+				}
+				_ = capped
+				return nil
+			}
+			_, err = cmd.OutOrStdout().Write(ics)
+			return err
+		},
+	}
+
+	cmd.Flags().StringVar(&fromStr, "from", "", "range start (YYYY-MM-DD, RFC3339, or a relative date like today)")
+	cmd.Flags().StringVar(&toStr, "to", "", "range end (YYYY-MM-DD, RFC3339, or a relative date like tomorrow)")
+	cmd.Flags().StringVar(&calendar, "calendar", "All", "calendars (All or name, name)")
+	cmd.Flags().StringVar(&filePath, "file", "", "write .ics and .ics.txt to path (default: stdout)")
+	cmd.Flags().BoolVar(&force, "force", false, "overwrite existing --file")
+	cmd.Flags().BoolVar(&workHours, "work-hours", false, "clamp free times to 09:00 to 17:00 local")
+	cmd.Flags().StringVar(&format, "format", "ics", "output format: ics or text")
+	cmd.Flags().StringVar(&organizer, "organizer", "", "organizer email for the VFREEBUSY document")
+	_ = cmd.MarkFlagRequired("from")
+	_ = cmd.MarkFlagRequired("to")
+	return cmd
+}
+
+func parseShareTimeFlag(flag, input string, now time.Time) (time.Time, error) {
+	if t, ok := resolveRelativeDate(input, now, time.Local); ok {
+		return t, nil
+	}
+	if d, ok := parseCivilDate(input); ok {
+		return startOfDay(d, time.Local), nil
+	}
+	if t, err := time.Parse(time.RFC3339, input); err == nil {
+		return t, nil
+	}
+	return time.Time{}, errInvalidInputf("--%s: invalid value %q (expected YYYY-MM-DD, RFC3339, or a relative date like today)", flag, input)
+}
+
+func shareIDsOwners(ctx context.Context, a *app.App, spec string) ([]int64, map[int64]string, error) {
+	owners := map[int64]string{}
+	spec = strings.TrimSpace(spec)
+	wantAll := spec == "" || strings.EqualFold(spec, "All")
+	var want map[string]bool
+	if !wantAll {
+		want = map[string]bool{}
+		for _, name := range strings.Split(spec, ",") {
+			name = strings.TrimSpace(name)
+			if name != "" {
+				want[strings.ToLower(name)] = true
+			}
+		}
+		if len(want) == 0 {
+			return nil, nil, errInvalidInputf("Enter calendar names or All")
+		}
+	}
+	hidden := map[int64]bool{}
+	for _, id := range config.LoadUIState().HiddenCalendars {
+		hidden[id] = true
+	}
+	calendars, err := a.Calendars.List(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list calendars: %w", err)
+	}
+	ids := make([]int64, 0, len(calendars))
+	for _, cal := range calendars {
+		if hidden[cal.ID] && !wantAll {
+			continue
+		}
+		if hidden[cal.ID] && wantAll {
+			continue
+		}
+		if !wantAll && !want[strings.ToLower(cal.Name)] {
+			continue
+		}
+		ids = append(ids, cal.ID)
+		if cal.OwnerEmail != "" {
+			owners[cal.ID] = cal.OwnerEmail
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil, errInvalidInputf("No matching calendar")
+	}
+	return ids, owners, nil
+}
+
+func shareOrganizer(owners map[int64]string) string {
+	for _, email := range owners {
+		if email != "" {
+			return email
+		}
+	}
+	return ""
+}

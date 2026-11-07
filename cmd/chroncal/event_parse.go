@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/douglasdemoura/chroncal/internal/app"
 	"github.com/douglasdemoura/chroncal/internal/duration"
 	"github.com/douglasdemoura/chroncal/internal/event"
@@ -537,6 +539,23 @@ func parseAttachFlags(flags []string) ([]model.Attachment, error) {
 		}
 	}
 	return out, nil
+}
+
+// applyBusyFreeFlags maps the friendly --busy/--free aliases to --transparency.
+// Busy is OPAQUE and Free is TRANSPARENT. Both at once is an error.
+func applyBusyFreeFlags(cmd *cobra.Command, transp *string, busy, free bool) error {
+	if busy && free {
+		return errInvalidInputf("--busy and --free are mutually exclusive")
+	}
+	if busy {
+		*transp = "OPAQUE"
+		_ = cmd.Flags().Set("transparency", "OPAQUE")
+	}
+	if free {
+		*transp = "TRANSPARENT"
+		_ = cmd.Flags().Set("transparency", "TRANSPARENT")
+	}
+	return nil
 }
 
 // validateEventEnums checks that status, class, transparency, and priority
