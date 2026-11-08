@@ -67,6 +67,13 @@ func NewEventFormModel(day time.Time, calendars map[int64]CalendarInfo, theme Th
 
 	m.timezoneField = NewTimezoneField(LocalIANATimezone())
 
+	m.typeField = NewSelectField([]SelectOption{
+		{Label: "Event", Value: "EVENT"},
+		{Label: "Focus", Value: "FOCUS"},
+		{Label: "Out of office", Value: "OOO"},
+		{Label: "Birthday", Value: "BIRTHDAY"},
+	})
+
 	m.transparencyField = NewSelectField([]SelectOption{
 		{Label: "Busy", Value: "OPAQUE"},
 		{Label: "Free", Value: "TRANSPARENT"},
@@ -252,6 +259,14 @@ func NewEventFormModelForEditInstance(ev event.Event, instanceTime time.Time, ca
 		for i, opt := range m.visibilityField.options {
 			if strings.EqualFold(opt.Value, ev.Class) {
 				m.visibilityField.SetSelected(i)
+				break
+			}
+		}
+	}
+	if ev.EventType != "" {
+		for i, opt := range m.typeField.options {
+			if strings.EqualFold(opt.Value, ev.EventType) {
+				m.typeField.SetSelected(i)
 				break
 			}
 		}

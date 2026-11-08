@@ -92,6 +92,10 @@ func ExportEvents(events []event.Event, calName string) ([]byte, error) {
 			vevent.Props.SetText("X-CHRONCAL-MEETING-NOTE", e.MeetingNote)
 		}
 
+		if e.EventType != "" && e.EventType != "EVENT" {
+			vevent.Props.SetText("X-CHRONCAL-EVENT-TYPE", e.EventType)
+		}
+
 		if e.Categories != "" {
 			// CATEGORIES is a comma-separated list of TEXT values.
 			// SetTextList handles escaping within individual values and

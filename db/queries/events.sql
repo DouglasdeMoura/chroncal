@@ -40,8 +40,8 @@ INSERT INTO events (
     start_time, end_time, all_day, recurrence_rule,
     timezone, status, transp, sequence, priority,
     class, url, exdates, rdates, recurrence_id, geo, duration, dtstamp,
-    conference_uri, meeting_note
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    conference_uri, meeting_note, event_type
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateEvent :one
@@ -56,6 +56,7 @@ UPDATE events SET
     duration = ?, dtstamp = ?,
     conference_uri = ?,
     meeting_note = ?,
+    event_type = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE id = ? RETURNING *;
 
@@ -71,8 +72,8 @@ INSERT INTO events (
     start_time, end_time, all_day, recurrence_rule,
     timezone, status, transp, sequence, priority,
     class, url, exdates, rdates, recurrence_id, geo, duration, dtstamp,
-    conference_uri, meeting_note
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    conference_uri, meeting_note, event_type
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(calendar_id, uid, recurrence_id) DO UPDATE SET
     title = excluded.title, description = excluded.description,
     location = excluded.location, start_time = excluded.start_time,
@@ -89,6 +90,7 @@ ON CONFLICT(calendar_id, uid, recurrence_id) DO UPDATE SET
     dtstamp = excluded.dtstamp,
     conference_uri = excluded.conference_uri,
     meeting_note = excluded.meeting_note,
+    event_type = excluded.event_type,
     deleted_at = NULL,
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 RETURNING *;

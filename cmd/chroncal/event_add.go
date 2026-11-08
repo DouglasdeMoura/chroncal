@@ -44,6 +44,7 @@ func eventAddCmd() *cobra.Command {
 		relationFlags []string
 		organizer     string
 		meetingNote   string
+		eventType     string
 	)
 	cmd := &cobra.Command{
 		Use:   `add "<title>"`,
@@ -145,6 +146,9 @@ Alarms default to ACTION=DISPLAY unless prefixed (e.g. EMAIL:-PT1H).`,
 				return err
 			}
 			if err := validateURL(url); err != nil {
+				return err
+			}
+			if err := validateEventType(eventType); err != nil {
 				return err
 			}
 
@@ -292,6 +296,7 @@ Alarms default to ACTION=DISPLAY unless prefixed (e.g. EMAIL:-PT1H).`,
 				Status:         status,
 				URL:            url,
 				MeetingNote:    meetingNote,
+				EventType:      eventType,
 				Categories:     categories,
 				Class:          class,
 				Transp:         transp,
@@ -379,6 +384,7 @@ Alarms default to ACTION=DISPLAY unless prefixed (e.g. EMAIL:-PT1H).`,
 	cmd.Flags().StringVar(&status, "status", "", "event status (TENTATIVE, CONFIRMED, CANCELLED; default: CONFIRMED)")
 	cmd.Flags().StringVar(&url, "url", "", "associated URL")
 	cmd.Flags().StringVar(&meetingNote, "meeting-note", "", "meeting note link (Notion Calendar Add meeting note)")
+	cmd.Flags().StringVar(&eventType, "type", "", "event type (event, focus, ooo, birthday; default: event)")
 	cmd.Flags().StringVar(&categories, "categories", "", "comma-separated categories (e.g. work,meeting)")
 	cmd.Flags().StringVar(&class, "class", "", "classification (PUBLIC, PRIVATE, CONFIDENTIAL; default: PUBLIC)")
 	cmd.Flags().StringVar(&class, "visibility", "", "alias for --class (public, private, confidential)")
