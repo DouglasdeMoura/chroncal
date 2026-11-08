@@ -1,0 +1,40 @@
+package tui
+
+import (
+	"image/color"
+	"strings"
+	"testing"
+
+	lipgloss "charm.land/lipgloss/v2"
+)
+
+func dimTestColor() color.Color { return lipgloss.Color("240") }
+
+func TestTimeRangeFieldTimezoneLabel(t *testing.T) {
+	f := NewTimeRangeField(dimTestColor())
+	f.SetStartValue("09:00")
+	f.SetEndValue("10:00")
+	f.SetTimezoneLabel("America/Sao_Paulo")
+	out := stripANSI(f.View())
+	if !strings.Contains(out, "America/Sao_Paulo") {
+		t.Fatalf("View missing timezone label:\n%s", out)
+	}
+	if !strings.Contains(out, "09:00") || !strings.Contains(out, "10:00") {
+		t.Fatalf("View missing times:\n%s", out)
+	}
+	// Clearing the label hides the suffix again.
+	f.SetTimezoneLabel("")
+	if out := stripANSI(f.View()); strings.Contains(out, "America/Sao_Paulo") {
+		t.Fatalf("View still shows label after clear:\n%s", out)
+	}
+}
+
+func TestTimeRangeFieldNoLabel(t *testing.T) {
+	f := NewTimeRangeField(dimTestColor())
+	f.SetStartValue("09:00")
+	f.SetEndValue("10:00")
+	out := stripANSI(f.View())
+	if strings.Contains(out, "(") {
+		t.Fatalf("View should not show paren label when empty:\n%s", out)
+	}
+}

@@ -296,6 +296,7 @@ func (m *EventFormModel) buildFormItems() ([]FormItem, []string) {
 
 	allDay := m.allDayField.Checked()
 	m.timeField.SetDisabled(allDay)
+	m.timeField.SetTimezoneLabel(m.timezoneField.Value())
 	items = append(items, FormItem{Label: "Time", Field: m.timeField, Required: !allDay})
 	keys = append(keys, efKeyTime)
 
