@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -45,6 +46,7 @@ func eventUpdateCmd() *cobra.Command {
 		relationFlags []string
 		recurrenceID  string
 		organizer     string
+		meetingNote   string
 		clearForeign  bool
 	)
 	cmd := &cobra.Command{
@@ -111,6 +113,7 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 				Class:          existing.Class,
 				URL:            existing.URL,
 				ConferenceURI:  existing.ConferenceURI,
+				MeetingNote:    existing.MeetingNote,
 				Categories:     existing.Categories,
 				ExDates:        existing.ExDates,
 				RDates:         existing.RDates,
@@ -138,6 +141,9 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 			}
 			if cmd.Flags().Changed("url") {
 				p.URL = url
+			}
+			if cmd.Flags().Changed("meeting-note") {
+				p.MeetingNote = meetingNote
 			}
 			if cmd.Flags().Changed("categories") {
 				p.Categories = categories
@@ -190,6 +196,13 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 			if cmd.Flags().Changed("url") {
 				if err := validateURL(url); err != nil {
 					return err
+				}
+			}
+			if cmd.Flags().Changed("meeting-note") {
+				if strings.TrimSpace(meetingNote) != "" {
+					if err := validateURL(meetingNote); err != nil {
+						return err
+					}
 				}
 			}
 
@@ -455,6 +468,7 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 	cmd.Flags().StringVar(&description, "description", "", "new description")
 	cmd.Flags().StringVar(&status, "status", "", "new status (TENTATIVE, CONFIRMED, CANCELLED)")
 	cmd.Flags().StringVar(&url, "url", "", "new URL")
+	cmd.Flags().StringVar(&meetingNote, "meeting-note", "", "new meeting note link")
 	cmd.Flags().StringVar(&categories, "categories", "", "new categories (comma-separated)")
 	cmd.Flags().StringVar(&class, "class", "", "new classification (PUBLIC, PRIVATE, CONFIDENTIAL)")
 	cmd.Flags().StringVar(&class, "visibility", "", "alias for --class (public, private, confidential)")

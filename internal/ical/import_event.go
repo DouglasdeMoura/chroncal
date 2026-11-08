@@ -176,6 +176,11 @@ func eventFromVEvent(ve ical.Event, remote bool) (event.Event, []string, error) 
 		conferenceURI = prop.Value
 	}
 
+	var meetingNote string
+	if prop := ve.Props.Get("X-CHRONCAL-MEETING-NOTE"); prop != nil {
+		meetingNote = prop.Value
+	}
+
 	var geo string
 	if prop := ve.Props.Get(ical.PropGeo); prop != nil {
 		geo = prop.Value
@@ -266,6 +271,7 @@ func eventFromVEvent(ve ical.Event, remote bool) (event.Event, []string, error) 
 		Class:          strings.ToUpper(class),
 		URL:            url,
 		ConferenceURI:  conferenceURI,
+		MeetingNote:    meetingNote,
 		Categories:     categories,
 		ExDates:        exdates,
 		RDates:         rdates,
@@ -298,6 +304,7 @@ var handledEventProps = map[string]bool{
 	ical.PropDuration: true, ical.PropRecurrenceRule: true, ical.PropStatus: true,
 	ical.PropTransparency: true, "SEQUENCE": true, ical.PropPriority: true,
 	ical.PropClass: true, ical.PropURL: true, "CONFERENCE": true, ical.PropGeo: true,
+	"X-CHRONCAL-MEETING-NOTE": true,
 	ical.PropCategories: true, ical.PropExceptionDates: true,
 	ical.PropRecurrenceDates: true, ical.PropRecurrenceID: true,
 	ical.PropDateTimeStamp: true, ical.PropCreated: true, ical.PropLastModified: true,

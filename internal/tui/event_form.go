@@ -29,6 +29,7 @@ type EventFormSaveMsg struct {
 	Description    string
 	Location       string
 	ConferenceURI  string
+	MeetingNote    string
 	StartTime      time.Time
 	EndTime        time.Time
 	AllDay         bool
@@ -108,6 +109,7 @@ const (
 	efKeyPeople      = "people"
 	efKeyLocation    = "location"
 	efKeyConference  = "conference"
+	efKeyMeetingNote = "meeting_note"
 	efKeyDescription = "description"
 	efKeyTags        = "tags"
 )
@@ -145,6 +147,7 @@ type EventFormModel struct {
 	peopleField       *TextField
 	locationField     *TextField
 	conferenceField   *TextField
+	meetingNoteField  *TextField
 	descField         *TextAreaField
 	tagsField         *TextField
 
@@ -330,6 +333,9 @@ func (m *EventFormModel) buildFormItems() ([]FormItem, []string) {
 
 	items = append(items, FormItem{Label: "Conference", Field: m.conferenceField})
 	keys = append(keys, efKeyConference)
+
+	items = append(items, FormItem{Label: "Meeting note", Field: m.meetingNoteField})
+	keys = append(keys, efKeyMeetingNote)
 
 	items = append(items, FormItem{Label: "Notes", Field: m.descField})
 	keys = append(keys, efKeyDescription)

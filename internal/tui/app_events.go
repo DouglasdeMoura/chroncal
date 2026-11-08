@@ -74,6 +74,7 @@ func (m Model) dispatchEditScope(editID int64, choice int, save EventFormSaveMsg
 		Description:    save.Description,
 		Location:       save.Location,
 		ConferenceURI:  save.ConferenceURI,
+		MeetingNote:    save.MeetingNote,
 		StartTime:      save.StartTime,
 		EndTime:        save.EndTime,
 		AllDay:         save.AllDay,

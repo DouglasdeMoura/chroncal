@@ -271,6 +271,7 @@ type eventMetaDetailLinesOptions struct {
 	location   string
 	conference string
 	url        string
+	meetingNote string
 	status     string
 	tags       string
 	repeat     string
@@ -336,6 +337,7 @@ func eventMetaDetailLines(opts eventMetaDetailLinesOptions) []string {
 
 	addLinkified("Where", opts.location)
 	addURL("Conference", opts.conference)
+	addURL("Meeting note", opts.meetingNote)
 	addURL("URL", opts.url)
 	if opts.status != "" {
 		add("Status", statusBadge(opts.status))
@@ -370,6 +372,7 @@ func eventDetailLines(ev event.Event, cal CalendarInfo, w, labelWidth int, rsvpL
 		calendar:    cal,
 		location:    ev.Location,
 		conference:  ev.ConferenceURI,
+		meetingNote: ev.MeetingNote,
 		url:         ev.URL,
 		status:      ev.Status,
 		tags:        ev.Categories,

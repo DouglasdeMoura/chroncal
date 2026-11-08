@@ -136,6 +136,9 @@ func NewEventFormModel(day time.Time, calendars map[int64]CalendarInfo, theme Th
 	m.conferenceField = NewTextField("Add conference link")
 	m.conferenceField.SetCharLimit(500)
 
+	m.meetingNoteField = NewTextField("Add meeting note link")
+	m.meetingNoteField.SetCharLimit(500)
+
 	m.descField = NewTextAreaField("Add description")
 	m.descField.SetCharLimit(500)
 	m.descField.SetHeight(3)
@@ -230,6 +233,7 @@ func NewEventFormModelForEditInstance(ev event.Event, instanceTime time.Time, ca
 	m.titleField.SetValue(ev.Title)
 	m.locationField.SetValue(ev.Location)
 	m.conferenceField.SetValue(ev.ConferenceURI)
+	m.meetingNoteField.SetValue(ev.MeetingNote)
 	m.descField.SetValue(ev.Description)
 
 	// Restore timezone.

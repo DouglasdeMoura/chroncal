@@ -107,6 +107,7 @@ type Event struct {
 	DeletedAt      *string
 	DeleteToken    int64
 	EditUnowned    int64
+	MeetingNote    *string
 }
 
 type EventAlarm struct {

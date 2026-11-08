@@ -26,6 +26,7 @@ type Event struct {
 	Class          string // PUBLIC, PRIVATE, CONFIDENTIAL
 	URL            string
 	ConferenceURI  string // RFC 7986 CONFERENCE property URI
+	MeetingNote    string // Notion Calendar meeting note link (X-CHRONCAL-MEETING-NOTE)
 	Categories     string // comma-separated
 	ExDates        string // comma-separated RFC 3339
 	RDates         string // comma-separated RFC 3339

@@ -107,6 +107,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 				Description:    strings.TrimSpace(m.descField.Value()),
 				Location:       strings.TrimSpace(m.locationField.Value()),
 				ConferenceURI:  strings.TrimSpace(m.conferenceField.Value()),
+				MeetingNote:    strings.TrimSpace(m.meetingNoteField.Value()),
 				StartTime:      start,
 				EndTime:        end,
 				AllDay:         true,
@@ -173,6 +174,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 	desc := strings.TrimSpace(m.descField.Value())
 	location := strings.TrimSpace(m.locationField.Value())
 	conference := strings.TrimSpace(m.conferenceField.Value())
+	meetingNote := strings.TrimSpace(m.meetingNoteField.Value())
 
 	return func() tea.Msg {
 		return EventFormSaveMsg{
@@ -181,6 +183,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 			Description:    desc,
 			Location:       location,
 			ConferenceURI:  conference,
+			MeetingNote:    meetingNote,
 			StartTime:      start,
 			EndTime:        end,
 			RecurrenceRule: rrule,
