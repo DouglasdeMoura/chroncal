@@ -37,6 +37,7 @@ func FromStorage(r storage.Event) Event {
 		Class:          r.Class,
 		URL:            storage.NullableToString(r.Url),
 		ConferenceURI:  r.ConferenceUri,
+		MeetingNote:    storage.NullableToString(r.MeetingNote),
 		ExDates:        storage.NullableToString(r.Exdates),
 		RDates:         storage.NullableToString(r.Rdates),
 		RecurrenceID:   r.RecurrenceID,

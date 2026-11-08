@@ -148,6 +148,7 @@ type CreateParams struct {
 	Class          string
 	URL            string
 	ConferenceURI  string
+	MeetingNote    string
 	Categories     string
 	ExDates        string
 	RDates         string
@@ -173,6 +174,7 @@ type UpdateParams struct {
 	Class          string
 	URL            string
 	ConferenceURI  string
+	MeetingNote    string
 	Categories     string
 	ExDates        string
 	RDates         string
@@ -199,6 +201,7 @@ type UpsertParams struct {
 	Class          string
 	URL            string
 	ConferenceURI  string
+	MeetingNote    string
 	Categories     string
 	ExDates        string
 	RDates         string
@@ -363,6 +366,7 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Event, error) {
 		Duration:       storage.StringToNullable(p.DurationValue),
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
+		MeetingNote:    storage.StringToNullable(p.MeetingNote),
 	})
 	if err != nil {
 		return Event{}, err
@@ -484,6 +488,7 @@ func updateEventTx(ctx context.Context, qtx *storage.Queries, id int64, p Update
 			Duration:       storage.StringToNullable(p.DurationValue),
 			Dtstamp:        storage.StringToNullable(p.DtStamp),
 			ConferenceUri:  p.ConferenceURI,
+			MeetingNote:    storage.StringToNullable(p.MeetingNote),
 		})
 		if err != nil {
 			return err
@@ -706,6 +711,7 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Event, error
 		Duration:       storage.StringToNullable(p.DurationValue),
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
+		MeetingNote:    storage.StringToNullable(p.MeetingNote),
 	})
 	if err != nil {
 		return Event{}, err
@@ -1062,6 +1068,7 @@ func overrideUpdateParams(id int64, p UpdateParams) storage.UpdateEventParams {
 		Duration:       storage.StringToNullable(p.DurationValue),
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
+		MeetingNote:    storage.StringToNullable(p.MeetingNote),
 	}
 }
 
@@ -1093,6 +1100,7 @@ func overrideCreateParams(uid, recID string, seq int64, p UpdateParams) storage.
 		Duration:       storage.StringToNullable(p.DurationValue),
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
+		MeetingNote:    storage.StringToNullable(p.MeetingNote),
 	}
 }
 
@@ -1279,6 +1287,7 @@ func updateFromInstanceTx(ctx context.Context, qtx *storage.Queries, calendarID 
 		Duration:       storage.StringToNullable(p.DurationValue),
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
+		MeetingNote:    storage.StringToNullable(p.MeetingNote),
 	})
 	if err != nil {
 		return Event{}, 0, fmt.Errorf("create split series: %w", err)

@@ -50,6 +50,7 @@ type jsonEvent struct {
 	Class          string           `json:"class"`
 	URL            string           `json:"url,omitempty"`
 	ConferenceURI  string           `json:"conference_uri,omitempty"`
+	MeetingNote    string           `json:"meeting_note,omitempty"`
 	Categories     string           `json:"categories,omitempty"`
 	ExDates        string           `json:"exdates,omitempty"`
 	RDates         string           `json:"rdates,omitempty"`
@@ -216,6 +217,7 @@ func toJSONEvent(e event.Event) jsonEvent {
 		Class:          e.Class,
 		URL:            e.URL,
 		ConferenceURI:  e.ConferenceURI,
+		MeetingNote:    e.MeetingNote,
 		Categories:     e.Categories,
 		ExDates:        e.ExDates,
 		RDates:         e.RDates,
