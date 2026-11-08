@@ -25,6 +25,7 @@ type TimeRangeField struct {
 	focused  bool
 	disabled bool
 	dimColor color.Color
+	tzLabel  string
 }
 
 func NewTimeRangeField(dimColor color.Color) *TimeRangeField {
@@ -48,6 +49,11 @@ func (f *TimeRangeField) EndValue() string       { return f.end.Value() }
 func (f *TimeRangeField) SetStartValue(v string) { f.start.SetValue(v) }
 func (f *TimeRangeField) SetEndValue(v string)   { f.end.SetValue(v) }
 func (f *TimeRangeField) SetDisabled(v bool)     { f.disabled = v }
+
+// SetTimezoneLabel sets the zone name shown after the times, such as
+// "America/Sao_Paulo". It renders as a dim suffix so the entered wall
+// time reads as local to that zone.
+func (f *TimeRangeField) SetTimezoneLabel(v string) { f.tzLabel = strings.TrimSpace(v) }
 
 // Value returns the start value. It satisfies the valuer interface for
 // Required field checks.
@@ -97,6 +103,11 @@ func (f *TimeRangeField) View() string {
 	if dur != "" {
 		durStyle := lipgloss.NewStyle().Foreground(f.dimColor).Italic(true)
 		result += "  " + durStyle.Render(dur)
+	}
+
+	if f.tzLabel != "" {
+		tzStyle := lipgloss.NewStyle().Foreground(f.dimColor)
+		result += "  " + tzStyle.Render("("+f.tzLabel+")")
 	}
 
 	return result
