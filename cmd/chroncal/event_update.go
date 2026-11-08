@@ -47,6 +47,7 @@ func eventUpdateCmd() *cobra.Command {
 		recurrenceID  string
 		organizer     string
 		meetingNote   string
+		eventType     string
 		clearForeign  bool
 	)
 	cmd := &cobra.Command{
@@ -114,6 +115,7 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 				URL:            existing.URL,
 				ConferenceURI:  existing.ConferenceURI,
 				MeetingNote:    existing.MeetingNote,
+				EventType:      existing.EventType,
 				Categories:     existing.Categories,
 				ExDates:        existing.ExDates,
 				RDates:         existing.RDates,
@@ -144,6 +146,9 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 			}
 			if cmd.Flags().Changed("meeting-note") {
 				p.MeetingNote = meetingNote
+			}
+			if cmd.Flags().Changed("type") {
+				p.EventType = eventType
 			}
 			if cmd.Flags().Changed("categories") {
 				p.Categories = categories
@@ -203,6 +208,11 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 					if err := validateURL(meetingNote); err != nil {
 						return err
 					}
+				}
+			}
+			if cmd.Flags().Changed("type") {
+				if err := validateEventType(eventType); err != nil {
+					return err
 				}
 			}
 
@@ -469,6 +479,7 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 	cmd.Flags().StringVar(&status, "status", "", "new status (TENTATIVE, CONFIRMED, CANCELLED)")
 	cmd.Flags().StringVar(&url, "url", "", "new URL")
 	cmd.Flags().StringVar(&meetingNote, "meeting-note", "", "new meeting note link")
+	cmd.Flags().StringVar(&eventType, "type", "", "new event type (event, focus, ooo, birthday)")
 	cmd.Flags().StringVar(&categories, "categories", "", "new categories (comma-separated)")
 	cmd.Flags().StringVar(&class, "class", "", "new classification (PUBLIC, PRIVATE, CONFIDENTIAL)")
 	cmd.Flags().StringVar(&class, "visibility", "", "alias for --class (public, private, confidential)")

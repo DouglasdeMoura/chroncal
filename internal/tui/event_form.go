@@ -30,6 +30,7 @@ type EventFormSaveMsg struct {
 	Location       string
 	ConferenceURI  string
 	MeetingNote    string
+	EventType      string
 	StartTime      time.Time
 	EndTime        time.Time
 	AllDay         bool
@@ -99,6 +100,7 @@ const (
 	efKeyDate        = "date"
 	efKeyAllDay      = "allday"
 	efKeyTimezone    = "timezone"
+	efKeyType        = "type"
 	efKeyTransp      = "transp"
 	efKeyClass       = "class"
 	efKeyRepeat      = "repeat"
@@ -137,6 +139,7 @@ type EventFormModel struct {
 	dateField         *DatePickerField
 	allDayField       *CheckboxField
 	timezoneField     *TimezoneField
+	typeField         *SelectField
 	transparencyField *SelectField
 	visibilityField   *SelectField
 	repeatField       *SelectField
@@ -305,6 +308,9 @@ func (m *EventFormModel) buildFormItems() ([]FormItem, []string) {
 
 	items = append(items, FormItem{Label: "Timezone", Field: m.timezoneField})
 	keys = append(keys, efKeyTimezone)
+
+	items = append(items, FormItem{Label: "Type", Field: m.typeField})
+	keys = append(keys, efKeyType)
 
 	items = append(items, FormItem{Label: "Repeat", Field: m.repeatField})
 	keys = append(keys, efKeyRepeat)

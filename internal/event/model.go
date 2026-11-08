@@ -27,6 +27,7 @@ type Event struct {
 	URL            string
 	ConferenceURI  string // RFC 7986 CONFERENCE property URI
 	MeetingNote    string // Notion Calendar meeting note link (X-CHRONCAL-MEETING-NOTE)
+	EventType      string // EVENT, FOCUS, OOO, BIRTHDAY
 	Categories     string // comma-separated
 	ExDates        string // comma-separated RFC 3339
 	RDates         string // comma-separated RFC 3339

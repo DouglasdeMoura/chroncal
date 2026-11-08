@@ -563,6 +563,7 @@ func (m EventViewDialogModel) buildBodyLines(w int) []string {
 		location:    ev.Location,
 		conference:  ev.ConferenceURI,
 		meetingNote: ev.MeetingNote,
+		eventType:  formatEventType(ev.EventType),
 		url:         ev.URL,
 		status:      ev.Status,
 		tags:        ev.Categories,
@@ -728,6 +729,18 @@ func formatVisibility(class string) string {
 		return "Private"
 	case "CONFIDENTIAL":
 		return "Confidential"
+	}
+	return ""
+}
+
+func formatEventType(v string) string {
+	switch strings.ToUpper(strings.TrimSpace(v)) {
+	case "FOCUS":
+		return "Focus"
+	case "OOO":
+		return "Out of office"
+	case "BIRTHDAY":
+		return "Birthday"
 	}
 	return ""
 }

@@ -272,6 +272,7 @@ type eventMetaDetailLinesOptions struct {
 	conference string
 	url        string
 	meetingNote string
+	eventType  string
 	status     string
 	tags       string
 	repeat     string
@@ -344,6 +345,9 @@ func eventMetaDetailLines(opts eventMetaDetailLinesOptions) []string {
 	}
 	add("Tags", opts.tags)
 	add("Repeat", opts.repeat)
+	if opts.eventType != "" {
+		add("Type", opts.eventType)
+	}
 	add("Show as", opts.showAs)
 	add("Visibility", opts.visibility)
 
@@ -373,6 +377,7 @@ func eventDetailLines(ev event.Event, cal CalendarInfo, w, labelWidth int, rsvpL
 		location:    ev.Location,
 		conference:  ev.ConferenceURI,
 		meetingNote: ev.MeetingNote,
+		eventType:  formatEventType(ev.EventType),
 		url:         ev.URL,
 		status:      ev.Status,
 		tags:        ev.Categories,

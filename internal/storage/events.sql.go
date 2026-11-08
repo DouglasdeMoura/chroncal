@@ -156,9 +156,9 @@ INSERT INTO events (
     start_time, end_time, all_day, recurrence_rule,
     timezone, status, transp, sequence, priority,
     class, url, exdates, rdates, recurrence_id, geo, duration, dtstamp,
-    conference_uri, meeting_note
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note
+    conference_uri, meeting_note, event_type
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type
 `
 
 type CreateEventParams struct {
@@ -186,6 +186,7 @@ type CreateEventParams struct {
 	Dtstamp        *string
 	ConferenceUri  string
 	MeetingNote    *string
+	EventType      string
 }
 
 func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event, error) {
@@ -214,6 +215,7 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event
 		arg.Dtstamp,
 		arg.ConferenceUri,
 		arg.MeetingNote,
+		arg.EventType,
 	)
 	var i Event
 	err := row.Scan(
@@ -247,6 +249,7 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
@@ -343,7 +346,7 @@ func (q *Queries) EventUIDMasterCalendars(ctx context.Context, uid string) (Even
 }
 
 const getEvent = `-- name: GetEvent :one
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE id = ? AND deleted_at IS NULL
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE id = ? AND deleted_at IS NULL
 `
 
 func (q *Queries) GetEvent(ctx context.Context, id int64) (Event, error) {
@@ -380,12 +383,13 @@ func (q *Queries) GetEvent(ctx context.Context, id int64) (Event, error) {
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
 
 const getEventByCalendarUID = `-- name: GetEventByCalendarUID :one
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id = '' AND deleted_at IS NULL
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id = '' AND deleted_at IS NULL
 `
 
 type GetEventByCalendarUIDParams struct {
@@ -427,12 +431,13 @@ func (q *Queries) GetEventByCalendarUID(ctx context.Context, arg GetEventByCalen
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
 
 const getEventByCalendarUIDAndRecurrenceID = `-- name: GetEventByCalendarUIDAndRecurrenceID :one
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id = ? AND deleted_at IS NULL
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id = ? AND deleted_at IS NULL
 `
 
 type GetEventByCalendarUIDAndRecurrenceIDParams struct {
@@ -475,12 +480,13 @@ func (q *Queries) GetEventByCalendarUIDAndRecurrenceID(ctx context.Context, arg 
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
 
 const getEventByCalendarUIDAndRecurrenceIDIncludingDeleted = `-- name: GetEventByCalendarUIDAndRecurrenceIDIncludingDeleted :one
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id = ?
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id = ?
 `
 
 type GetEventByCalendarUIDAndRecurrenceIDIncludingDeletedParams struct {
@@ -526,12 +532,13 @@ func (q *Queries) GetEventByCalendarUIDAndRecurrenceIDIncludingDeleted(ctx conte
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
 
 const getEventByCalendarUIDIncludingDeleted = `-- name: GetEventByCalendarUIDIncludingDeleted :one
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id = '' LIMIT 1
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id = '' LIMIT 1
 `
 
 type GetEventByCalendarUIDIncludingDeletedParams struct {
@@ -575,6 +582,7 @@ func (q *Queries) GetEventByCalendarUIDIncludingDeleted(ctx context.Context, arg
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
@@ -591,7 +599,7 @@ func (q *Queries) GetEventCalendarOfRow(ctx context.Context, id int64) (int64, e
 }
 
 const getEventIncludingDeleted = `-- name: GetEventIncludingDeleted :one
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE id = ?
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE id = ?
 `
 
 func (q *Queries) GetEventIncludingDeleted(ctx context.Context, id int64) (Event, error) {
@@ -628,12 +636,13 @@ func (q *Queries) GetEventIncludingDeleted(ctx context.Context, id int64) (Event
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
 
 const getSeriesMasterOfCalendar = `-- name: GetSeriesMasterOfCalendar :one
-SELECT m.id, m.uid, m.calendar_id, m.title, m.description, m.location, m.start_time, m.end_time, m.all_day, m.recurrence_rule, m.timezone, m.status, m.transp, m.sequence, m.priority, m.class, m.url, m.exdates, m.rdates, m.recurrence_id, m.geo, m.created_at, m.updated_at, m.duration, m.dtstamp, m.conference_uri, m.deleted_at, m.delete_token, m.edit_unowned, m.meeting_note FROM events AS m
+SELECT m.id, m.uid, m.calendar_id, m.title, m.description, m.location, m.start_time, m.end_time, m.all_day, m.recurrence_rule, m.timezone, m.status, m.transp, m.sequence, m.priority, m.class, m.url, m.exdates, m.rdates, m.recurrence_id, m.geo, m.created_at, m.updated_at, m.duration, m.dtstamp, m.conference_uri, m.deleted_at, m.delete_token, m.edit_unowned, m.meeting_note, m.event_type FROM events AS m
 WHERE m.uid = ?1 AND m.recurrence_id = ''
   AND (m.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
   AND m.calendar_id IN (
@@ -688,6 +697,7 @@ func (q *Queries) GetSeriesMasterOfCalendar(ctx context.Context, arg GetSeriesMa
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
@@ -740,7 +750,7 @@ func (q *Queries) IsSeriesRowOfCalendar(ctx context.Context, arg IsSeriesRowOfCa
 }
 
 const listDeletedEventsByCalendar = `-- name: ListDeletedEventsByCalendar :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events
 WHERE calendar_id = ? AND deleted_at IS NOT NULL
 ORDER BY deleted_at DESC
 `
@@ -785,6 +795,7 @@ func (q *Queries) ListDeletedEventsByCalendar(ctx context.Context, calendarID in
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -829,7 +840,7 @@ func (q *Queries) ListEventCalendarIDsByUID(ctx context.Context, uid string) ([]
 }
 
 const listEventMastersByUIDIncludingDeleted = `-- name: ListEventMastersByUIDIncludingDeleted :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE uid = ? AND recurrence_id = '' ORDER BY id
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE uid = ? AND recurrence_id = '' ORDER BY id
 `
 
 // Every master row of one UID, live or soft-deleted, in all calendars. The
@@ -874,6 +885,7 @@ func (q *Queries) ListEventMastersByUIDIncludingDeleted(ctx context.Context, uid
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -982,7 +994,7 @@ func (q *Queries) ListEventRowStatesByIDs(ctx context.Context, ids []int64) ([]L
 }
 
 const listEventsByCalendarAndDateRange = `-- name: ListEventsByCalendarAndDateRange :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events
 WHERE calendar_id = ? AND start_time < ? AND end_time > ? AND deleted_at IS NULL
 ORDER BY start_time
 `
@@ -1033,6 +1045,7 @@ func (q *Queries) ListEventsByCalendarAndDateRange(ctx context.Context, arg List
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1048,7 +1061,7 @@ func (q *Queries) ListEventsByCalendarAndDateRange(ctx context.Context, arg List
 }
 
 const listEventsByDateRange = `-- name: ListEventsByDateRange :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events
 WHERE start_time < ? AND end_time > ? AND deleted_at IS NULL
 ORDER BY start_time
 `
@@ -1098,6 +1111,7 @@ func (q *Queries) ListEventsByDateRange(ctx context.Context, arg ListEventsByDat
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1113,7 +1127,7 @@ func (q *Queries) ListEventsByDateRange(ctx context.Context, arg ListEventsByDat
 }
 
 const listEventsByUIDAndRecurrenceID = `-- name: ListEventsByUIDAndRecurrenceID :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE uid = ? AND recurrence_id = ? AND deleted_at IS NULL ORDER BY id
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE uid = ? AND recurrence_id = ? AND deleted_at IS NULL ORDER BY id
 `
 
 type ListEventsByUIDAndRecurrenceIDParams struct {
@@ -1161,6 +1175,7 @@ func (q *Queries) ListEventsByUIDAndRecurrenceID(ctx context.Context, arg ListEv
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1260,7 +1275,7 @@ func (q *Queries) ListLiveEventCalendarIDsByUID(ctx context.Context, uid string)
 }
 
 const listLiveOverridesInCalendarByUID = `-- name: ListLiveOverridesInCalendarByUID :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events
 WHERE calendar_id = ? AND uid = ? AND recurrence_id != '' AND deleted_at IS NULL
 ORDER BY recurrence_id
 `
@@ -1313,6 +1328,7 @@ func (q *Queries) ListLiveOverridesInCalendarByUID(ctx context.Context, arg List
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1328,7 +1344,7 @@ func (q *Queries) ListLiveOverridesInCalendarByUID(ctx context.Context, arg List
 }
 
 const listLiveSeriesOverridesAtOrAfter = `-- name: ListLiveSeriesOverridesAtOrAfter :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events
 WHERE events.recurrence_id != '' AND events.recurrence_id >= ?1 AND events.deleted_at IS NULL
   AND events.id IN (
     SELECT s.id FROM event_series_rows AS s
@@ -1385,6 +1401,7 @@ func (q *Queries) ListLiveSeriesOverridesAtOrAfter(ctx context.Context, arg List
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1451,7 +1468,7 @@ func (q *Queries) ListLocalLegacyEventOverrideUIDs(ctx context.Context) ([]ListL
 }
 
 const listRecurringEvents = `-- name: ListRecurringEvents :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE (recurrence_rule IS NOT NULL OR (rdates IS NOT NULL AND rdates != '')) AND recurrence_id = '' AND deleted_at IS NULL
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE (recurrence_rule IS NOT NULL OR (rdates IS NOT NULL AND rdates != '')) AND recurrence_id = '' AND deleted_at IS NULL
 `
 
 func (q *Queries) ListRecurringEvents(ctx context.Context) ([]Event, error) {
@@ -1494,6 +1511,7 @@ func (q *Queries) ListRecurringEvents(ctx context.Context) ([]Event, error) {
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1600,7 +1618,7 @@ func (q *Queries) ListSeriesLogsOfMasters(ctx context.Context, masterIds []int64
 }
 
 const listSeriesOverridesAtRecurrenceID = `-- name: ListSeriesOverridesAtRecurrenceID :many
-SELECT events.id, events.uid, events.calendar_id, events.title, events.description, events.location, events.start_time, events.end_time, events.all_day, events.recurrence_rule, events.timezone, events.status, events.transp, events.sequence, events.priority, events.class, events.url, events.exdates, events.rdates, events.recurrence_id, events.geo, events.created_at, events.updated_at, events.duration, events.dtstamp, events.conference_uri, events.deleted_at, events.delete_token, events.edit_unowned, events.meeting_note FROM events
+SELECT events.id, events.uid, events.calendar_id, events.title, events.description, events.location, events.start_time, events.end_time, events.all_day, events.recurrence_rule, events.timezone, events.status, events.transp, events.sequence, events.priority, events.class, events.url, events.exdates, events.rdates, events.recurrence_id, events.geo, events.created_at, events.updated_at, events.duration, events.dtstamp, events.conference_uri, events.deleted_at, events.delete_token, events.edit_unowned, events.meeting_note, events.event_type FROM events
 JOIN event_series_rows AS s ON s.id = events.id
 WHERE events.recurrence_id = ?1 AND events.deleted_at IS NULL
   AND s.uid = ?2 AND s.owner_calendar_id = ?3
@@ -1657,6 +1675,7 @@ func (q *Queries) ListSeriesOverridesAtRecurrenceID(ctx context.Context, arg Lis
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1672,7 +1691,7 @@ func (q *Queries) ListSeriesOverridesAtRecurrenceID(ctx context.Context, arg Lis
 }
 
 const listSeriesOverridesInCalendar = `-- name: ListSeriesOverridesInCalendar :many
-SELECT events.id, events.uid, events.calendar_id, events.title, events.description, events.location, events.start_time, events.end_time, events.all_day, events.recurrence_rule, events.timezone, events.status, events.transp, events.sequence, events.priority, events.class, events.url, events.exdates, events.rdates, events.recurrence_id, events.geo, events.created_at, events.updated_at, events.duration, events.dtstamp, events.conference_uri, events.deleted_at, events.delete_token, events.edit_unowned, events.meeting_note FROM events
+SELECT events.id, events.uid, events.calendar_id, events.title, events.description, events.location, events.start_time, events.end_time, events.all_day, events.recurrence_rule, events.timezone, events.status, events.transp, events.sequence, events.priority, events.class, events.url, events.exdates, events.rdates, events.recurrence_id, events.geo, events.created_at, events.updated_at, events.duration, events.dtstamp, events.conference_uri, events.deleted_at, events.delete_token, events.edit_unowned, events.meeting_note, events.event_type FROM events
 JOIN event_series_rows AS s ON s.id = events.id
 WHERE events.recurrence_id != '' AND events.deleted_at IS NULL
   AND s.uid = ?1 AND s.owner_calendar_id = ?2
@@ -1732,6 +1751,7 @@ func (q *Queries) ListSeriesOverridesInCalendar(ctx context.Context, arg ListSer
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1872,7 +1892,7 @@ func (q *Queries) ListTrashedEventsByIDs(ctx context.Context, ids []int64) ([]Li
 }
 
 const listTrashedEventsByUID = `-- name: ListTrashedEventsByUID :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events WHERE uid = ? AND deleted_at IS NOT NULL ORDER BY id
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events WHERE uid = ? AND deleted_at IS NOT NULL ORDER BY id
 `
 
 // The rows of one UID in the trash, in every calendar. The restore by UID
@@ -1918,6 +1938,7 @@ func (q *Queries) ListTrashedEventsByUID(ctx context.Context, uid string) ([]Eve
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -1969,7 +1990,7 @@ func (q *Queries) ListTrashedMastersBefore(ctx context.Context, cutoff *string) 
 }
 
 const listTrashedSeriesRowsInCalendar = `-- name: ListTrashedSeriesRowsInCalendar :many
-SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note FROM events
+SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events
 WHERE events.deleted_at IS NOT NULL
   AND events.id IN (
     SELECT s.id FROM event_series_rows AS s
@@ -2026,6 +2047,7 @@ func (q *Queries) ListTrashedSeriesRowsInCalendar(ctx context.Context, arg ListT
 			&i.DeleteToken,
 			&i.EditUnowned,
 			&i.MeetingNote,
+			&i.EventType,
 		); err != nil {
 			return nil, err
 		}
@@ -2391,8 +2413,9 @@ UPDATE events SET
     duration = ?, dtstamp = ?,
     conference_uri = ?,
     meeting_note = ?,
+    event_type = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-WHERE id = ? RETURNING id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note
+WHERE id = ? RETURNING id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type
 `
 
 type UpdateEventParams struct {
@@ -2417,6 +2440,7 @@ type UpdateEventParams struct {
 	Dtstamp        *string
 	ConferenceUri  string
 	MeetingNote    *string
+	EventType      string
 	ID             int64
 }
 
@@ -2443,6 +2467,7 @@ func (q *Queries) UpdateEvent(ctx context.Context, arg UpdateEventParams) (Event
 		arg.Dtstamp,
 		arg.ConferenceUri,
 		arg.MeetingNote,
+		arg.EventType,
 		arg.ID,
 	)
 	var i Event
@@ -2477,6 +2502,7 @@ func (q *Queries) UpdateEvent(ctx context.Context, arg UpdateEventParams) (Event
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }
@@ -2529,8 +2555,8 @@ INSERT INTO events (
     start_time, end_time, all_day, recurrence_rule,
     timezone, status, transp, sequence, priority,
     class, url, exdates, rdates, recurrence_id, geo, duration, dtstamp,
-    conference_uri, meeting_note
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    conference_uri, meeting_note, event_type
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(calendar_id, uid, recurrence_id) DO UPDATE SET
     title = excluded.title, description = excluded.description,
     location = excluded.location, start_time = excluded.start_time,
@@ -2547,9 +2573,10 @@ ON CONFLICT(calendar_id, uid, recurrence_id) DO UPDATE SET
     dtstamp = excluded.dtstamp,
     conference_uri = excluded.conference_uri,
     meeting_note = excluded.meeting_note,
+    event_type = excluded.event_type,
     deleted_at = NULL,
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-RETURNING id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note
+RETURNING id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type
 `
 
 type UpsertEventByUIDParams struct {
@@ -2577,6 +2604,7 @@ type UpsertEventByUIDParams struct {
 	Dtstamp        *string
 	ConferenceUri  string
 	MeetingNote    *string
+	EventType      string
 }
 
 // NOTE: ON CONFLICT matches (calendar_id, uid, recurrence_id). The same
@@ -2611,6 +2639,7 @@ func (q *Queries) UpsertEventByUID(ctx context.Context, arg UpsertEventByUIDPara
 		arg.Dtstamp,
 		arg.ConferenceUri,
 		arg.MeetingNote,
+		arg.EventType,
 	)
 	var i Event
 	err := row.Scan(
@@ -2644,6 +2673,7 @@ func (q *Queries) UpsertEventByUID(ctx context.Context, arg UpsertEventByUIDPara
 		&i.DeleteToken,
 		&i.EditUnowned,
 		&i.MeetingNote,
+		&i.EventType,
 	)
 	return i, err
 }

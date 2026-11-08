@@ -149,6 +149,7 @@ type CreateParams struct {
 	URL            string
 	ConferenceURI  string
 	MeetingNote    string
+	EventType      string
 	Categories     string
 	ExDates        string
 	RDates         string
@@ -175,6 +176,7 @@ type UpdateParams struct {
 	URL            string
 	ConferenceURI  string
 	MeetingNote    string
+	EventType      string
 	Categories     string
 	ExDates        string
 	RDates         string
@@ -202,6 +204,7 @@ type UpsertParams struct {
 	URL            string
 	ConferenceURI  string
 	MeetingNote    string
+	EventType      string
 	Categories     string
 	ExDates        string
 	RDates         string
@@ -228,6 +231,23 @@ func applyEventDefaults(status, transp, class *string) {
 	}
 	if *class == "" {
 		*class = "PUBLIC"
+	}
+}
+
+// normalizeEventType maps a Notion Calendar event type to its stored form.
+// Empty means the default EVENT. Aliases keep friendly CLI input working.
+func normalizeEventType(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "event":
+		return "EVENT"
+	case "focus":
+		return "FOCUS"
+	case "ooo", "out-of-office", "out_of_office", "out of office":
+		return "OOO"
+	case "birthday":
+		return "BIRTHDAY"
+	default:
+		return strings.ToUpper(strings.TrimSpace(v))
 	}
 }
 
@@ -367,6 +387,7 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Event, error) {
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
 		MeetingNote:    storage.StringToNullable(p.MeetingNote),
+		EventType:      normalizeEventType(p.EventType),
 	})
 	if err != nil {
 		return Event{}, err
@@ -489,6 +510,7 @@ func updateEventTx(ctx context.Context, qtx *storage.Queries, id int64, p Update
 			Dtstamp:        storage.StringToNullable(p.DtStamp),
 			ConferenceUri:  p.ConferenceURI,
 			MeetingNote:    storage.StringToNullable(p.MeetingNote),
+		EventType:      normalizeEventType(p.EventType),
 		})
 		if err != nil {
 			return err
@@ -712,6 +734,7 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Event, error
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
 		MeetingNote:    storage.StringToNullable(p.MeetingNote),
+		EventType:      normalizeEventType(p.EventType),
 	})
 	if err != nil {
 		return Event{}, err
@@ -1069,6 +1092,7 @@ func overrideUpdateParams(id int64, p UpdateParams) storage.UpdateEventParams {
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
 		MeetingNote:    storage.StringToNullable(p.MeetingNote),
+		EventType:      normalizeEventType(p.EventType),
 	}
 }
 
@@ -1101,6 +1125,7 @@ func overrideCreateParams(uid, recID string, seq int64, p UpdateParams) storage.
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
 		MeetingNote:    storage.StringToNullable(p.MeetingNote),
+		EventType:      normalizeEventType(p.EventType),
 	}
 }
 
@@ -1288,6 +1313,7 @@ func updateFromInstanceTx(ctx context.Context, qtx *storage.Queries, calendarID 
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
 		MeetingNote:    storage.StringToNullable(p.MeetingNote),
+		EventType:      normalizeEventType(p.EventType),
 	})
 	if err != nil {
 		return Event{}, 0, fmt.Errorf("create split series: %w", err)
