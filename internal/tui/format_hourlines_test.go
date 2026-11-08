@@ -55,7 +55,7 @@ func TestWeekGridDrawsHourLinesInEmptyCells(t *testing.T) {
 	// The current time is in another week, so no now line shows.
 	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
 	out := WeekGrid(opts)
-	colWs := calcWeekColWidths(opts.Width)
+	colWs := calcWeekColWidths(opts.Width, 7)
 
 	hour := gridLine(t, out, "  09:00")
 	for col := range 7 {
@@ -90,7 +90,7 @@ func TestWeekGridKeepsHourLineBesideOverlappingEvents(t *testing.T) {
 	}
 	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), events)
 	out := WeekGrid(opts)
-	colWs := calcWeekColWidths(opts.Width)
+	colWs := calcWeekColWidths(opts.Width, 7)
 
 	// At 10:00 the long event fills the left sub-column. The right
 	// sub-column is empty, so it shows the hour line.
@@ -108,7 +108,7 @@ func TestWeekGridNowLineWinsOnTodayColumn(t *testing.T) {
 	now := hourLinesWeek.AddDate(0, 0, 3).Add(10*time.Hour + 5*time.Minute)
 	opts := weekOpts(now, nil)
 	out := WeekGrid(opts)
-	colWs := calcWeekColWidths(opts.Width)
+	colWs := calcWeekColWidths(opts.Width, 7)
 	nowStyle := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true)
 
 	line := gridLine(t, out, "  10:05")
@@ -161,7 +161,7 @@ func TestWeekGridNowJunctionsOnlyBesideEmptyEdges(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			opts := weekOpts(now, tt.events)
-			colWs := calcWeekColWidths(opts.Width)
+			colWs := calcWeekColWidths(opts.Width, 7)
 			line := gridLine(t, WeekGrid(opts), "  10:05")
 			if got := weekBorder(line, colWs, 3); got != tt.left {
 				t.Errorf("left border = %q, want %q", got, tt.left)
@@ -195,7 +195,7 @@ func TestWeekGridNowRowKeepsSelectionBorders(t *testing.T) {
 			opts := weekOpts(now, nil)
 			opts.Selected = tt.selected
 			opts.SelectedColor = selColor
-			colWs := calcWeekColWidths(opts.Width)
+			colWs := calcWeekColWidths(opts.Width, 7)
 			line := gridLine(t, WeekGrid(opts), "  10:05")
 			for col, want := range tt.borders {
 				if got := weekBorder(line, colWs, col); got != want {
@@ -239,7 +239,7 @@ func TestHourLineContrastOnBuiltinThemes(t *testing.T) {
 // that each terminal picks. The color alone sets its contrast.
 func TestWeekGridHourLineIsNotFaint(t *testing.T) {
 	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
-	colWs := calcWeekColWidths(opts.Width)
+	colWs := calcWeekColWidths(opts.Width, 7)
 	cell := weekCell(gridLine(t, WeekGrid(opts), "  09:00"), colWs, 0)
 	want := lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme())).Render(strings.Repeat("─", colWs[0]))
 	if !strings.Contains(cell, want) {
@@ -374,7 +374,7 @@ func BenchmarkDayGridHourLines(b *testing.B) {
 // at 00:00 would draw a second rule right under it.
 func TestGridsDrawNoHourLineAtMidnight(t *testing.T) {
 	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
-	colWs := calcWeekColWidths(opts.Width)
+	colWs := calcWeekColWidths(opts.Width, 7)
 	line := gridLine(t, WeekGrid(opts), "  00:00")
 	for col := range 7 {
 		if got, want := ansi.Strip(weekCell(line, colWs, col)), strings.Repeat(" ", colWs[col]); got != want {
@@ -395,7 +395,7 @@ func TestGridsDrawNoHourLineAtMidnight(t *testing.T) {
 func TestHourLineFallsBackToFaintBelow256Colors(t *testing.T) {
 	t.Cleanup(func() { SetActiveColorProfile(colorprofile.Unknown) })
 	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
-	colWs := calcWeekColWidths(opts.Width)
+	colWs := calcWeekColWidths(opts.Width, 7)
 	line := strings.Repeat("─", colWs[0])
 	faint := lipgloss.NewStyle().Faint(true).Render(line)
 	mixed := lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme())).Render(line)
@@ -442,7 +442,7 @@ func TestGridsDrawNoHourLineOnFirstVisibleRow(t *testing.T) {
 	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
 	opts.Height = 30
 	opts.ScrollOffset = 4 * opts.LinesPerHour
-	colWs := calcWeekColWidths(opts.Width)
+	colWs := calcWeekColWidths(opts.Width, 7)
 	out := WeekGrid(opts)
 	first := gridLine(t, out, "  04:00")
 	for col := range 7 {

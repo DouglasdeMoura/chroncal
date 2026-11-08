@@ -64,6 +64,7 @@ type WeekModel struct {
 	linesPerHour    int
 	showWeekNumbers bool
 	hideHourLines   bool
+	showWeekends    bool
 }
 
 func NewWeekModel(today time.Time) WeekModel {
@@ -77,6 +78,7 @@ func NewWeekModel(today time.Time) WeekModel {
 		weekStart:    time.Sunday,
 		linesPerHour: defaultLinesPerHour,
 		scrollOffset: initialScroll,
+		showWeekends: true,
 	}
 }
 
@@ -114,6 +116,14 @@ func (m WeekModel) SetHideHourLines(hide bool) WeekModel {
 	return m
 }
 
+// SetShowWeekends shows or hides Saturday and Sunday in the week view.
+// The zero value (false) hides weekends, so callers that never set it
+// keep the legacy 7-column grid via HideWeekends inversion in View.
+func (m WeekModel) SetShowWeekends(show bool) WeekModel {
+	m.showWeekends = show
+	return m
+}
+
 // SetWeekStart sets the first day of the displayed week. Sunday is the default.
 func (m WeekModel) SetWeekStart(w time.Weekday) WeekModel {
 	m.weekStart = w
@@ -122,11 +132,16 @@ func (m WeekModel) SetWeekStart(w time.Weekday) WeekModel {
 
 func (m WeekModel) WeekStart() time.Weekday { return m.weekStart }
 
+func (m WeekModel) visibleDays() []time.Time {
+	return weekDays(m.WeekStartDate(), !m.showWeekends)
+}
+
 func (m WeekModel) allDayRowCount() int {
 	anchor := m.WeekStartDate()
+	days := weekDays(anchor, !m.showWeekends)
 	maxPerCol := 0
-	for col := range 7 {
-		d := anchor.AddDate(0, 0, col)
+	for col := range len(days) {
+		d := days[col]
 		dayKey := d.Format("2006-01-02")
 		count := 0
 		for _, ev := range m.events {
@@ -179,10 +194,11 @@ func (m WeekModel) DayAtPosition(x, y int) (time.Time, bool) {
 		return time.Time{}, false
 	}
 
-	colWs := calcWeekColWidths(m.width)
+	days := weekDays(anchor, !m.showWeekends)
+	colWs := calcWeekColWidths(m.width, len(days))
 	col := -1
 	posX := 0
-	for j := range 7 {
+	for j := range len(days) {
 		if gridX >= posX && gridX < posX+colWs[j] {
 			col = j
 			break
@@ -193,7 +209,7 @@ func (m WeekModel) DayAtPosition(x, y int) (time.Time, bool) {
 		return time.Time{}, false
 	}
 
-	return anchor.AddDate(0, 0, col), true
+	return days[col], true
 }
 
 func (m WeekModel) EventAtPosition(x, y int) int64 {
@@ -203,10 +219,11 @@ func (m WeekModel) EventAtPosition(x, y int) int64 {
 	if gridX < 0 {
 		return 0
 	}
-	colWs := calcWeekColWidths(m.width)
+	days := weekDays(anchor, !m.showWeekends)
+	colWs := calcWeekColWidths(m.width, len(days))
 	col := -1
 	colStart := 0
-	for j := range 7 {
+	for j := range len(days) {
 		if gridX >= colStart && gridX < colStart+colWs[j] {
 			col = j
 			break
@@ -230,7 +247,7 @@ func (m WeekModel) EventAtPosition(x, y int) int64 {
 	if lph < 1 {
 		lph = defaultLinesPerHour
 	}
-	placed := placeWeekEvents(m.events, anchor, lph)
+	placed := placeWeekEvents(m.events, anchor, !m.showWeekends, lph)
 	resolveOverlaps(placed)
 	matches := findPlacedEvents(placed, row, col)
 	if len(matches) == 0 {
@@ -292,6 +309,7 @@ func (m WeekModel) View() string {
 		Height:          m.height,
 		ShowHeader:      true,
 		ShowWeekNumbers: m.showWeekNumbers,
+		HideWeekends:    !m.showWeekends,
 		SelectedColor:   m.selectedColor,
 		ScrollOffset:    scrollOffset,
 		LinesPerHour:    m.linesPerHour,

@@ -1,0 +1,146 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/douglasdemoura/chroncal/internal/config"
+	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/recurrence"
+)
+
+func TestWeekGridHideWeekends(t *testing.T) {
+	// Sunday-start week containing Sun 5 Apr 2026 through Sat 11 Apr 2026.
+	anchor := time.Date(2026, 4, 5, 0, 0, 0, 0, time.Local)
+	opts := WeekOptions{
+		WeekStart:  anchor,
+		Width:      80,
+		Height:     20,
+		ShowHeader: false,
+	}
+
+	full := WeekGrid(opts)
+	if !strings.Contains(full, "sat") || !strings.Contains(full, "sun") {
+		t.Fatalf("7-column grid missing weekend headers:\n%s", stripANSI(full))
+	}
+
+	hidden := opts
+	hidden.HideWeekends = true
+	got := WeekGrid(hidden)
+	if strings.Contains(stripANSI(got), "sat") || strings.Contains(stripANSI(got), "sun") {
+		t.Fatalf("weekend-hidden grid still shows weekend headers:\n%s", stripANSI(got))
+	}
+	if !strings.Contains(stripANSI(got), "mon") || !strings.Contains(stripANSI(got), "fri") {
+		t.Fatalf("weekend-hidden grid missing weekday headers:\n%s", stripANSI(got))
+	}
+}
+
+func TestWeekModelDayAtPositionWeekends(t *testing.T) {
+	cursor := time.Date(2026, 4, 8, 12, 0, 0, 0, time.Local)
+	m := NewWeekModel(cursor).SetSize(80, 20).SetShowWeekends(false)
+	days := m.visibleDays()
+	if len(days) != 5 {
+		t.Fatalf("visible days = %d, want 5", len(days))
+	}
+	for _, d := range days {
+		if isWeekend(d) {
+			t.Fatalf("visible day %s is a weekend", d.Format("Mon 2006-01-02"))
+		}
+	}
+	// First visible column must be Monday 6 Apr 2026 for Sunday-start week.
+	if got := days[0].Format("2006-01-02"); got != "2026-04-06" {
+		t.Fatalf("first visible day = %s, want 2026-04-06", got)
+	}
+	// A Saturday event maps to no column when weekends are hidden.
+	if got := weekColForDay(days, time.Date(2026, 4, 11, 9, 0, 0, 0, time.Local)); got != -1 {
+		t.Fatalf("Saturday col = %d, want -1", got)
+	}
+}
+
+func TestToggleWeekendsPersists(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+
+	m := NewModel(nil, "")
+	if !m.showWeekends {
+		t.Fatal("default showWeekends = false, want true")
+	}
+	next, _ := m.toggleWeekends()
+	m = next.(Model)
+	if m.showWeekends {
+		t.Fatal("toggled showWeekends = true, want false")
+	}
+	if got := config.LoadUIState().ShowWeekends; got {
+		t.Fatalf("persisted show_weekends = %v, want false", got)
+	}
+	reloaded := NewModel(nil, "")
+	if reloaded.showWeekends {
+		t.Fatal("reloaded showWeekends = true, want false")
+	}
+}
+
+func TestToggleDeclinedPersists(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+
+	m := NewModel(nil, "")
+	if !m.showDeclined {
+		t.Fatal("default showDeclined = false, want true")
+	}
+	next, cmd := m.toggleDeclined()
+	m = next.(Model)
+	if m.showDeclined {
+		t.Fatal("toggled showDeclined = true, want false")
+	}
+	if cmd == nil {
+		t.Fatal("declined toggle must reload events")
+	}
+	if got := config.LoadUIState().ShowDeclinedEvents; got {
+		t.Fatalf("persisted show_declined = %v, want false", got)
+	}
+}
+
+func TestPaletteWeekendsAndDeclined(t *testing.T) {
+	m := Model{keys: defaultAppKeys(), showWeekends: true, showDeclined: true}
+	cmds := buildPaletteCommands(m)
+	for _, id := range []string{"ui.weekends", "ui.declined_events"} {
+		found := false
+		for _, c := range cmds {
+			if c.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("palette missing %s", id)
+		}
+	}
+}
+
+func ownerDeclinedTestEvent(rsvp string) recurrence.ExpandedEvent {
+	var evt event.Event
+	evt.Attendees = []model.Attendee{{Email: "owner@example.com", RSVPStatus: rsvp}}
+	return recurrence.ExpandedEvent{Event: evt}
+}
+
+func TestOwnerDeclinedExpanded(t *testing.T) {
+	e := ownerDeclinedTestEvent("DECLINED")
+	if !ownerDeclinedExpanded(e, "owner@example.com") {
+		t.Fatal("DECLINED owner should match")
+	}
+	e2 := ownerDeclinedTestEvent("ACCEPTED")
+	if ownerDeclinedExpanded(e2, "owner@example.com") {
+		t.Fatal("ACCEPTED owner should not match")
+	}
+	if ownerDeclinedExpanded(e, "") {
+		t.Fatal("empty owner should not match")
+	}
+	if ownerDeclinedExpanded(e, "other@example.com") {
+		t.Fatal("other owner should not match")
+	}
+	if !ownerDeclinedExpanded(e, "mailto:owner@example.com") {
+		t.Fatal("mailto prefix should match")
+	}
+}

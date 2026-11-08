@@ -16,7 +16,7 @@ func TestWeekGridHideHourLinesKeepsNowLine(t *testing.T) {
 	opts := weekOpts(now, nil)
 	opts.HideHourLines = true
 	out := WeekGrid(opts)
-	colWs := calcWeekColWidths(opts.Width)
+	colWs := calcWeekColWidths(opts.Width, 7)
 
 	hour := gridLine(t, out, "  09:00")
 	for col := range 7 {

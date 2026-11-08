@@ -35,6 +35,12 @@ type ToggleWeekNumbersMsg struct{}
 // off or on.
 type ToggleHourLinesMsg struct{}
 
+// ToggleWeekendsMsg toggles Saturday and Sunday in the week view.
+type ToggleWeekendsMsg struct{}
+
+// ToggleDeclinedMsg toggles instances the owner declined in every view.
+type ToggleDeclinedMsg struct{}
+
 // ToggleWeekStartMsg switches the first day of the week between Sunday and Monday.
 type ToggleWeekStartMsg struct{}
 
@@ -157,6 +163,18 @@ func buildPaletteCommands(m Model) []PaletteCommand {
 			Category: "View",
 			Shortcut: keyLabel(m.keys.HourLines),
 			Action:   func() tea.Msg { return ToggleHourLinesMsg{} },
+		},
+		PaletteCommand{
+			ID:       "ui.weekends",
+			Title:    "Toggle Weekends",
+			Category: "View",
+			Action:   func() tea.Msg { return ToggleWeekendsMsg{} },
+		},
+		PaletteCommand{
+			ID:       "ui.declined_events",
+			Title:    "Toggle Declined Events",
+			Category: "View",
+			Action:   func() tea.Msg { return ToggleDeclinedMsg{} },
 		},
 		PaletteCommand{
 			ID:       "ui.week_start",

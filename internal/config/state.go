@@ -25,10 +25,16 @@ type UIState struct {
 	// WeekStart is "sunday" or "monday". Empty means no stored TUI choice
 	// yet, so the ui.week_start config value (or Sunday) applies.
 	WeekStart string `json:"week_start,omitempty"`
+	// ShowWeekends hides Saturday and Sunday in the week view when false.
+	// It defaults true so old state files keep showing weekends.
+	ShowWeekends bool `json:"show_weekends"`
+	// ShowDeclinedEvents shows instances the owner DECLINED when true.
+	// It defaults true so old state files keep showing them.
+	ShowDeclinedEvents bool `json:"show_declined_events"`
 }
 
 func defaultUIState() UIState {
-	return UIState{ShowSidebar: true}
+	return UIState{ShowSidebar: true, ShowWeekends: true, ShowDeclinedEvents: true}
 }
 
 // LoadUIState reads persisted UI state. Files that are gone or malformed
