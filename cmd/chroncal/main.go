@@ -441,7 +441,7 @@ func init() {
 		&cobra.Group{ID: groupAutomation, Title: "Alarms and Background Services"},
 	)
 
-	planningCommands := []*cobra.Command{eventCmd(), calendarCmd(), todoCmd(), journalCmd(), freebusyCmd(), shareCmd(), trashCmd()}
+	planningCommands := []*cobra.Command{eventCmd(), calendarCmd(), todoCmd(), journalCmd(), freebusyCmd(), shareCmd(), trashCmd(), configCmd()}
 	for _, cmd := range planningCommands {
 		cmd.GroupID = groupPlanning
 		rootCmd.AddCommand(cmd)
