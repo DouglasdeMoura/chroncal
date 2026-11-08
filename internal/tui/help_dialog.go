@@ -258,6 +258,8 @@ func (m HelpDialogModel) sections() []helpSection {
 				{keysLabel(k.WeekNumbers), "toggle week numbers"},
 				{keysLabelOrNone(k.HourLines), "toggle hour lines"},
 				{keysLabel(k.WeekStart), "toggle week start"},
+				{"palette", "toggle weekends"},
+				{"palette", "toggle declined events"},
 				{keysLabel(k.SwitchFocus), "move focus"},
 				{"esc · q", "close (read-only dialogs)"},
 				{"esc", "close (forms)"},
