@@ -74,6 +74,34 @@ func TestConfigPrefsRoundTrip(t *testing.T) {
 	if !config.LoadUIState().ShowWeekNumbers {
 		t.Fatal("UIState.ShowWeekNumbers = false, want true after set on")
 	}
+
+	stdout, stderr, err = runChroncalCommand(t, "config", "set", "--key", "weekends", "--value", "off")
+	if err != nil {
+		t.Fatalf("config set weekends: %v (stderr=%q)", err, stderr)
+	}
+	if !strings.Contains(stdout, "off") {
+		t.Fatalf("set weekends output = %q, want off", stdout)
+	}
+	if config.LoadUIState().ShowWeekends {
+		t.Fatal("UIState.ShowWeekends = true, want false after set off")
+	}
+
+	stdout, stderr, err = runChroncalCommand(t, "config", "get", "declined-events")
+	if err != nil {
+		t.Fatalf("config get declined: %v (stderr=%q)", err, stderr)
+	}
+	if strings.TrimSpace(stdout) != "on" {
+		t.Fatalf("get declined-events = %q, want on (default)", stdout)
+	}
+
+	stdout, stderr, err = runChroncalCommand(t, "config", "set", "--key", "declined-events", "--value", "off")
+	if err != nil {
+		t.Fatalf("config set declined: %v (stderr=%q)", err, stderr)
+	}
+	if config.LoadUIState().ShowDeclinedEvents {
+		t.Fatal("UIState.ShowDeclinedEvents = true, want false after set off")
+	}
+	_ = stderr
 }
 
 func TestConfigRejectsBadWeekStart(t *testing.T) {

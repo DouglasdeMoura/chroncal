@@ -123,6 +123,12 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ToggleHourLinesMsg:
 		return m.toggleHourLines()
 
+	case ToggleWeekendsMsg:
+		return m.toggleWeekends()
+
+	case ToggleDeclinedMsg:
+		return m.toggleDeclined()
+
 	case ToggleWeekStartMsg:
 		return m.toggleWeekStart()
 

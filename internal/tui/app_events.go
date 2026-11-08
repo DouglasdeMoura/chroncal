@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -140,21 +141,54 @@ func (m Model) loadEventsIncremental() tea.Cmd {
 // also says whether the result is a merge (incremental) or a replacement
 // (full refresh).
 func (m Model) queryEventsRange(from, to time.Time, merge bool) tea.Cmd {
+	showDeclined := m.showDeclined
+	owners := make(map[int64]string, len(m.calendars))
+	for id, cal := range m.calendars {
+		if cal.OwnerEmail != "" {
+			owners[id] = cal.OwnerEmail
+		}
+	}
 	return func() tea.Msg {
 		// The rows carry their alarms, so the day dialog can show them
 		// (issue #912).
 		expanded, err := m.app.Recurrences.ListExpandedEvents(context.Background(), from, to, recurrence.WithAlarms())
-		events := make([]event.Event, len(expanded))
-		for i, e := range expanded {
+		events := make([]event.Event, 0, len(expanded))
+		for _, e := range expanded {
+			if !showDeclined && ownerDeclinedExpanded(e, owners[e.Event.CalendarID]) {
+				continue
+			}
 			evt := e.Event
 			if !evt.EndTime.IsZero() {
 				evt.EndTime = e.InstanceTime.Add(evt.EndTime.Sub(evt.StartTime))
 			}
 			evt.StartTime = e.InstanceTime
-			events[i] = evt
+			events = append(events, evt)
 		}
 		return eventsLoadedMsg{from: from, to: to, merge: merge, events: events, err: err}
 	}
+}
+
+// ownerDeclinedExpanded reports whether the calendar owner declined this
+// instance. It mirrors freebusy.ownerDeclined.
+func ownerDeclinedExpanded(e recurrence.ExpandedEvent, ownerEmail string) bool {
+	ownerEmail = stripMailtoPrefixTUI(ownerEmail)
+	if ownerEmail == "" {
+		return false
+	}
+	for _, a := range e.Attendees {
+		if strings.EqualFold(stripMailtoPrefixTUI(a.Email), ownerEmail) {
+			return strings.EqualFold(a.RSVPStatus, "DECLINED")
+		}
+	}
+	return false
+}
+
+func stripMailtoPrefixTUI(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 7 && strings.EqualFold(s[:7], "mailto:") {
+		return s[7:]
+	}
+	return s
 }
 
 // mergeEvents dedup-appends new events into the stored list. The dedup key is

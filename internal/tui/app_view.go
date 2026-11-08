@@ -503,6 +503,21 @@ func (m Model) toggleHourLines() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// toggleWeekends toggles Saturday and Sunday in the week view.
+func (m Model) toggleWeekends() (tea.Model, tea.Cmd) {
+	m.showWeekends = !m.showWeekends
+	m.week = m.week.SetShowWeekends(m.showWeekends)
+	m.saveUIState()
+	return m, nil
+}
+
+// toggleDeclined toggles instances the owner declined in every view.
+func (m Model) toggleDeclined() (tea.Model, tea.Cmd) {
+	m.showDeclined = !m.showDeclined
+	m.saveUIState()
+	return m, m.loadEvents()
+}
+
 // toggleWeekStart switches the first day of the week between Sunday and Monday.
 // Month and week query ranges follow the new grid, so events reload.
 func (m Model) toggleWeekStart() (tea.Model, tea.Cmd) {
@@ -588,5 +603,7 @@ func (m Model) saveUIState() {
 		ShowWeekNumbers:     m.showWeekNumbers,
 		HideHourLines:       m.hideHourLines,
 		WeekStart:           config.FormatWeekStart(m.weekStart),
+		ShowWeekends:        m.showWeekends,
+		ShowDeclinedEvents:  m.showDeclined,
 	})
 }

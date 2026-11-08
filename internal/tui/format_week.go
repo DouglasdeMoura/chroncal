@@ -18,9 +18,11 @@ type WeekOptions struct {
 	Height          int
 	ShowHeader      bool
 	ShowWeekNumbers bool
-	SelectedColor   color.Color
-	ScrollOffset    int
-	LinesPerHour    int
+	// HideWeekends hides Saturday and Sunday. The zero value shows them.
+	HideWeekends  bool
+	SelectedColor color.Color
+	ScrollOffset  int
+	LinesPerHour  int
 	// HideHourLines turns off the lines at each full hour. The now line
 	// still shows.
 	HideHourLines bool
@@ -28,13 +30,35 @@ type WeekOptions struct {
 	Now time.Time
 }
 
-func calcWeekColWidths(width int) []int {
-	separators := 8
-	availW := max(width-timeLabelWidth-separators, 7)
-	colW := availW / 7
-	remW := availW - colW*7
-	colWs := make([]int, 7)
+// weekDays returns the calendar days in the week in display order.
+// When hideWeekends is true, Saturday and Sunday are skipped.
+func weekDays(anchor time.Time, hideWeekends bool) []time.Time {
+	days := make([]time.Time, 0, 7)
 	for i := range 7 {
+		d := anchor.AddDate(0, 0, i)
+		if hideWeekends && isWeekend(d) {
+			continue
+		}
+		days = append(days, d)
+	}
+	return days
+}
+
+func isWeekend(d time.Time) bool {
+	wd := d.Local().Weekday()
+	return wd == time.Saturday || wd == time.Sunday
+}
+
+func calcWeekColWidths(width int, n int) []int {
+	if n < 1 {
+		n = 1
+	}
+	separators := n + 1
+	availW := max(width-timeLabelWidth-separators, n)
+	colW := availW / n
+	remW := availW - colW*n
+	colWs := make([]int, n)
+	for i := range n {
 		colWs[i] = colW
 		if i < remW {
 			colWs[i]++
@@ -43,9 +67,10 @@ func calcWeekColWidths(width int) []int {
 	return colWs
 }
 
-func placeWeekEvents(events []CalendarEvent, anchor time.Time, lph int) []placedEvent {
+func placeWeekEvents(events []CalendarEvent, anchor time.Time, hideWeekends bool, lph int) []placedEvent {
+	days := weekDays(anchor, hideWeekends)
 	return placeEvents(events, func(ev CalendarEvent) int {
-		return findWeekCol(anchor, ev.Day)
+		return weekColForDay(days, ev.Day)
 	}, lph)
 }
 
@@ -61,6 +86,9 @@ func WeekGrid(opts WeekOptions) string {
 	totalRows := totalHours * lph
 	anchor := opts.WeekStart
 
+	days := weekDays(anchor, opts.HideWeekends)
+	nCols := len(days)
+
 	todayKey := ""
 	if !opts.Today.IsZero() {
 		todayKey = opts.Today.Local().Format("2006-01-02")
@@ -69,14 +97,14 @@ func WeekGrid(opts WeekOptions) string {
 	selectedCol := -1
 	if !opts.Selected.IsZero() {
 		selectedKey = opts.Selected.Local().Format("2006-01-02")
-		selectedCol = findWeekCol(anchor, opts.Selected)
+		selectedCol = weekColForDay(days, opts.Selected)
 	}
 
-	colWs := calcWeekColWidths(opts.Width)
-	placed := placeWeekEvents(opts.Events, anchor, lph)
+	colWs := calcWeekColWidths(opts.Width, nCols)
+	placed := placeWeekEvents(opts.Events, anchor, opts.HideWeekends, lph)
 	resolveOverlaps(placed)
 
-	allDayRows := max(weekAllDayRowCount(opts.Events, anchor), 1)
+	allDayRows := max(weekAllDayRowCount(opts.Events, days), 1)
 
 	headerLines := 0
 	if opts.ShowHeader {
@@ -101,7 +129,7 @@ func WeekGrid(opts WeekOptions) string {
 	now = now.Local()
 	nowRow := nowRowFor(now, lph)
 	nowTimeLabel := now.Format("15:04")
-	nowCol := findWeekCol(anchor, now)
+	nowCol := weekColForDay(days, now)
 
 	faint := lipgloss.NewStyle().Faint(true)
 	hourStyle := hourLineStyle()
@@ -142,13 +170,13 @@ func WeekGrid(opts WeekOptions) string {
 		_, wn := anchor.AddDate(0, 0, thursdayOffset).ISOWeek()
 		weekNumLabel = fmt.Sprintf("W%d", wn)
 	}
-	out.WriteString(renderWeekColumnHeaders(anchor, colWs, todayKey, selectedKey, opts.SelectedColor, weekNumLabel))
+	out.WriteString(renderWeekColumnHeaders(days, colWs, todayKey, selectedKey, opts.SelectedColor, weekNumLabel))
 	out.WriteString("\n")
 
 	out.WriteString(renderWeekHRule(colWs, "┌", "┬", "", true, selectedCol, opts.SelectedColor))
 	out.WriteString("\n")
 
-	out.WriteString(renderWeekAllDayRows(opts.Events, anchor, colWs, allDayRows, selectedCol, opts.SelectedColor))
+	out.WriteString(renderWeekAllDayRows(opts.Events, days, colWs, allDayRows, selectedCol, opts.SelectedColor))
 
 	out.WriteString(renderWeekHRule(colWs, "├", "┼", "╮", true, selectedCol, opts.SelectedColor))
 	out.WriteString("\n")
@@ -169,7 +197,7 @@ func WeekGrid(opts WeekOptions) string {
 			nowLeft, nowRight = edgesFree(findPlacedEvents(placed, row, nowCol), colWs[nowCol])
 		}
 
-		for i := 0; i <= 7; i++ {
+		for i := 0; i <= nCols; i++ {
 			highlighted := hasSel && (i == selectedCol || i == selectedCol+1)
 			// The selection border wins over the now line, so the
 			// selected day keeps its frame on every row.
@@ -184,7 +212,7 @@ func WeekGrid(opts WeekOptions) string {
 				out.WriteString(faintSep)
 			}
 
-			if i < 7 {
+			if i < nCols {
 				matches := findPlacedEvents(placed, row, i)
 				background := cells[i].background(isNowRow && i == nowCol, isHourRow)
 				out.WriteString(renderOverlappingCells(matches, row, colWs[i], background))
@@ -200,7 +228,7 @@ func WeekGrid(opts WeekOptions) string {
 	return out.String()
 }
 
-func renderWeekColumnHeaders(anchor time.Time, colWs []int, todayKey, selectedKey string, selectedColor color.Color, weekNumLabel string) string {
+func renderWeekColumnHeaders(days []time.Time, colWs []int, todayKey, selectedKey string, selectedColor color.Color, weekNumLabel string) string {
 	var b strings.Builder
 	if weekNumLabel != "" {
 		b.WriteString(lipgloss.NewStyle().Faint(true).Width(timeLabelWidth).Align(lipgloss.Center).Render(weekNumLabel))
@@ -208,11 +236,11 @@ func renderWeekColumnHeaders(anchor time.Time, colWs []int, todayKey, selectedKe
 		b.WriteString(strings.Repeat(" ", timeLabelWidth))
 	}
 	b.WriteString(" ")
-	for i := range 7 {
+	for i := range len(days) {
 		if i > 0 {
 			b.WriteString(" ")
 		}
-		d := anchor.AddDate(0, 0, i)
+		d := days[i]
 		dayKey := d.Format("2006-01-02")
 		dayName := strings.ToLower(d.Format("Mon"))
 		dayNum := fmt.Sprintf("%d", d.Day())
@@ -284,11 +312,10 @@ func renderWeekHRule(colWs []int, left, mid, right string, timeCol bool, selecte
 	return b.String()
 }
 
-func weekAllDayRowCount(events []CalendarEvent, anchor time.Time) int {
+func weekAllDayRowCount(events []CalendarEvent, days []time.Time) int {
 	maxPerCol := 0
-	for col := range 7 {
-		d := anchor.AddDate(0, 0, col)
-		dayKey := d.Format("2006-01-02")
+	for col := range len(days) {
+		dayKey := days[col].Format("2006-01-02")
 		count := 0
 		for _, ev := range events {
 			if ev.AllDay && ev.Day.Format("2006-01-02") == dayKey {
@@ -302,13 +329,13 @@ func weekAllDayRowCount(events []CalendarEvent, anchor time.Time) int {
 	return maxPerCol
 }
 
-func renderWeekAllDayRows(events []CalendarEvent, anchor time.Time, colWs []int, numRows int, selectedCol int, selectedColor color.Color) string {
-	eventsByCol := make([][]CalendarEvent, 7)
+func renderWeekAllDayRows(events []CalendarEvent, days []time.Time, colWs []int, numRows int, selectedCol int, selectedColor color.Color) string {
+	eventsByCol := make([][]CalendarEvent, len(days))
 	for _, ev := range events {
 		if !ev.AllDay {
 			continue
 		}
-		col := findWeekCol(anchor, ev.Day)
+		col := weekColForDay(days, ev.Day)
 		if col >= 0 {
 			eventsByCol[col] = append(eventsByCol[col], ev)
 		}
@@ -329,7 +356,7 @@ func renderWeekAllDayRows(events []CalendarEvent, anchor time.Time, colWs []int,
 		} else {
 			out.WriteString("        ")
 		}
-		for i := range 7 {
+		for i := range len(days) {
 			highlighted := selSep != "" && (i == selectedCol || i == selectedCol+1)
 			if highlighted {
 				out.WriteString(selSep)
@@ -348,14 +375,18 @@ func renderWeekAllDayRows(events []CalendarEvent, anchor time.Time, colWs []int,
 	return out.String()
 }
 
-func findWeekCol(anchor, d time.Time) int {
+func weekColForDay(days []time.Time, d time.Time) int {
 	// d is already in the correct display timezone (local for timed events,
 	// UTC for all-day events via eventDay), so don't call .Local() again.
 	target := d.Format("2006-01-02")
-	for col := range 7 {
-		if anchor.AddDate(0, 0, col).Format("2006-01-02") == target {
+	for col := range len(days) {
+		if days[col].Format("2006-01-02") == target {
 			return col
 		}
 	}
 	return -1
+}
+
+func findWeekCol(anchor, d time.Time) int {
+	return weekColForDay(weekDays(anchor, false), d)
 }
