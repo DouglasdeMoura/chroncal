@@ -1,0 +1,182 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/douglasdemoura/chroncal/internal/config"
+)
+
+func configCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "config",
+		Short: "Read and write TUI view preferences",
+		Long: `Read and write TUI view preferences.
+
+The TUI toggles sidebar, week numbers, week start, and view mode.
+This command mirrors each toggle for scripts. The values persist
+in the same state file the TUI writes.
+`,
+		Example: `  chroncal config get week-start
+  chroncal config set sidebar off
+  chroncal config set week-start monday
+  chroncal config list`,
+		Args: rejectUnknownSubcommand,
+		RunE: groupRunE,
+	}
+	cmd.AddCommand(configListCmd(), configGetCmd(), configSetCmd())
+	return cmd
+}
+
+func configListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List view preferences",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s := config.LoadUIState()
+			if outputFmt != "text" {
+				return printOutput(cmd.OutOrStdout(), map[string]string{
+					"sidebar":       boolString(s.ShowSidebar),
+					"week-numbers":  boolString(s.ShowWeekNumbers),
+					"week-start":    weekStartString(s.WeekStart),
+					"view-mode":     viewModeString(s.ViewMode),
+				})
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "sidebar\t%s\n", boolString(s.ShowSidebar))
+			fmt.Fprintf(cmd.OutOrStdout(), "week-numbers\t%s\n", boolString(s.ShowWeekNumbers))
+			fmt.Fprintf(cmd.OutOrStdout(), "week-start\t%s\n", weekStartString(s.WeekStart))
+			fmt.Fprintf(cmd.OutOrStdout(), "view-mode\t%s\n", viewModeString(s.ViewMode))
+			return nil
+		},
+	}
+}
+
+func configGetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "get <key>",
+		Short: "Read one view preference",
+		Long: `Read one view preference. Keys are sidebar, week-numbers, week-start, view-mode.`,
+		Example: `  chroncal config get week-start`,
+		Args:    exactOneArg,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			key := strings.ToLower(strings.TrimSpace(args[0]))
+			s := config.LoadUIState()
+			var val string
+			switch key {
+			case "sidebar":
+				val = boolString(s.ShowSidebar)
+			case "week-numbers", "week_numbers", "weeknumbers":
+				val = boolString(s.ShowWeekNumbers)
+			case "week-start", "week_start", "weekstart":
+				val = weekStartString(s.WeekStart)
+			case "view-mode", "view_mode", "viewmode":
+				val = viewModeString(s.ViewMode)
+			default:
+				return errInvalidInputf("invalid key %q (must be sidebar, week-numbers, week-start, or view-mode)", key)
+			}
+			if outputFmt != "text" {
+				return printOutput(cmd.OutOrStdout(), map[string]string{key: val})
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), val)
+			return nil
+		},
+	}
+}
+
+func configSetCmd() *cobra.Command {
+	var key, value string
+	cmd := &cobra.Command{
+		Use:   "set --key <key> --value <value>",
+		Short: "Write one view preference",
+		Long: `Write one view preference. Keys are sidebar, week-numbers, week-start, view-mode.
+Boolean values are on, off, true, or false. Week start is sunday or monday.
+View mode is month, week, day, or agenda.`,
+		Example: `  chroncal config set --key sidebar --value off
+  chroncal config set --key week-start --value monday
+  chroncal config set --key view-mode --value agenda`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s := config.LoadUIState()
+			key = strings.ToLower(strings.TrimSpace(key))
+			value = strings.TrimSpace(value)
+			switch key {
+			case "sidebar":
+				b, err := parseBoolPref(value)
+				if err != nil {
+					return err
+				}
+				s.ShowSidebar = b
+			case "week-numbers", "week_numbers", "weeknumbers":
+				b, err := parseBoolPref(value)
+				if err != nil {
+					return err
+				}
+				s.ShowWeekNumbers = b
+			case "week-start", "week_start", "weekstart":
+				lower := strings.ToLower(value)
+				if lower != "sunday" && lower != "monday" {
+					return errInvalidInputf("invalid value %q for %s (must be sunday or monday)", value, key)
+				}
+				s.WeekStart = lower
+			case "view-mode", "view_mode", "viewmode":
+				lower := strings.ToLower(value)
+				switch lower {
+				case "month", "week", "day", "agenda":
+					s.ViewMode = lower
+				default:
+					return errInvalidInputf("invalid value %q for %s (must be month, week, day, or agenda)", value, key)
+				}
+			default:
+				return errInvalidInputf("invalid key %q (must be sidebar, week-numbers, week-start, or view-mode)", key)
+			}
+			if err := config.SaveUIState(s); err != nil {
+				return fmt.Errorf("save state: %w", err)
+			}
+			if outputFmt != "text" {
+				return printOutput(cmd.OutOrStdout(), map[string]string{key: value})
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), value)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&key, "key", "", "preference key (sidebar, week-numbers, week-start, view-mode)")
+	cmd.Flags().StringVar(&value, "value", "", "value (on/off, sunday/monday, or month/week/day/agenda)")
+	_ = cmd.MarkFlagRequired("key")
+	_ = cmd.MarkFlagRequired("value")
+	return cmd
+}
+
+func parseBoolPref(value string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "on", "true", "1":
+		return true, nil
+	case "off", "false", "0":
+		return false, nil
+	default:
+		return false, errInvalidInputf("invalid value %q (must be on, off, true, or false)", value)
+	}
+}
+
+func boolString(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+func weekStartString(s string) string {
+	if s == "" {
+		return "sunday"
+	}
+	return strings.ToLower(s)
+}
+
+func viewModeString(s string) string {
+	if s == "" {
+		return "month"
+	}
+	return strings.ToLower(s)
+}
