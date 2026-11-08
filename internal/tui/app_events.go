@@ -75,6 +75,7 @@ func (m Model) dispatchEditScope(editID int64, choice int, save EventFormSaveMsg
 		Location:       save.Location,
 		ConferenceURI:  save.ConferenceURI,
 		MeetingNote:    save.MeetingNote,
+		URL:            save.URL,
 		EventType:      save.EventType,
 		StartTime:      save.StartTime,
 		EndTime:        save.EndTime,
@@ -89,11 +90,13 @@ func (m Model) dispatchEditScope(editID int64, choice int, save EventFormSaveMsg
 	// Each branch writes the event row together with its attendees and alarms
 	// in a single transaction. A failed child write then rolls the whole edit
 	// back. It does not leave a half-updated row (issue #87).
+	var updatedID int64
+	var updated event.Event
 	switch choice {
 	case 0: // This event only
-		_, err = m.app.Events.UpdateInstanceWithRelations(ctx, fromCalendarID, master.UID, save.InstanceTime, params, save.Attendees, save.Alarms)
+		updated, err = m.app.Events.UpdateInstanceWithRelations(ctx, fromCalendarID, master.UID, save.InstanceTime, params, save.Attendees, save.Alarms)
 	case 1: // This and following
-		_, err = m.app.Events.UpdateFromInstanceWithRelations(ctx, fromCalendarID, master.UID, save.InstanceTime, params, save.Attendees, save.Alarms)
+		updated, err = m.app.Events.UpdateFromInstanceWithRelations(ctx, fromCalendarID, master.UID, save.InstanceTime, params, save.Attendees, save.Alarms)
 	default: // All events
 		// The form opened showing the clicked instance's time, so save.StartTime
 		// is relative to that occurrence — not the master's DTSTART. Apply the
@@ -103,10 +106,16 @@ func (m Model) dispatchEditScope(editID int64, choice int, save EventFormSaveMsg
 		newDuration := save.EndTime.Sub(save.StartTime)
 		params.StartTime = master.StartTime.Add(delta)
 		params.EndTime = params.StartTime.Add(newDuration)
-		_, err = m.app.Events.UpdateWithRelations(ctx, master.ID, params, save.Attendees, save.Alarms)
+		updated, err = m.app.Events.UpdateWithRelations(ctx, master.ID, params, save.Attendees, save.Alarms)
 	}
 	if err != nil {
 		return eventUpdatedMsg{calendarID: save.CalendarID, err: err, scoped: true}
+	}
+	updatedID = updated.ID
+	if save.AttachmentsChanged && updatedID > 0 {
+		if rerr := m.app.Events.ReplaceAttachments(ctx, updatedID, save.Attachments); rerr != nil {
+			return eventUpdatedMsg{calendarID: save.CalendarID, err: fmt.Errorf("replace attachments: %w", rerr), scoped: true}
+		}
 	}
 	return eventUpdatedMsg{calendarID: save.CalendarID, fromCalendarID: fromCalendarID, uid: master.UID, scoped: true}
 }

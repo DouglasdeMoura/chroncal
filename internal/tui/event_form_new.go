@@ -146,6 +146,12 @@ func NewEventFormModel(day time.Time, calendars map[int64]CalendarInfo, theme Th
 	m.meetingNoteField = NewTextField("Add meeting note link")
 	m.meetingNoteField.SetCharLimit(500)
 
+	m.urlField = NewTextField("Add link")
+	m.urlField.SetCharLimit(500)
+
+	m.attachmentsField = NewTextField("file path or URL, comma-separated")
+	m.attachmentsField.SetCharLimit(0)
+
 	m.descField = NewTextAreaField("Add description")
 	m.descField.SetCharLimit(500)
 	m.descField.SetHeight(3)
@@ -241,6 +247,9 @@ func NewEventFormModelForEditInstance(ev event.Event, instanceTime time.Time, ca
 	m.locationField.SetValue(ev.Location)
 	m.conferenceField.SetValue(ev.ConferenceURI)
 	m.meetingNoteField.SetValue(ev.MeetingNote)
+	m.urlField.SetValue(ev.URL)
+	m.attachmentsField.SetValue(attachmentsFieldValue(ev.Attachments))
+	m.attachmentsInitial = m.attachmentsField.Value()
 	m.descField.SetValue(ev.Description)
 
 	// Restore timezone.

@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"mime"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -8,6 +11,53 @@ import (
 
 	"github.com/douglasdemoura/chroncal/internal/model"
 )
+
+// attachmentsFieldValue joins URI and file-name references back into the
+// comma-separated form value.
+func attachmentsFieldValue(atts []model.Attachment) string {
+	parts := make([]string, 0, len(atts))
+	for _, a := range atts {
+		if a.URI != "" {
+			parts = append(parts, a.URI)
+		} else if a.Filename != "" {
+			parts = append(parts, a.Filename)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// parseAttachmentsField turns the comma-separated attachments value into
+// models. Each entry is a URL (contains "://") or a file path read as blob.
+func parseAttachmentsField(value string) ([]model.Attachment, error) {
+	var out []model.Attachment
+	for _, part := range strings.Split(value, ",") {
+		target := strings.TrimSpace(part)
+		if target == "" {
+			continue
+		}
+		var fmttype string
+		if idx := strings.Index(target, ":"); idx > 0 {
+			prefix := target[:idx]
+			if strings.Contains(prefix, "/") && !strings.Contains(prefix, "://") {
+				fmttype = prefix
+				target = strings.TrimSpace(target[idx+1:])
+			}
+		}
+		if strings.Contains(target, "://") {
+			out = append(out, model.Attachment{URI: target, FmtType: fmttype})
+			continue
+		}
+		data, err := os.ReadFile(target)
+		if err != nil {
+			return nil, err
+		}
+		if fmttype == "" {
+			fmttype = mime.TypeByExtension(filepath.Ext(target))
+		}
+		out = append(out, model.Attachment{Data: data, Filename: filepath.Base(target), FmtType: fmttype})
+	}
+	return out, nil
+}
 
 func (m EventFormModel) buildRecurrenceRule() string {
 	// Read straight from the pointer-backed fields so we don't depend on
@@ -50,6 +100,19 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 	rrule := m.buildRecurrenceRule()
 	title := strings.TrimSpace(m.titleField.Value())
 	tzName := m.timezoneField.Value()
+
+	attachments, attachErr := parseAttachmentsField(m.attachmentsField.Value())
+	if attachErr != nil {
+		for i, k := range m.fieldKeys {
+			if k == efKeyAttachments {
+				f.SetError(i, "Could not read attachment")
+				return nil
+			}
+		}
+		return nil
+	}
+	attachmentsChanged := strings.TrimSpace(m.attachmentsField.Value()) != strings.TrimSpace(m.attachmentsInitial)
+	url := strings.TrimSpace(m.urlField.Value())
 
 	// Parse comma-separated emails into attendees. The People field only
 	// exposes email addresses, so re-attach each email's original participation
@@ -108,6 +171,9 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 				Location:       strings.TrimSpace(m.locationField.Value()),
 				ConferenceURI:  strings.TrimSpace(m.conferenceField.Value()),
 				MeetingNote:    strings.TrimSpace(m.meetingNoteField.Value()),
+				URL:            url,
+				Attachments:    attachments,
+				AttachmentsChanged: attachmentsChanged,
 				StartTime:      start,
 				EndTime:        end,
 				AllDay:         true,
@@ -185,6 +251,9 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 			Location:       location,
 			ConferenceURI:  conference,
 			MeetingNote:    meetingNote,
+			URL:            url,
+			Attachments:    attachments,
+			AttachmentsChanged: attachmentsChanged,
 			StartTime:      start,
 			EndTime:        end,
 			RecurrenceRule: rrule,
