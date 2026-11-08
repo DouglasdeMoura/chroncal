@@ -404,6 +404,21 @@ func eventDetailLines(ev event.Event, cal CalendarInfo, w, labelWidth int, rsvpL
 		}
 	}
 
+	if len(ev.Attachments) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, faint.Render("Attachments:"))
+		for _, a := range ev.Attachments {
+			name := a.Filename
+			if a.URI != "" {
+				name = a.URI
+			}
+			if a.FmtType != "" {
+				name += " (" + a.FmtType + ")"
+			}
+			lines = append(lines, truncateTo("  "+name, w))
+		}
+	}
+
 	if ev.Description != "" {
 		lines = append(lines, "")
 		lines = append(lines, descriptionLines(ev.Description, w, nil, false)...)

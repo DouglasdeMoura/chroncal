@@ -267,13 +267,14 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 			ctx := context.Background()
 			// Update the row and its attendees/alarms in one transaction so a
 			// failed child write rolls the whole edit back (issue #87).
-			_, err := m.app.Events.UpdateWithRelations(ctx, eventID, event.UpdateParams{
+			updated, err := m.app.Events.UpdateWithRelations(ctx, eventID, event.UpdateParams{
 				CalendarID:     calID,
 				Title:          msg.Title,
 				Description:    msg.Description,
 				Location:       msg.Location,
 				ConferenceURI:  msg.ConferenceURI,
 				MeetingNote:    msg.MeetingNote,
+				URL:            msg.URL,
 				EventType:      msg.EventType,
 				StartTime:      msg.StartTime,
 				EndTime:        msg.EndTime,
@@ -284,6 +285,11 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 				Class:          msg.Class,
 				Categories:     msg.Categories,
 			}, attendees, alarms)
+			if err == nil && msg.AttachmentsChanged {
+				if rerr := m.app.Events.ReplaceAttachments(ctx, updated.ID, msg.Attachments); rerr != nil {
+					err = rerr
+				}
+			}
 			return eventUpdatedMsg{calendarID: calID, fromCalendarID: fromCalendarID, uid: uid, err: err}
 		}
 	}
@@ -297,6 +303,7 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 			Location:       msg.Location,
 			ConferenceURI:  msg.ConferenceURI,
 			MeetingNote:    msg.MeetingNote,
+			URL:            msg.URL,
 			EventType:      msg.EventType,
 			StartTime:      msg.StartTime,
 			EndTime:        msg.EndTime,
@@ -317,6 +324,11 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 		}
 		if len(alarms) > 0 {
 			err = m.app.Events.ReplaceAlarms(ctx, created.ID, alarms)
+		}
+		if len(msg.Attachments) > 0 {
+			if aerr := m.app.Events.ReplaceAttachments(ctx, created.ID, msg.Attachments); aerr != nil && err == nil {
+				err = aerr
+			}
 		}
 		return eventCreatedMsg{calendarID: calID, err: err}
 	}
