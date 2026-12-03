@@ -342,6 +342,7 @@ Follow the [Linux kernel AI coding assistant guidelines](https://docs.kernel.org
   Use the real agent framework and model version (for example, `Assisted-by: Cursor:gpt-5.3-codex`). List only specialized analysis tools in brackets. Do not list git, editors, gcc, or make.
 - Do not use `Co-developed-by` or `Co-authored-by` for AI attribution.
 - Use `git commit-tree` or amend with a message file. Use this when the environment would add `Co-authored-by: Cursor <cursoragent@cursor.com>`.
+- `scripts/check-commit-msg.sh` refuses a `Co-authored-by` or `Co-developed-by` trailer that names an AI tool. The lefthook `commit-msg` hook runs it on each commit. The CI job `Commit trailers` runs it on each pushed commit. Do not skip the hook.
 
 ## Documentation style
 
