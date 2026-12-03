@@ -3,8 +3,9 @@
 # Install once per clone:   lefthook install
 # Skip a single run:        LEFTHOOK=0 git commit ...
 #
-# Pre-commit runs the fast checks against the staged Go files; pre-push
-# runs the race-enabled test suite so remote branches stay green.
+# Pre-commit runs the fast checks against the staged Go files. Commit-msg
+# refuses a Co-authored-by trailer that names an AI tool. Pre-push runs the
+# race-enabled test suite so remote branches stay green.
 
 pre-commit:
   parallel: true
@@ -30,6 +31,11 @@ pre-commit:
       tags: lint
       glob: "*.go"
       run: golangci-lint run ./...
+
+commit-msg:
+  commands:
+    no-ai-coauthor:
+      run: scripts/check-commit-msg.sh {1}
 
 pre-push:
   commands:
