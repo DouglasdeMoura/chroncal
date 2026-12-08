@@ -538,7 +538,7 @@ A read is always permitted, so an account you added once with `--allow-plaintext
 chroncal calendar list
 chroncal calendar get     <id>
 chroncal calendar create  "<name>" [--color HEX] [--description TEXT] [--email ADDR] [--path DIR] [--default-alarm SPEC]... [remote flags]
-chroncal calendar update  <id|name> [--name NAME] [--color HEX] [--description TEXT] [--email ADDR] [--path DIR] [--default-alarm SPEC]... [--clear-default-alarms] [remote flags] [--disconnect-remote]
+chroncal calendar update  <id|name> [--name NAME] [--color HEX] [--description TEXT] [--email ADDR] [--path DIR] [--default-alarm SPEC]... [--clear-default-alarms] [--mute-alarms | --clear-mute-alarms] [remote flags] [--disconnect-remote]
 chroncal calendar delete  <id>
 chroncal calendar set-default <id|name>
 chroncal calendar hide     <id|name>
@@ -571,6 +571,19 @@ Pass `--disconnect-remote` on `update` to remove the remote link of a calendar.
 
 `calendar create --default-alarm` and `calendar update --default-alarm` set
 the per-calendar default alarms. See [Default alarms](#default-alarms).
+
+To suppress all alarms for a calendar on this device, select **Mute all alarms**
+in the calendar editor and save. You can also use the CLI:
+
+```bash
+chroncal calendar update Work --mute-alarms
+chroncal calendar update Work --clear-mute-alarms
+```
+
+The mute flag suppresses stored event alarms, todo alarms, default alarms, repeats,
+and snoozes. It does not change alarm definitions or send changes to the server.
+Pending alarms stay available for dismissal. After you remove the mute flag,
+alarms that are still due can fire, and expired snoozes can fire again.
 
 `--path` names a directory of `.ics` files that feeds the calendar. A sync tool such as [vdirsyncer](https://vdirsyncer.pimutils.org/) or [pimsync](https://pimsync.whynothugo.nl/) writes one `.ics` file for each event there. `calendar get` shows the directory on the `path` row, and the TUI shows it on the Location row of the calendar detail. `chroncal ical import` without a path then imports the calendar from that directory. Pass `--path ""` on `update` to remove the directory. The [[calendars]] table in `config.toml` sets the same field declaratively. See [Declared calendars](#declared-calendars).
 

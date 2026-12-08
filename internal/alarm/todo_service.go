@@ -327,9 +327,8 @@ func computeTodoTriggerTimeForInstance(inst recurrence.ExpandedTodo, alarm model
 }
 
 // MarkTodoAlarmFired records that a todo alarm has fired. It returns
-// ErrNotFireable when the stored action is sync-only. The insert reads the
-// action in the same statement, so a sync pull that disables the alarm
-// after the check loop reads it cannot leave a fired state behind.
+// ErrNotFireable when the action is sync-only or the calendar is muted.
+// The insert checks both conditions in the same statement.
 func (s *TodoService) MarkTodoAlarmFired(ctx context.Context, alarmID, todoID int64, triggerAt time.Time) (int64, error) {
 	triggerKey := triggerAt.UTC().Format(time.RFC3339)
 	now := time.Now().UTC().Format(time.RFC3339)

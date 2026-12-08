@@ -24,6 +24,7 @@ type CalendarDialogParams struct {
 	Description  string
 	OwnerEmail   string
 	RemoteLinked bool
+	AlarmsMuted  bool
 
 	// LocalPath is the directory of .ics files that feeds a local calendar
 	// (issue #809). The Location row shows it after "Local". Ignored for
@@ -63,6 +64,7 @@ type CalendarDialogParams struct {
 // CalendarSavedMsg is emitted when the user saves the dialog. ID == 0 means
 // "create a new calendar"; otherwise it's an update.
 type CalendarSavedMsg struct {
+	AlarmsMuted bool
 	ID          int64
 	Name        string
 	Color       string
@@ -162,8 +164,8 @@ type calendarSavePromotePressedMsg struct{}
 type CalendarDialogClosedMsg struct{}
 
 // Form field indices for the calendar metadata fields. Index 4 is an empty
-// spacer. In edit mode index 5 is the Display Calendar checkbox. Index 6+
-// holds the Location/Account row and (for remote calendars) sync-health
+// spacer. In edit mode index 5 is Display calendar, and index 6 is Mute all alarms.
+// Index 7+ holds the Location/Account row and (for remote calendars) sync-health
 // lines. Those later indices are dynamic. Only the metadata fields below
 // get named constants.
 const (
@@ -288,6 +290,7 @@ type CalendarDialogModel struct {
 	hidden bool
 	// visibilityCb is the Display Calendar checkbox, nil in create mode.
 	visibilityCb *CheckboxField
+	muteAlarmsCb *CheckboxField
 	// accountOpener is the actionable "Account: <name> ›" field for remote
 	// calendars, nil for local calendars and create mode. Enter on it emits
 	// AccountSettingsRequestedMsg so the owning manager/host can drill in.
@@ -530,7 +533,8 @@ func (m CalendarDialogModel) dirtyMetadata() bool {
 	if !okName || !okColor || !okDesc || !okEmail {
 		return false
 	}
-	return strings.TrimSpace(name.Value()) != strings.TrimSpace(m.localDraft.Name) ||
+	return (m.muteAlarmsCb != nil && m.muteAlarmsCb.Checked() != m.localDraft.AlarmsMuted) ||
+		strings.TrimSpace(name.Value()) != strings.TrimSpace(m.localDraft.Name) ||
 		// A hex color is case-insensitive. The palette writes a lowercase
 		// swatch, and a stored color can be uppercase (issue #889).
 		!strings.EqualFold(strings.TrimSpace(colorField.Value()), strings.TrimSpace(m.localDraft.Color)) ||

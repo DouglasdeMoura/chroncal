@@ -419,6 +419,7 @@ func fromStorage(r storage.Calendar) Calendar {
 		RemoteMissing:       r.RemoteMissing != 0,
 		IsDefault:           r.IsDefault != 0,
 		DefaultAlarms:       r.DefaultAlarms,
+		AlarmsMuted:         r.AlarmsMuted != 0,
 		LocalPath:           r.LocalPath,
 	}
 }
@@ -561,4 +562,13 @@ func (s *Service) SetDefaultAlarms(ctx context.Context, id int64, raw *string) e
 		DefaultAlarms: raw,
 		ID:            id,
 	})
+}
+
+// SetAlarmsMuted sets the local mute flag without changes to alarm definitions.
+func (s *Service) SetAlarmsMuted(ctx context.Context, id int64, muted bool) error {
+	var value int64
+	if muted {
+		value = 1
+	}
+	return s.q.UpdateCalendarAlarmsMuted(ctx, storage.UpdateCalendarAlarmsMutedParams{ID: id, AlarmsMuted: value})
 }

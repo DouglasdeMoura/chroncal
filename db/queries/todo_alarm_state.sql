@@ -12,8 +12,11 @@ INSERT INTO todo_alarm_state (alarm_id, todo_id, trigger_at, fired_at, acked_at,
 SELECT sqlc.arg(alarm_id), sqlc.arg(todo_id), sqlc.arg(trigger_at),
        sqlc.arg(fired_at), sqlc.arg(acked_at), sqlc.arg(snoozed_to)
 WHERE EXISTS (
-    SELECT 1 FROM todo_alarms
-    WHERE id = sqlc.arg(alarm_id) AND action IN ('AUDIO','DISPLAY','EMAIL')
+    SELECT 1 FROM todo_alarms a
+    JOIN todos r ON r.id = a.todo_id
+    JOIN calendars c ON c.id = r.calendar_id
+    WHERE a.id = sqlc.arg(alarm_id) AND a.action IN ('AUDIO','DISPLAY','EMAIL')
+      AND c.alarms_muted = 0
 )
 RETURNING *;
 
@@ -42,12 +45,20 @@ WHERE s.fired_at IS NOT NULL
   AND s.acked_at IS NULL
   AND s.snoozed_to IS NOT NULL
   AND s.snoozed_to <= ?
+  AND EXISTS (
+    SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = s.todo_id AND c.alarms_muted = 0
+  )
   AND a.action IN ('AUDIO','DISPLAY','EMAIL')
 ORDER BY s.snoozed_to;
 
 -- name: RefireTodoAlarmState :execrows
 UPDATE todo_alarm_state SET fired_at = ?, snoozed_to = NULL
-WHERE id = ? AND snoozed_to IS NOT NULL;
+WHERE todo_alarm_state.id = ? AND snoozed_to IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = todo_alarm_state.todo_id AND c.alarms_muted = 0
+  );
 
 -- name: DeleteTodoAlarmState :exec
 DELETE FROM todo_alarm_state WHERE id = ?;
