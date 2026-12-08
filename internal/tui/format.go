@@ -36,6 +36,7 @@ type placedEvent struct {
 	endRow     int
 	subCol     int
 	numSubCols int
+	colSpan    int
 }
 
 func resolveOverlaps(placed []placedEvent) {
@@ -83,10 +84,39 @@ func resolveOverlaps(placed []placedEvent) {
 		}
 
 		for _, cl := range clusters {
-			n := len(cl.idxs)
-			for sub, idx := range cl.idxs {
+			var columnEnds []int
+			var columns [][]int
+			for _, idx := range cl.idxs {
+				p := placed[idx]
+				sub := 0
+				for sub < len(columnEnds) && columnEnds[sub] > p.startRow {
+					sub++
+				}
+				if sub == len(columnEnds) {
+					columnEnds = append(columnEnds, p.endRow)
+					columns = append(columns, nil)
+				} else {
+					columnEnds[sub] = p.endRow
+				}
 				placed[idx].subCol = sub
-				placed[idx].numSubCols = n
+				columns[sub] = append(columns[sub], idx)
+			}
+			for _, idx := range cl.idxs {
+				p := &placed[idx]
+				p.numSubCols = len(columns)
+				p.colSpan = 1
+				// Use a wider rectangle only when the next column is free
+				// for the full duration of this appointment.
+			columnLoop:
+				for sub := p.subCol + 1; sub < len(columns); sub++ {
+					for _, otherIdx := range columns[sub] {
+						other := placed[otherIdx]
+						if p.startRow < other.endRow && other.startRow < p.endRow {
+							break columnLoop
+						}
+					}
+					p.colSpan++
+				}
 			}
 		}
 	}
@@ -147,28 +177,20 @@ func findPlacedEvents(placed []placedEvent, row, col int) []placedEvent {
 	return result
 }
 
+// cellBounds gives the same column boundaries to the renderer and mouse handler.
+func (p placedEvent) cellBounds(totalWidth int) (int, int) {
+	n := max(p.numSubCols, 1)
+	base, rem := totalWidth/n, totalWidth%n
+	endCol := min(p.subCol+max(p.colSpan, 1), n)
+	return p.subCol*base + min(p.subCol, rem), endCol*base + min(endCol, rem)
+}
+
 func hitSubCol(matches []placedEvent, xInCol, totalWidth int) int64 {
-	n := matches[0].numSubCols
-	widths := make([]int, n)
-	base := totalWidth / n
-	rem := totalWidth - base*n
-	for i := range n {
-		widths[i] = base
-		if i < rem {
-			widths[i]++
+	for _, p := range matches {
+		start, end := p.cellBounds(totalWidth)
+		if xInCol >= start && xInCol < end {
+			return p.event.ID
 		}
-	}
-	offset := 0
-	for sub := range n {
-		if xInCol >= offset && xInCol < offset+widths[sub] {
-			for _, m := range matches {
-				if m.subCol == sub {
-					return m.event.ID
-				}
-			}
-			return 0
-		}
-		offset += widths[sub]
 	}
 	return 0
 }
@@ -202,30 +224,18 @@ func renderOverlappingCells(matches []placedEvent, row, totalWidth int) string {
 		return matches[a].subCol < matches[b].subCol
 	})
 
-	n := matches[0].numSubCols
-	widths := make([]int, n)
-	base := totalWidth / n
-	rem := totalWidth - base*n
-	for i := range n {
-		widths[i] = base
-		if i < rem {
-			widths[i]++
-		}
-	}
-
-	active := make(map[int]placedEvent)
-	for _, m := range matches {
-		active[m.subCol] = m
-	}
-
 	var b strings.Builder
-	for sub := range n {
-		if p, ok := active[sub]; ok {
-			b.WriteString(renderTimeCellContent(p, row, widths[sub]))
-		} else {
-			b.WriteString(strings.Repeat(" ", widths[sub]))
+	offset := 0
+	for _, p := range matches {
+		start, end := p.cellBounds(totalWidth)
+		if start == end {
+			continue
 		}
+		b.WriteString(strings.Repeat(" ", start-offset))
+		b.WriteString(renderTimeCellContent(p, row, end-start))
+		offset = end
 	}
+	b.WriteString(strings.Repeat(" ", totalWidth-offset))
 	return b.String()
 }
 
