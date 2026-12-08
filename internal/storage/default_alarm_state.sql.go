@@ -28,7 +28,8 @@ INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fi
 SELECT ?1, ?2, ?3, ?4, ?5
 WHERE EXISTS (
     SELECT 1 FROM events
-    WHERE events.id = ?1
+    JOIN calendars c ON c.id = events.calendar_id
+    WHERE c.alarms_muted = 0 AND events.id = ?1
       AND NOT EXISTS (
         SELECT 1 FROM event_alarms
         WHERE event_alarms.event_id = events.id
@@ -250,7 +251,11 @@ func (q *Queries) PurgeStaleUnacknowledgedDefaultAlarmStates(ctx context.Context
 
 const refireDefaultAlarmState = `-- name: RefireDefaultAlarmState :execrows
 UPDATE default_alarm_state SET fired_at = ?, snoozed_to = NULL
-WHERE id = ? AND snoozed_to IS NOT NULL
+WHERE default_alarm_state.id = ? AND snoozed_to IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = default_alarm_state.event_id AND c.alarms_muted = 0
+  )
   AND NOT EXISTS (
     SELECT 1 FROM event_alarms
     WHERE event_alarms.event_id = default_alarm_state.event_id

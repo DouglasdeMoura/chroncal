@@ -487,6 +487,8 @@ func calendarUpdateCmd() *cobra.Command {
 		disconnectRemote   bool
 		defaultAlarms      []string
 		clearDefaultAlarms bool
+		muteAlarms         bool
+		clearMuteAlarms    bool
 		localPath          string
 	)
 	cmd := &cobra.Command{
@@ -503,6 +505,9 @@ default alarms off for this calendar (useful for a holidays calendar).
 --clear-default-alarms removes the per-calendar setting, so the calendar
 inherits the global [alarms] default from config.toml again.
 
+--mute-alarms suppresses all alarm notifications for this calendar on this device.
+Use --clear-mute-alarms to enable notifications again. Alarm definitions stay intact.
+
 --path names a directory of .ics files that feeds the calendar (issue
 #809). Pass --path "" to remove the directory.`,
 		Example: `  chroncal calendar update 1 --name "Deep Work"
@@ -511,6 +516,8 @@ inherits the global [alarms] default from config.toml again.
   chroncal calendar update Work --default-alarm -PT15M --default-alarm AUDIO:-PT5M
   chroncal calendar update Holidays --default-alarm none
   chroncal calendar update Work --clear-default-alarms
+  chroncal calendar update Work --mute-alarms
+  chroncal calendar update Work --clear-mute-alarms
   chroncal calendar update Work --remote-url https://cal.example.com/dav/calendars/work/ --username alice --auth bearer`,
 		Args: exactOneArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -649,6 +656,13 @@ inherits the global [alarms] default from config.toml again.
 				}
 			}
 
+			if muteAlarms || clearMuteAlarms {
+				if err := a.Calendars.SetAlarmsMuted(ctx, c.ID, muteAlarms); err != nil {
+					return fmt.Errorf("set calendar alarm mute: %w", err)
+				}
+				c.AlarmsMuted = muteAlarms
+			}
+
 			if disconnectRemote {
 				if err := disconnectCalendarRemote(ctx, a, c); err != nil {
 					return err
@@ -713,8 +727,11 @@ inherits the global [alarms] default from config.toml again.
 	cmd.Flags().BoolVar(&disconnectRemote, "disconnect-remote", false, "Remove the remote CalDAV link from this calendar")
 	cmd.Flags().StringSliceVar(&defaultAlarms, "default-alarm", nil, "default alarm for this calendar, repeatable (e.g. -PT15M, AUDIO:-PT5M); 'none' turns default alarms off")
 	cmd.Flags().BoolVar(&clearDefaultAlarms, "clear-default-alarms", false, "remove the per-calendar default alarms, so the calendar inherits the global [alarms] default")
+	cmd.Flags().BoolVar(&muteAlarms, "mute-alarms", false, "suppress all alarms for this calendar on this device")
+	cmd.Flags().BoolVar(&clearMuteAlarms, "clear-mute-alarms", false, "remove the calendar alarm mute and enable notifications again")
 	cmd.Flags().StringVar(&localPath, "path", "", "directory of .ics files that feeds this calendar; pass \"\" to remove it")
 	mutuallyExclusive(cmd, "default-alarm", "clear-default-alarms")
+	mutuallyExclusive(cmd, "mute-alarms", "clear-mute-alarms")
 	return cmd
 }
 

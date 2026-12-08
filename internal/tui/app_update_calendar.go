@@ -303,6 +303,7 @@ func (m Model) handleCalendarManagerRequested(msg CalendarManagerRequestedMsg) (
 		m.calendarManager = m.calendarManager.SelectCalendar(msg.CalendarID)
 		if info, ok := m.calendars[msg.CalendarID]; ok {
 			params := CalendarDialogParams{
+				AlarmsMuted:   info.AlarmsMuted,
 				ID:            msg.CalendarID,
 				AccountID:     info.AccountID,
 				AccountName:   info.AccountName,
@@ -377,6 +378,10 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 			cal, err = m.app.Calendars.Update(ctx, saved.ID, saved.Name, color, saved.Description)
 		}
 		if err != nil {
+			return calendarMutationDoneMsg{err: err}
+		}
+
+		if err := m.app.Calendars.SetAlarmsMuted(ctx, cal.ID, saved.AlarmsMuted); err != nil {
 			return calendarMutationDoneMsg{err: err}
 		}
 
