@@ -7,6 +7,7 @@ import (
 	"time"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/douglasdemoura/chroncal/internal/tui/oklch"
 )
@@ -219,7 +220,11 @@ func renderTimeCellContent(p placedEvent, row, width int) string {
 	return lipgloss.NewStyle().Background(bg).Foreground(fg).Width(width).Render(text)
 }
 
-func renderOverlappingCells(matches []placedEvent, row, totalWidth int) string {
+func renderOverlappingCells(matches []placedEvent, row, totalWidth int, background string) string {
+	if len(matches) == 0 {
+		return background
+	}
+
 	sort.Slice(matches, func(a, b int) bool {
 		return matches[a].subCol < matches[b].subCol
 	})
@@ -231,11 +236,11 @@ func renderOverlappingCells(matches []placedEvent, row, totalWidth int) string {
 		if start == end {
 			continue
 		}
-		b.WriteString(strings.Repeat(" ", start-offset))
+		b.WriteString(ansi.Cut(background, offset, start))
 		b.WriteString(renderTimeCellContent(p, row, end-start))
 		offset = end
 	}
-	b.WriteString(strings.Repeat(" ", totalWidth-offset))
+	b.WriteString(ansi.Cut(background, offset, totalWidth))
 	return b.String()
 }
 

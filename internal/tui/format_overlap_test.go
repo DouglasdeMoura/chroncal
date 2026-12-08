@@ -101,7 +101,7 @@ func TestExpandedAppointmentRenderingAndHitBounds(t *testing.T) {
 	}
 	resolveOverlaps(placed)
 	matches := findPlacedEvents(placed, 4, 0)
-	rendered := ansi.Strip(renderOverlappingCells(matches, 4, 31))
+	rendered := ansi.Strip(renderOverlappingCells(matches, 4, 31, strings.Repeat(" ", 31)))
 	if want := strings.Repeat(" ", 11) + " Two-column meeting "; rendered != want {
 		t.Fatalf("rendered %q, want %q", rendered, want)
 	}
@@ -120,7 +120,7 @@ func TestExpandedAppointmentRenderingAndHitBounds(t *testing.T) {
 	for _, width := range []int{1, 2, 31, 32} {
 		for row := range 16 {
 			matches := findPlacedEvents(placed, row, 0)
-			rendered := renderOverlappingCells(matches, row, width)
+			rendered := renderOverlappingCells(matches, row, width, strings.Repeat(" ", width))
 			if strings.Contains(rendered, "\n") || ansi.StringWidth(rendered) != width {
 				t.Errorf("row %d at width %d renders %q", row, width, rendered)
 			}
