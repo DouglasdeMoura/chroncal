@@ -83,10 +83,22 @@ func resolveOverlaps(placed []placedEvent) {
 		}
 
 		for _, cl := range clusters {
-			n := len(cl.idxs)
-			for sub, idx := range cl.idxs {
+			var columnEnds []int
+			for _, idx := range cl.idxs {
+				p := placed[idx]
+				sub := 0
+				for sub < len(columnEnds) && columnEnds[sub] > p.startRow {
+					sub++
+				}
+				if sub == len(columnEnds) {
+					columnEnds = append(columnEnds, p.endRow)
+				} else {
+					columnEnds[sub] = p.endRow
+				}
 				placed[idx].subCol = sub
-				placed[idx].numSubCols = n
+			}
+			for _, idx := range cl.idxs {
+				placed[idx].numSubCols = len(columnEnds)
 			}
 		}
 	}
