@@ -59,8 +59,8 @@ func (s *Service) defaultAlarmsFor(calendarID int64, overrides map[int64][]model
 
 // loadCalendarDefaultOverrides reads the per-calendar default-alarm setting
 // of every calendar. It returns a map that holds an entry only for a
-// calendar with an explicit setting. The value may be empty: an empty list
-// means the calendar turned default alarms off.
+// calendar with an explicit setting or a mute flag. An empty list
+// suppresses default alarms without changes to the stored setting.
 func (s *Service) loadCalendarDefaultOverrides(ctx context.Context) (map[int64][]model.DefaultAlarm, error) {
 	cals, err := s.q.ListCalendars(ctx)
 	if err != nil {
@@ -68,6 +68,10 @@ func (s *Service) loadCalendarDefaultOverrides(ctx context.Context) (map[int64][
 	}
 	overrides := make(map[int64][]model.DefaultAlarm, len(cals))
 	for _, c := range cals {
+		if c.AlarmsMuted != 0 {
+			overrides[c.ID] = nil
+			continue
+		}
 		if c.DefaultAlarms == nil {
 			continue // no explicit setting: the calendar inherits the global default
 		}
@@ -167,6 +171,8 @@ const (
 	// DefaultSuppressedCalendarOptOut means the calendar set its own list
 	// to the empty value.
 	DefaultSuppressedCalendarOptOut = "calendar_opt_out"
+	// DefaultSuppressedCalendarMuted means the calendar suppresses all alarms.
+	DefaultSuppressedCalendarMuted = "calendar_muted"
 	// DefaultSuppressedEventHasAlarms means the event carries at least one
 	// alarm row. A sync-only sentinel such as ACTION:NONE counts, because
 	// the organiser turned the reminder off.
@@ -200,16 +206,18 @@ type DefaultAlarmStatus struct {
 func (s *Service) DescribeDefaultAlarms(ctx context.Context, evt event.Event) (DefaultAlarmStatus, error) {
 	status := DefaultAlarmStatus{Source: "global", Specs: s.defaults.Triggers}
 
-	raw, explicit, err := s.calendarDefaultSetting(ctx, evt.CalendarID)
+	c, err := s.q.GetCalendar(ctx, evt.CalendarID)
 	if err != nil {
 		return DefaultAlarmStatus{}, err
 	}
-	if explicit {
+	if c.DefaultAlarms != nil {
 		status.Source = "calendar"
-		status.Specs, _ = model.ParseDefaultAlarmList(raw)
+		status.Specs, _ = model.ParseDefaultAlarmList(*c.DefaultAlarms)
 	}
 
 	switch {
+	case c.AlarmsMuted != 0:
+		status.Suppressed = DefaultSuppressedCalendarMuted
 	case len(status.Specs) == 0:
 		status.Suppressed = DefaultSuppressedNoSpecs
 		if status.Source == "calendar" {
@@ -229,26 +237,6 @@ func (s *Service) DescribeDefaultAlarms(ctx context.Context, evt event.Event) (D
 		}
 	}
 	return status, nil
-}
-
-// calendarDefaultSetting returns the raw per-calendar spec list and whether
-// the calendar has an explicit setting. An explicit empty value means the
-// calendar turned default alarms off.
-func (s *Service) calendarDefaultSetting(ctx context.Context, calendarID int64) (string, bool, error) {
-	cals, err := s.q.ListCalendars(ctx)
-	if err != nil {
-		return "", false, fmt.Errorf("list calendars: %w", err)
-	}
-	for _, c := range cals {
-		if c.ID != calendarID {
-			continue
-		}
-		if c.DefaultAlarms == nil {
-			return "", false, nil
-		}
-		return *c.DefaultAlarms, true, nil
-	}
-	return "", false, nil // an unknown calendar inherits the global default
 }
 
 // defaultAlarmCandidates returns the expanded events that receive default

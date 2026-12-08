@@ -51,6 +51,7 @@ type Calendar struct {
 	DefaultAlarms       *string
 	LocalPath           string
 	RelinkPending       int64
+	AlarmsMuted         int64
 }
 
 type CredentialLocation struct {

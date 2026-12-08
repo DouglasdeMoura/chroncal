@@ -13,6 +13,10 @@ SELECT * FROM todo_alarms WHERE todo_id = ? ORDER BY id;
 SELECT * FROM todo_alarms
 WHERE todo_id IN (sqlc.slice(todo_ids))
   AND action IN ('AUDIO', 'DISPLAY', 'EMAIL')
+  AND EXISTS (
+    SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = todo_alarms.todo_id AND c.alarms_muted = 0
+  )
 ORDER BY id;
 
 -- name: ListDistinctTodoAlarmTriggers :many
@@ -20,7 +24,11 @@ ORDER BY id;
 -- lockstep. A preserved sync-only action never fires, so its trigger
 -- must not size the alarm check window.
 SELECT DISTINCT trigger_value FROM todo_alarms
-WHERE action IN ('AUDIO', 'DISPLAY', 'EMAIL');
+WHERE action IN ('AUDIO', 'DISPLAY', 'EMAIL')
+  AND EXISTS (
+    SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = todo_alarms.todo_id AND c.alarms_muted = 0
+  );
 
 -- name: DeleteTodoAlarmsByTodoID :exec
 DELETE FROM todo_alarms WHERE todo_id = ?;

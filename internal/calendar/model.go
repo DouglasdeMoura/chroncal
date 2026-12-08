@@ -45,6 +45,9 @@ type Calendar struct {
 	// default from config. An empty string turns default alarms off for
 	// this calendar.
 	DefaultAlarms *string
+
+	// AlarmsMuted suppresses all alarm notifications on this device.
+	AlarmsMuted bool
 }
 
 // SyncWasClean reports whether a clean sync happened and no error followed
