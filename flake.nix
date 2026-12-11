@@ -30,7 +30,7 @@
 
           src = ./.;
           subPackages = [ "cmd/chroncal" ];
-          vendorHash = "sha256-beevomokheCfqU4uyErIrHbzZfZbVSEsxe4XTJFA7IQ=";
+          vendorHash = "sha256-9XmcUnjUUM9Ec6YgoONyfr6OkdKdG84rcLX2PQ/+IJ4=";
 
           env.CGO_ENABLED = "0";
 
