@@ -125,6 +125,14 @@ An alarm UID is unique in its event or its todo (migration 063, issue #922). Two
 
 Fix the rules in `internal/model/alarm.go`, not per caller.
 
+A catch-up alarm of an event occurrence that ended does not fire (issue #957). One helper holds the rule: `skipEndedCatchUp` in `internal/alarm/service.go`. The check skips a trigger when all of these conditions are true:
+
+- The occurrence has a positive span, and its local end (`event.Event.LocalEnd`) is at or before the check time.
+- The first trigger of the alarm is before the end. The rule uses the first trigger for each repeat.
+- The trigger is more than `alarm.EndedCatchUpGrace` (15 minutes) before the check time. A check from a timer then loses no alarm of a short event.
+
+The stored alarms, the default alarms, and the expired snoozes of both call the helper. `CheckMissed` reports each skipped trigger. A skipped snooze stays in the pending list. The rule is a rule of one trigger, not of one event. `defaultAlarmCandidates`, `defaultStateEligible`, and `DescribeDefaultAlarms` do not apply it. Fix the rule in the helper, not per caller.
+
 `CheckMissed` returns three slices: stored event alarms, todo alarms, and default alarms. Its forward window includes the default triggers, or a long default lead time never enters the window and `alarm missed` reports nothing.
 
 ### iCal Round-Trip

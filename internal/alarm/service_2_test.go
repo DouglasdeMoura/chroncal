@@ -368,12 +368,14 @@ func TestCheckMissed_SkipsNotYetStale(t *testing.T) {
 	ctx := context.Background()
 
 	// Event 12 hours ago, alarm trigger 12h15m ago. Under the 24h threshold.
+	// The event still runs, so the ended-occurrence rule (issue #957) does
+	// not apply, and the check can still fire the alarm.
 	start := time.Now().Add(-12 * time.Hour)
 	e, err := evtSvc.Create(ctx, event.CreateParams{
 		CalendarID: 1,
 		Title:      "Recent Meeting",
 		StartTime:  start,
-		EndTime:    start.Add(time.Hour),
+		EndTime:    time.Now().Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatal(err)
