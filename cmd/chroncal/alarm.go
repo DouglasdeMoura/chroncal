@@ -258,8 +258,17 @@ start (or end) time plus the alarm's duration offset (e.g. -PT15M means
 15 minutes before).
 
 An alarm fires when its trigger time is in the past but within the last
-24 hours (the stale threshold). Alarms older than 24 hours are silently
-skipped to avoid a flood of stale notifications after downtime.
+24 hours (the stale threshold). The check skips an alarm older than 24
+hours, so downtime does not give a flood of stale notifications.
+
+The check also skips a catch-up alarm of an event occurrence that ended.
+This rule applies when all of these conditions are true:
+  - The occurrence has a duration, and its end is in the past.
+  - The first trigger of the alarm is before the end of the occurrence.
+  - The trigger is more than 15 minutes in the past.
+The rule applies to each repeat of the alarm and to an expired snooze.
+An alarm related to the end of the event keeps its trigger. Use
+"chroncal alarm missed" to see the alarms that the check skips.
 
 Notification types depend on the alarm action set on the event:
   DISPLAY  — desktop notification (default)
@@ -927,10 +936,13 @@ func alarmMissedCmd() *cobra.Command {
 	var days int
 	cmd := &cobra.Command{
 		Use:   "missed",
-		Short: "Show alarms that were missed (older than 24h, never fired)",
-		Long: `List alarms that would have fired in the lookback window but were
-never acknowledged. These are alarms that were skipped because the
-system was not running when they became due.
+		Short: "Show alarms that were missed (never fired)",
+		Long: `List alarms in the lookback window that never fired and that
+"alarm check" does not fire anymore. The check skips such an alarm when
+the system did not run at its trigger time:
+  - The trigger is older than 24 hours (the stale threshold).
+  - The trigger is a late catch-up of an event occurrence that ended.
+    See "chroncal alarm check --help" for this rule.
 
 Default alarms (issue #815) are included. A default alarm has no
 event_alarms row, so the report gives the trigger spec instead of an alarm

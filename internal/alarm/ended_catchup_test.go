@@ -1,0 +1,237 @@
+package alarm
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/model"
+)
+
+// These tests guard the ended-occurrence rule of issue #957
+// (skipEndedCatchUp) on each path that applies it.
+
+// createTimedEvent writes an event from start to end with the given alarms.
+func createTimedEvent(t *testing.T, evtSvc *event.Service, title string, start, end time.Time, alarms ...model.Alarm) event.Event {
+	t.Helper()
+	ctx := context.Background()
+	e, err := evtSvc.Create(ctx, event.CreateParams{
+		CalendarID: 1,
+		Title:      title,
+		StartTime:  start,
+		EndTime:    end,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(alarms) > 0 {
+		if err := evtSvc.ReplaceAlarms(ctx, e.ID, alarms); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return e
+}
+
+// A trigger that the check skips must show in the missed report at once,
+// not 24 hours later, so the user learns that a reminder did not fire.
+func TestCheckMissed_ReportsEndedCatchUpAlarm(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+
+	now := time.Now().Truncate(time.Second)
+	start := now.Add(-5 * time.Hour)
+	createTimedEvent(t, evtSvc, "Finished Meeting", start, start.Add(time.Hour),
+		model.Alarm{Action: "DISPLAY", TriggerValue: "-PT15M"})
+
+	due, _, err := svc.Check(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("got %d due alarms, want 0", len(due))
+	}
+
+	missed, _, _, err := svc.CheckMissed(ctx, now, 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missed) != 1 {
+		t.Fatalf("got %d missed alarms, want 1", len(missed))
+	}
+	if want := start.Add(-15 * time.Minute); !missed[0].TriggerAt.Equal(want) {
+		t.Fatalf("missed trigger = %v, want %v", missed[0].TriggerAt, want)
+	}
+}
+
+func TestCheckMissed_ReportsEndedCatchUpDefaultAlarm(t *testing.T) {
+	svc, evtSvc := newDefaultAlarmService(t, DefaultAlarmConfig{
+		Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "-PT30M"}},
+	})
+	now := time.Now().Truncate(time.Second)
+	createEventAt(t, evtSvc, 1, "Finished meeting", now.Add(-5*time.Hour), false)
+
+	_, _, missed, err := svc.CheckMissed(context.Background(), now, 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missed) != 1 {
+		t.Fatalf("got %d missed default alarms, want 1", len(missed))
+	}
+}
+
+// A check from a timer that runs every few minutes must not lose the alarm
+// of a short event that ended a moment before the check.
+func TestCheck_ShortEventKeepsAlarmWithinGrace(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	createTimedEvent(t, evtSvc, "Quick sync", start, start.Add(2*time.Minute),
+		model.Alarm{Action: "DISPLAY", TriggerValue: "PT0S"},
+		model.Alarm{Action: "DISPLAY", TriggerValue: "-PT1M", Related: "END"})
+
+	// The timer ran at 09:58 and runs next at 10:03.
+	due, _, err := svc.Check(ctx, start.Add(3*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 2 {
+		t.Fatalf("got %d due alarms, want 2", len(due))
+	}
+
+	// Past the grace, the same triggers are a catch-up and do not fire.
+	due, _, err = svc.Check(ctx, start.Add(EndedCatchUpGrace+2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("got %d due alarms past the grace, want 0", len(due))
+	}
+}
+
+// A repeat after the end of a START alarm must not fire on a catch-up: the
+// rule decides from the first trigger of the alarm, not from each repeat.
+func TestCheck_SkipsLateRepeatAfterEnd(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	// Triggers at 09:45, 10:15, 10:45, and 11:15.
+	createTimedEvent(t, evtSvc, "Planning", start, start.Add(time.Hour),
+		model.Alarm{Action: "DISPLAY", TriggerValue: "-PT15M", Repeat: 3, Duration: "PT30M"})
+
+	boot := time.Date(2026, 6, 15, 15, 0, 0, 0, time.UTC)
+	due, _, err := svc.Check(ctx, boot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("got %d due alarms after downtime, want 0: %v", len(due), due)
+	}
+	missed, _, _, err := svc.CheckMissed(ctx, boot, 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missed) != 4 {
+		t.Fatalf("got %d missed triggers, want 4", len(missed))
+	}
+
+	// A check on time still fires the repeat after the end.
+	due, _, err = svc.Check(ctx, time.Date(2026, 6, 15, 11, 15, 30, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range due {
+		if d.TriggerAt.Equal(time.Date(2026, 6, 15, 11, 15, 0, 0, time.UTC)) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the on-time repeat at 11:15 did not fire: %v", due)
+	}
+}
+
+// An expired snooze of an occurrence that ended must not re-fire after
+// downtime. The row stays pending, so the user can dismiss it.
+func TestListExpiredSnoozed_SkipsLateSnoozeOfEndedEvent(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	e := createTimedEvent(t, evtSvc, "Standup", start, start.Add(time.Hour),
+		model.Alarm{Action: "DISPLAY", TriggerValue: "-PT30M"})
+	alarms, err := evtSvc.ListAlarms(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateID, err := svc.MarkFired(ctx, DueAlarm{Event: e, Alarm: alarms[0], TriggerAt: start.Add(-30 * time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snoozedTo := start.Add(-20 * time.Minute)
+	if err := svc.Snooze(ctx, stateID, snoozedTo); err != nil {
+		t.Fatal(err)
+	}
+
+	// On time, the snooze re-fires.
+	due, err := svc.ListExpiredSnoozed(ctx, snoozedTo.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 {
+		t.Fatalf("got %d snoozes on time, want 1", len(due))
+	}
+
+	// After the event ended and the machine resumed, it does not.
+	boot := time.Date(2026, 6, 15, 15, 0, 0, 0, time.UTC)
+	due, _, err = svc.Check(ctx, boot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("got %d due alarms after downtime, want 0: %v", len(due), due)
+	}
+	pending, err := svc.ListPending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 {
+		t.Fatalf("got %d pending alarms, want 1", len(pending))
+	}
+}
+
+func TestListExpiredSnoozedDefaults_SkipsLateSnoozeOfEndedEvent(t *testing.T) {
+	svc, evtSvc := newDefaultAlarmService(t, DefaultAlarmConfig{
+		Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "-PT30M"}},
+	})
+	ctx := context.Background()
+
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	createEventAt(t, evtSvc, 1, "Review", start, false)
+
+	due, _, err := svc.Check(ctx, start.Add(-29*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 {
+		t.Fatalf("got %d due default alarms, want 1", len(due))
+	}
+	stateID, err := svc.MarkFired(ctx, due[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SnoozeDefault(ctx, stateID, start.Add(-20*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	boot := time.Date(2026, 6, 15, 15, 0, 0, 0, time.UTC)
+	due, _, err = svc.Check(ctx, boot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("got %d due alarms after downtime, want 0: %v", len(due), due)
+	}
+}
