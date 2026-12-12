@@ -94,7 +94,7 @@ func DayGrid(opts DayOptions) string {
 
 		matches := findPlacedEvents(placed, row, 0)
 		if len(matches) > 0 {
-			out.WriteString(renderOverlappingCells(matches, row, colWidth))
+			out.WriteString(renderOverlappingCells(matches, row, colWidth, strings.Repeat(" ", colWidth)))
 		} else if isNowRow {
 			out.WriteString(nowStyle.Render(strings.Repeat("─", colWidth)))
 		} else {

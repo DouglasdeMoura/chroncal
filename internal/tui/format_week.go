@@ -7,6 +7,8 @@ import (
 	"time"
 
 	lipgloss "charm.land/lipgloss/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/tui/oklch"
 )
 
 type WeekOptions struct {
@@ -93,17 +95,16 @@ func WeekGrid(opts WeekOptions) string {
 	nowRow := nowRowFor(now, lph)
 	nowTimeLabel := now.Format("15:04")
 	nowCol := findWeekCol(anchor, now)
-	nowHasLine := nowCol >= 0
 
 	faint := lipgloss.NewStyle().Faint(true)
-	faintSep := faint.Render("│")
+	hourColor := oklch.Mix(ActiveTheme().Muted, ActiveTheme().Surface, 0.65)
+	hourStyle := lipgloss.NewStyle().Foreground(hourColor).Faint(true)
 	nowStyle := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true)
-	nowSep := nowStyle.Render("│")
 
-	var selSep string
-	if opts.SelectedColor != nil && selectedCol >= 0 {
-		selStyle := lipgloss.NewStyle().Foreground(opts.SelectedColor).Bold(true).Faint(false)
-		selSep = selStyle.Render("│")
+	var selStyle lipgloss.Style
+	hasSel := opts.SelectedColor != nil && selectedCol >= 0
+	if hasSel {
+		selStyle = lipgloss.NewStyle().Foreground(opts.SelectedColor).Bold(true).Faint(false)
 	}
 
 	var out strings.Builder
@@ -147,28 +148,38 @@ func WeekGrid(opts WeekOptions) string {
 			out.WriteString("\n")
 		}
 
-		out.WriteString(renderTimeLabel(row, lph, row == nowRow, nowTimeLabel))
+		isNowRow := row == nowRow
+		isHourRow := row%lph == 0
+		out.WriteString(renderTimeLabel(row, lph, isNowRow, nowTimeLabel))
 
 		for i := 0; i <= 7; i++ {
-			nowBorder := nowHasLine && row == nowRow && i == nowCol
-			highlighted := selSep != "" && (i == selectedCol || i == selectedCol+1)
+			sep := "│"
+			nowBorder := isNowRow && nowCol >= 0 && (i == nowCol || i == nowCol+1)
 			if nowBorder {
-				out.WriteString(nowSep)
+				if i == nowCol {
+					sep = "├"
+				} else {
+					sep = "┤"
+				}
+			}
+			highlighted := hasSel && (i == selectedCol || i == selectedCol+1)
+			if nowBorder {
+				out.WriteString(nowStyle.Render(sep))
 			} else if highlighted {
-				out.WriteString(selSep)
+				out.WriteString(selStyle.Render(sep))
 			} else {
-				out.WriteString(faintSep)
+				out.WriteString(faint.Render(sep))
 			}
 
 			if i < 7 {
 				matches := findPlacedEvents(placed, row, i)
-				if len(matches) > 0 {
-					out.WriteString(renderOverlappingCells(matches, row, colWs[i]))
-				} else if nowHasLine && row == nowRow && i == nowCol {
-					out.WriteString(nowStyle.Render(strings.Repeat("─", colWs[i])))
-				} else {
-					out.WriteString(strings.Repeat(" ", colWs[i]))
+				background := strings.Repeat(" ", colWs[i])
+				if isNowRow && i == nowCol {
+					background = nowStyle.Render(strings.Repeat("─", colWs[i]))
+				} else if isHourRow {
+					background = hourStyle.Render(strings.Repeat("─", colWs[i]))
 				}
+				out.WriteString(renderOverlappingCells(matches, row, colWs[i], background))
 			}
 		}
 	}
