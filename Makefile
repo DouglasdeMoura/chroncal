@@ -1,5 +1,5 @@
 .PHONY: build run test test-race coverage generate \
-        fmt fmt-check vet lint staticcheck vulncheck tidy-check \
+        fmt fmt-check vet lint vulncheck tidy-check \
         check tools clean clean-db
 
 build:
@@ -25,7 +25,7 @@ generate:
 
 # --- Code quality --------------------------------------------------------
 
-# Scope gofmt to the Go files this repo actually tracks.
+# Scope vxfmt to the Go files this repo actually tracks.
 #
 # A bare `find .` also sweeps gitignored third-party checkouts carrying their
 # own go.mod (.crush/crush is ~480 files): `make fmt` would rewrite code this
@@ -36,47 +36,38 @@ generate:
 # tracked, so gitignored vendor trees are out, and complete, so nothing tracked
 # escapes.
 #
-# Both targets refuse an empty list. gofmt with no file arguments reads stdin,
+# Both targets refuse an empty list. vxfmt with no file arguments reads stdin,
 # which in CI is /dev/null — that would make fmt-check, and therefore check,
 # pass green without inspecting a single file.
 #
 # Paths flow through `ls-files -z | xargs -0`: an unquoted `$$files` expansion
 # word-splits any path with a space, and git's core.quotePath mangling of
-# non-ASCII names never reaches gofmt as a real path.
+# non-ASCII names never reaches vxfmt as a real path.
 #
-# fmt-check must also check gofmt's exit status, not just its stdout. On a
-# parse error or a tracked-but-deleted file, gofmt -l prints to stderr, exits
-# nonzero, and lists nothing — so the "any diffs?" test alone would pass green
-# while gofmt inspected nothing. gofmt -l exits 0 even when it lists
-# unformatted files, so any nonzero exit (123 via xargs) is a real error.
+# `vxc fmt -check` lists each unformatted file and exits 1. It also exits
+# nonzero on a parse error, so xargs fails the target either way.
 GO_FILES = git ls-files -z '*.go'
-# Refuse an empty list (gofmt with no args reads stdin — a vacuous green in
+# Refuse an empty list (vxfmt with no args reads stdin — a vacuous green in
 # CI). One definition so the two targets can't drift.
 GO_FILES_GUARD = $(GO_FILES) | grep -qz . || { echo "no tracked Go files found — run from a git checkout"; exit 1; }
 
 fmt:
 	@$(GO_FILES_GUARD); \
-	$(GO_FILES) | xargs -0 gofmt -w
+	$(GO_FILES) | xargs -0 vxc fmt -w
 
 fmt-check:
 	@$(GO_FILES_GUARD); \
-	diff=$$($(GO_FILES) | xargs -0 gofmt -l); status=$$?; \
-	if [ "$$status" -ne 0 ]; then \
-		echo "gofmt failed (exit $$status)"; exit 1; \
-	fi; \
-	if [ -n "$$diff" ]; then \
-		echo "gofmt diffs in:"; echo "$$diff"; \
+	if ! $(GO_FILES) | xargs -0 vxc fmt -check; then \
 		echo "run 'make fmt' to fix"; exit 1; \
 	fi
 
 vet:
 	go vet ./...
 
+# vxc lint reads vxc.yml. It runs the golangci-lint linters, go vet, and
+# staticcheck in one pass.
 lint:
-	golangci-lint run ./...
-
-staticcheck:
-	staticcheck ./...
+	vxc lint
 
 vulncheck:
 	govulncheck ./...
@@ -92,18 +83,19 @@ tidy-check:
 
 check: fmt-check vet lint vulncheck test-race
 
-# Build the lint/vuln tools with the same toolchain the module targets.
+# Build the vuln tool with the same toolchain the module targets.
 # `go install pkg@latest` runs module-less and ignores this repo's
 # `toolchain` directive, so a tool built under an older Go can't parse the
-# newer stdlib/config and `make check` fails (lint: "language version used
-# to build golangci-lint is lower than the targeted Go version"). GOVERSION
-# is queried inside the module, where the toolchain directive applies.
+# newer stdlib. GOVERSION is queried inside the module, where the toolchain
+# directive applies. vxc needs Go 1.27 to build, so its install sets
+# GOTOOLCHAIN=auto. Keep VXC_VERSION in step with the CI
+# lint job.
 GOTOOLCHAIN_VER := $(shell go env GOVERSION)
+VXC_VERSION := v0.4.0
 
 tools:
-	GOTOOLCHAIN=$(GOTOOLCHAIN_VER) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+	GOTOOLCHAIN=auto go install vxc.versatile.sh/cmd/vxc@$(VXC_VERSION) vxc.versatile.sh/cmd/vxc/vxc-typed@$(VXC_VERSION)
 	GOTOOLCHAIN=$(GOTOOLCHAIN_VER) go install golang.org/x/vuln/cmd/govulncheck@latest
-	GOTOOLCHAIN=$(GOTOOLCHAIN_VER) go install honnef.co/go/tools/cmd/staticcheck@latest
 
 # --- Housekeeping --------------------------------------------------------
 

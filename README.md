@@ -155,7 +155,7 @@ Build the package from a clone:
 nix build .#chroncal
 ```
 
-The flake exposes `packages.default`, `packages.chroncal`, `apps.default`, `homeModules.chroncal`, `homeModules.default`, and a developer shell with Go, GoReleaser, golangci-lint, govulncheck, and sqlc.
+The flake exposes `packages.default`, `packages.chroncal`, `apps.default`, `homeModules.chroncal`, `homeModules.default`, and a developer shell with Go, GoReleaser, govulncheck, and sqlc. The shell does not include vxc. Run `make tools` in the shell to install it.
 
 ### home-manager
 

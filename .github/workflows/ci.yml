@@ -63,27 +63,21 @@ jobs:
         with:
           go-version: "1.26.12"
 
-      - name: gofmt
+      - name: Install vxc
+        # Keep the version in step with VXC_VERSION in the Makefile. vxc
+        # needs Go 1.27, and GOTOOLCHAIN=auto downloads it for this install
+        # only. The lint itself uses the Go version above.
+        run: |
+          GOTOOLCHAIN=auto go install vxc.versatile.sh/cmd/vxc@v0.4.0 vxc.versatile.sh/cmd/vxc/vxc-typed@v0.4.0
+
+      - name: Format
         # The Makefile check runs locally only. Without this step, an
         # unformatted file reaches master and `make check` then fails for
         # every contributor.
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "These files need gofmt:"
-            echo "$unformatted"
-            exit 1
-          fi
+        run: make fmt-check
 
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.11.4
-          # Do not verify the config against the remote JSON schema. The
-          # verification step downloads the schema from golangci-lint.run, and
-          # a timeout or outage of that site fails the job before the lint runs.
-          # The lint itself still runs.
-          verify: false
+      - name: Lint
+        run: vxc lint -format github
 
       - name: govulncheck
         run: |
