@@ -14,7 +14,7 @@ pre-commit:
       tags: fmt
       glob: "*.go"
       run: |
-        if ! vxc fmt -check {staged_files}; then
+        if ! go tool vxfmt -check {staged_files}; then
           echo "run 'make fmt' to fix"
           exit 1
         fi
@@ -27,7 +27,7 @@ pre-commit:
     lint:
       tags: lint
       glob: "*.go"
-      run: vxc lint
+      run: go tool vxlint
 
 commit-msg:
   commands:

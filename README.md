@@ -47,12 +47,12 @@ chroncal keeps your calendar data local and portable. The data follows the calen
 | --- | --- | --- |
 | Install script | Linux, macOS, FreeBSD, OpenBSD | Prebuilt binary users who want one command |
 | Homebrew | macOS, Linux | Managed installs and upgrades |
-| Go install | Any platform with Go 1.25+ | Go users and contributors |
+| Go install | Any platform with Go 1.27.3+ | Go users and contributors |
 | mise | macOS, Linux | Users who already manage tools with mise |
 | Nix | Linux, macOS | `nix run` and profile installs |
 | Scoop | Windows | Managed Windows installs |
 | AUR | Arch Linux | `yay`/`paru` users (binary or source package) |
-| Build from source | Any platform with Go 1.25+ | Contributors and packagers |
+| Build from source | Any platform with Go 1.27.3+ | Contributors and packagers |
 
 ### Install script (Linux / macOS / BSD)
 
@@ -155,7 +155,7 @@ Build the package from a clone:
 nix build .#chroncal
 ```
 
-The flake exposes `packages.default`, `packages.chroncal`, `apps.default`, `homeModules.chroncal`, `homeModules.default`, and a developer shell with Go, GoReleaser, govulncheck, and sqlc. The shell does not include vxc. Run `make tools` in the shell to install it.
+The flake exposes `packages.default`, `packages.chroncal`, `apps.default`, `homeModules.chroncal`, `homeModules.default`, and a developer shell with Go, GoReleaser, govulncheck, and sqlc. The lint and format tools come from `go.mod` through `go tool`.
 
 ### home-manager
 
