@@ -22,6 +22,8 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 				if ms := m.week.maxScroll(); m.week.scrollOffset > ms {
 					m.week.scrollOffset = ms
 				}
+			default:
+				// A horizontal wheel does not scroll this view.
 			}
 		case viewDay:
 			switch msg.Button {
@@ -35,6 +37,8 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 				if ms := m.day.maxScroll(); m.day.scrollOffset > ms {
 					m.day.scrollOffset = ms
 				}
+			default:
+				// A horizontal wheel does not scroll this view.
 			}
 		case viewAgenda:
 			var cmd tea.Cmd
@@ -43,6 +47,8 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 				cmd = m.agenda.ScrollBy(-agendaWheelStep)
 			case tea.MouseWheelDown:
 				cmd = m.agenda.ScrollBy(agendaWheelStep)
+			default:
+				// A horizontal wheel does not scroll this view.
 			}
 			return m, cmd
 		default:

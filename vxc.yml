@@ -1,0 +1,117 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/versatile-sh/vxc/main/docs/vxc.schema.json
+lint:
+  # yaml-language-server: $schema=https://raw.githubusercontent.com/versatile-sh/vxc/main/docs/vxlint.schema.json
+  rules:
+    doc-comment: "off"
+    adr-ref: "off"
+    clock-seam: "off"
+    env-root: "off"
+    layout: "off"
+    no-init: "off"
+    forbid-call: "off"
+    deny-import: "off"
+  exclude-regexp:
+    - internal/storage
+    - third_party$
+    - builtin$
+    - examples$
+  exclusions:
+    - linters:
+        - errcheck
+        - unparam
+      path: _test\.go
+    - linters:
+        - unparam
+      path: internal/tui/
+      text: always nil
+    - linters:
+        - errcheck
+      text: Error return value of `.+\.Rollback` is not checked
+    - linters:
+        - errcheck
+      text: Error return value of `.+\.MarkHidden` is not checked
+    - linters:
+        - errcheck
+      text: Error return value of `.+\.BindEnv` is not checked
+    - linters:
+        - staticcheck
+      text: (?:ST1000|ST1020|ST1021|ST1022)
+    - linters:
+        - revive
+      text: 'exported .+(?: should have comment or be unexported| should have comment \(or a comment on this block\) or be unexported)'
+    - linters:
+        - revive
+      text: package comment should be of the form ".+\.\.\."
+    - linters:
+        - revive
+      text: comment on exported .+ should be of the form ".+\.\.\."
+    - linters:
+        - revive
+      text: should have a package comment
+    - linters:
+        - gosec
+      text: 'G103: Use of unsafe calls should be audited'
+    - linters:
+        - gosec
+      text: 'G204: Subprocess launched with variable'
+    - linters:
+        - gosec
+      text: 'G304: Potential file inclusion via variable'
+    - linters:
+        - govet
+      text: possible misuse of unsafe\.Pointer
+    - linters:
+        - govet
+      text: should have signature
+    - linters:
+        - staticcheck
+      text: SA4011
+    - linters:
+        - gosec
+      text: G104
+    - linters:
+        - gosec
+      text: '(?:G301|G302|G307): Expect (?:directory permissions to be 0750|file permissions to be 0600) or less'
+    - linters:
+        - errcheck
+      text: (?i:Error return value of .(?:(?:stdout\.|stderr\.|os\.stdout\.|os\.stderr\.).*|.*(?:close|flush|print|printf|println)|(?:os\.remove|os\.removeall|os\.setenv|os\.unsetenv)). is not checked)
+  typed:
+    - bodyclose
+    - copyloopvar
+    - durationcheck
+    - errcheck
+    - errorlint
+    - exhaustive
+    - govet
+    - ineffassign
+    - makezero
+    - nilerr
+    - noctx
+    - prealloc
+    - predeclared
+    - sqlclosecheck
+    - staticcheck
+    - unconvert
+    - unparam
+    - unused
+    - wastedassign
+  typed-options:
+    exhaustive:
+      default-signifies-exhaustive: true
+    staticcheck: {}
+  max-same-issues: 3
+  max-issues-per-linter: 50
+  generated: lax
+fmt:
+  # Migrated by vxfmt migrate from a golangci-lint configuration.
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      simplify: false
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$

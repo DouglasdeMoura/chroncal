@@ -75,7 +75,6 @@
         devShells.default = pkgs.mkShell {
           packages = [
             go
-            pkgs.golangci-lint
             pkgs.goreleaser
             pkgs.govulncheck
             pkgs.sqlc

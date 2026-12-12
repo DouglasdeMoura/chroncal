@@ -118,6 +118,8 @@ func (m HelpDialogModel) Update(msg tea.Msg) (HelpDialogModel, tea.Cmd) {
 			m.scroll -= 3
 		case tea.MouseWheelDown:
 			m.scroll += 3
+		default:
+			// A horizontal wheel does not scroll the dialog.
 		}
 	}
 	m.scroll = max(min(m.scroll, maxScroll), 0)
