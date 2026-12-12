@@ -24,7 +24,8 @@ INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fi
 SELECT sqlc.arg(alarm_event_id), sqlc.arg(alarm_action), sqlc.arg(alarm_trigger_value), sqlc.arg(alarm_trigger_at), sqlc.arg(alarm_fired_at)
 WHERE EXISTS (
     SELECT 1 FROM events
-    WHERE events.id = sqlc.arg(alarm_event_id)
+    JOIN calendars c ON c.id = events.calendar_id
+    WHERE c.alarms_muted = 0 AND events.id = sqlc.arg(alarm_event_id)
       AND NOT EXISTS (
         SELECT 1 FROM event_alarms
         WHERE event_alarms.event_id = events.id
@@ -63,7 +64,11 @@ ORDER BY snoozed_to;
 -- alarm lost eligibility, and the caller dispatches nothing.
 -- name: RefireDefaultAlarmState :execrows
 UPDATE default_alarm_state SET fired_at = ?, snoozed_to = NULL
-WHERE id = ? AND snoozed_to IS NOT NULL
+WHERE default_alarm_state.id = ? AND snoozed_to IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = default_alarm_state.event_id AND c.alarms_muted = 0
+  )
   AND NOT EXISTS (
     SELECT 1 FROM event_alarms
     WHERE event_alarms.event_id = default_alarm_state.event_id

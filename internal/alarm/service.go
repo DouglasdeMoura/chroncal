@@ -19,10 +19,9 @@ import (
 // StaleThreshold is the maximum age of an unfired alarm before it is skipped.
 const StaleThreshold = 24 * time.Hour
 
-// ErrNotFireable reports that the stored action of an alarm is sync-only.
-// The alarm engine preserves such an alarm for the round trip, but it never
-// dispatches a notification for it (issue #579).
-var ErrNotFireable = errors.New("alarm action is not fireable")
+// ErrNotFireable reports that an alarm cannot notify. Its action can be
+// sync-only, its calendar can be muted, or a default can lose eligibility.
+var ErrNotFireable = errors.New("alarm cannot notify")
 
 // baseForwardWindow is the minimum distance past `now` that the expansion
 // window reaches, before configured alarm lead times are added. It covers
@@ -645,9 +644,8 @@ func (s *Service) ListExpiredSnoozed(ctx context.Context, now time.Time) ([]DueA
 }
 
 // MarkFired records that an alarm has been fired and returns the new state ID.
-// It returns ErrNotFireable when the stored action is sync-only. The insert
-// reads the action in the same statement, so a sync pull that disables the
-// alarm after the check loop reads it cannot leave a fired state behind.
+// It returns ErrNotFireable when the action is sync-only or the calendar is muted.
+// The insert checks both conditions in the same statement.
 // A default alarm (DueAlarm.IsDefault) has no event_alarms row; its claim is
 // the INSERT into default_alarm_state, guarded by the
 // (event_id, trigger_value, trigger_at) UNIQUE index.
@@ -662,9 +660,7 @@ func (s *Service) MarkFired(ctx context.Context, da DueAlarm) (int64, error) {
 			AlarmFiredAt:      &now,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
-			// The claim's guard read an alarm row for the event: a sync
-			// pull added one between the check and the claim (issue #579
-			// protocol). The event's own reminders cover it now.
+			// The event gained an alarm or its calendar is now muted.
 			return 0, ErrNotFireable
 		}
 		if err != nil {

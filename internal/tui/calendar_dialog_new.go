@@ -85,11 +85,14 @@ func NewCalendarDialogModel(params CalendarDialogParams, theme Theme) CalendarDi
 		accountOpener *OpenerField
 		openerIdx     = -1
 	)
+	muteAlarms := NewCheckboxField("", params.AlarmsMuted)
+	muteAlarms.SetContent("Mute all alarms")
 	if params.ID > 0 {
 		visibility := NewCheckboxField("", !params.Hidden)
 		visibility.SetContent("Display calendar")
 		visibilityCb = visibility
 		items = append(items, FormItem{Label: "", Field: visibility, AlignToFieldColumn: true})
+		items = append(items, FormItem{Label: "", Field: muteAlarms, AlignToFieldColumn: true})
 
 		// Account and Location sit in the shared label column like every
 		// other row (Apple Settings detail-row layout); the opener's value
@@ -125,6 +128,9 @@ func NewCalendarDialogModel(params CalendarDialogParams, theme Theme) CalendarDi
 		}
 	}
 
+	if params.ID == 0 {
+		items = append(items, FormItem{Label: "", Field: muteAlarms, AlignToFieldColumn: true})
+	}
 	form := NewForm("Save", formStyles, items...)
 
 	savedID := params.ID
@@ -136,6 +142,7 @@ func NewCalendarDialogModel(params CalendarDialogParams, theme Theme) CalendarDi
 		emailVal := strings.TrimSpace(f.Field(cdIdxEmail).(*TextField).Value())
 
 		msg := CalendarSavedMsg{
+			AlarmsMuted: muteAlarms.Checked(),
 			ID:          savedID,
 			Name:        nameVal,
 			Color:       hexVal,
@@ -174,6 +181,7 @@ func NewCalendarDialogModel(params CalendarDialogParams, theme Theme) CalendarDi
 		contentWidth:      contentWidth,
 		hidden:            params.Hidden,
 		visibilityCb:      visibilityCb,
+		muteAlarmsCb:      muteAlarms,
 		accountOpener:     accountOpener,
 	}
 	m.body.MouseWheelEnabled = true

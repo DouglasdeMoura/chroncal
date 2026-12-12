@@ -239,6 +239,10 @@ func (q *Queries) ListAlarmsWithEmptyUID(ctx context.Context) ([]EventAlarm, err
 const listDistinctAlarmTriggers = `-- name: ListDistinctAlarmTriggers :many
 SELECT DISTINCT trigger_value FROM event_alarms
 WHERE action IN ('AUDIO', 'DISPLAY', 'EMAIL')
+  AND EXISTS (
+    SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = event_alarms.event_id AND c.alarms_muted = 0
+  )
 `
 
 // The action list mirrors model.FireableAlarmAction. Keep the two in
@@ -360,6 +364,10 @@ const listFireableAlarmsByEventIDs = `-- name: ListFireableAlarmsByEventIDs :man
 SELECT id, event_id, "action", trigger_value, description, repeat, duration, related, summary, uid, acknowledged, attach_uri, attach_fmttype, attach_binary, uid_unverified FROM event_alarms
 WHERE event_id IN (/*SLICE:event_ids*/?)
   AND action IN ('AUDIO', 'DISPLAY', 'EMAIL')
+  AND EXISTS (
+    SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = event_alarms.event_id AND c.alarms_muted = 0
+  )
 ORDER BY event_id, id
 `
 

@@ -60,6 +60,7 @@ func buildCalendarInfoMap(
 	for _, c := range cals {
 		count, _ := eventCount(c.ID)
 		info[c.ID] = CalendarInfo{
+			AlarmsMuted:         c.AlarmsMuted,
 			Name:                c.Name,
 			Color:               c.Color,
 			OwnerEmail:          c.OwnerEmail,
