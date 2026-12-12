@@ -65,14 +65,14 @@ make test         # Run all tests (no cache)
 make test-race    # Run tests with the race detector (matches CI)
 make coverage     # Run tests and emit coverage.out + a text summary
 make generate     # Regenerate Go code from SQL queries
-make fmt          # vxc fmt -w on the tracked Go files
-make fmt-check    # Fail if a tracked Go file needs vxc fmt
+make fmt          # go tool vxfmt -w on the tracked Go files
+make fmt-check    # Fail if a tracked Go file needs vxfmt
 make vet          # go vet ./...
-make lint         # vxc lint (reads vxc.yml)
+make lint         # go tool vxlint (reads vxc.yml)
 make vulncheck    # govulncheck ./...
 make tidy-check   # Fail if go.mod/go.sum would change under `go mod tidy`
 make check        # fmt-check + vet + lint + vulncheck + test-race
-make tools        # Install vxc, vxc-typed, and govulncheck
+make tools        # Install govulncheck
 make clean        # Remove the binary and coverage output
 make clean-db     # Delete the repo-local chroncal.db and its WAL/SHM files
 ```
@@ -87,7 +87,7 @@ go install github.com/evilmartians/lefthook@latest
 lefthook install
 ```
 
-The hooks run `vxc fmt` and `vxc lint`. Run `make tools` to install [vxc](https://vxc.versatile.sh/). The lint configuration is in `vxc.yml`.
+The hooks run vxfmt and vxlint from [vxc](https://vxc.versatile.sh/). `go.mod` pins both as tools, and `go tool` builds them on the first run. You do not install them. The lint configuration is in `vxc.yml`.
 
 Skip a single run with `LEFTHOOK=0 git commit ...` when you need to.
 

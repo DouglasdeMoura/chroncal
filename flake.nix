@@ -20,17 +20,17 @@
         # workflow refuses to run if VERSION does not match the tag.
         version = pkgs.lib.trim (builtins.readFile ./VERSION);
         # One source of truth for the Go toolchain. The package build and the
-        # devShell both use this value. go.mod asks for a 1.26 toolchain, so
-        # the flake selects go_1_26 from nixpkgs. The binary cache holds that
+        # devShell both use this value. go.mod asks for a 1.27 toolchain, so
+        # the flake selects go_1_27 from nixpkgs. The binary cache holds that
         # package, so a build does not compile Go from the source.
-        go = pkgs.go_1_26;
+        go = pkgs.go_1_27;
         chroncal = (pkgs.buildGoModule.override { inherit go; }) {
           pname = "chroncal";
           inherit version;
 
           src = ./.;
           subPackages = [ "cmd/chroncal" ];
-          vendorHash = "sha256-9XmcUnjUUM9Ec6YgoONyfr6OkdKdG84rcLX2PQ/+IJ4=";
+          vendorHash = "sha256-y7/ZKax9Uqj+/RR46nTTZD+nODysezysfPRFAI6gfGI=";
 
           env.CGO_ENABLED = "0";
 

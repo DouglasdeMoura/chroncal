@@ -44,7 +44,7 @@ generate:
 # word-splits any path with a space, and git's core.quotePath mangling of
 # non-ASCII names never reaches vxfmt as a real path.
 #
-# `vxc fmt -check` lists each unformatted file and exits 1. It also exits
+# `vxfmt -check` lists each unformatted file and exits 1. It also exits
 # nonzero on a parse error, so xargs fails the target either way.
 GO_FILES = git ls-files -z '*.go'
 # Refuse an empty list (vxfmt with no args reads stdin â€” a vacuous green in
@@ -53,21 +53,23 @@ GO_FILES_GUARD = $(GO_FILES) | grep -qz . || { echo "no tracked Go files found â
 
 fmt:
 	@$(GO_FILES_GUARD); \
-	$(GO_FILES) | xargs -0 vxc fmt -w
+	$(GO_FILES) | xargs -0 go tool vxfmt -w
 
 fmt-check:
 	@$(GO_FILES_GUARD); \
-	if ! $(GO_FILES) | xargs -0 vxc fmt -check; then \
+	if ! $(GO_FILES) | xargs -0 go tool vxfmt -check; then \
 		echo "run 'make fmt' to fix"; exit 1; \
 	fi
 
 vet:
 	go vet ./...
 
-# vxc lint reads vxc.yml. It runs the golangci-lint linters, go vet, and
-# staticcheck in one pass.
+# vxlint and vxfmt are tools of go.mod: `go tool` builds the pinned
+# version, so no install step and no PATH entry is necessary. vxlint reads
+# the lint section of vxc.yml. It runs the golangci-lint linters, go vet,
+# and staticcheck in one pass.
 lint:
-	vxc lint
+	go tool vxlint
 
 vulncheck:
 	govulncheck ./...
@@ -83,18 +85,14 @@ tidy-check:
 
 check: fmt-check vet lint vulncheck test-race
 
-# Build the vuln tool with the same toolchain the module targets.
+# Build govulncheck with the same toolchain the module targets.
 # `go install pkg@latest` runs module-less and ignores this repo's
 # `toolchain` directive, so a tool built under an older Go can't parse the
 # newer stdlib. GOVERSION is queried inside the module, where the toolchain
-# directive applies. vxc needs Go 1.27 to build, so its install sets
-# GOTOOLCHAIN=auto. Keep VXC_VERSION in step with the CI
-# lint job.
+# directive applies.
 GOTOOLCHAIN_VER := $(shell go env GOVERSION)
-VXC_VERSION := v0.4.0
 
 tools:
-	GOTOOLCHAIN=auto go install vxc.versatile.sh/cmd/vxc@$(VXC_VERSION) vxc.versatile.sh/cmd/vxc/vxc-typed@$(VXC_VERSION)
 	GOTOOLCHAIN=$(GOTOOLCHAIN_VER) go install golang.org/x/vuln/cmd/govulncheck@latest
 
 # --- Housekeeping --------------------------------------------------------

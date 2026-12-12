@@ -34,18 +34,17 @@ jobs:
           scripts/check-commit-msg.sh --range "$BASE..$HEAD"
 
   test:
-    name: Test (Go ${{ matrix.go }}, ${{ matrix.os }})
+    name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
-        go: ["1.26.12"]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version-file: go.mod
 
       - name: Run tests
         # The race suite is slow: cmd/chroncal alone runs past Go's
@@ -61,14 +60,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26.12"
-
-      - name: Install vxc
-        # Keep the version in step with VXC_VERSION in the Makefile. vxc
-        # needs Go 1.27, and GOTOOLCHAIN=auto downloads it for this install
-        # only. The lint itself uses the Go version above.
-        run: |
-          GOTOOLCHAIN=auto go install vxc.versatile.sh/cmd/vxc@v0.4.0 vxc.versatile.sh/cmd/vxc/vxc-typed@v0.4.0
+          go-version-file: go.mod
 
       - name: Format
         # The Makefile check runs locally only. Without this step, an
@@ -77,7 +69,7 @@ jobs:
         run: make fmt-check
 
       - name: Lint
-        run: vxc lint -format github
+        run: go tool vxlint -format github
 
       - name: govulncheck
         run: |
@@ -92,7 +84,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26.12"
+          go-version-file: go.mod
 
       - name: Build
         run: go build -o chroncal ./cmd/chroncal
