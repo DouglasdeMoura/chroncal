@@ -114,8 +114,10 @@ type MissedTodoAlarm struct {
 }
 
 // CheckMissed returns alarms from the last `lookback` that were never fired
-// (no alarm_state / todo_alarm_state / default_alarm_state entry) and are
-// past the stale threshold.
+// (no alarm_state / todo_alarm_state / default_alarm_state entry) and that
+// the check does not fire anymore. That is a trigger past the stale
+// threshold, or a late trigger of an event occurrence that ended
+// (skipEndedCatchUp, issue #957).
 func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.Duration) ([]MissedAlarm, []MissedTodoAlarm, []MissedDefaultAlarm, error) {
 	windowStart := now.Add(-lookback)
 
@@ -174,7 +176,9 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 			if err != nil {
 				continue
 			}
-			s.collectMissedTriggers(ctx, triggerAt, a, now, s.eventAlarmStateExists, func(t time.Time) {
+			inst := occurrenceEvent(expEvt)
+			ended := func(t time.Time) bool { return skipEndedCatchUp(inst, triggerAt, t, now) }
+			s.collectMissedTriggers(ctx, triggerAt, a, now, ended, s.eventAlarmStateExists, func(t time.Time) {
 				missed = append(missed, MissedAlarm{
 					EventTitle: expEvt.Title,
 					AlarmID:    a.ID,
@@ -242,7 +246,7 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 					if err != nil {
 						continue
 					}
-					s.collectMissedTriggers(ctx, triggerAt, a, now, s.todoAlarmStateExists, func(t time.Time) {
+					s.collectMissedTriggers(ctx, triggerAt, a, now, nil, s.todoAlarmStateExists, func(t time.Time) {
 						missedTodos = append(missedTodos, MissedTodoAlarm{
 							TodoSummary: td.Summary,
 							AlarmID:     a.ID,
@@ -265,21 +269,30 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 }
 
 // collectMissedTriggers walks every repeat trigger of an alarm whose initial
-// firing is triggerAt. It calls record(t) for each one that is stale (past
-// StaleThreshold) and has no state row per stateExists. stateExists
-// reports whether a state row exists for the (alarm, triggerKey) pair. A real
-// DB error there is treated as "skip" rather than a false-positive miss.
+// firing is triggerAt. It calls record(t) for each past trigger that has no
+// state row per stateExists, when one of these conditions is true:
+//
+//   - The trigger is stale (past StaleThreshold).
+//   - ended(t) is true. The check skips such a trigger of an ended
+//     occurrence (skipEndedCatchUp). A nil ended applies the stale rule only.
+//
+// stateExists reports whether a state row exists for the (alarm, triggerKey)
+// pair. A real DB error there counts as "skip", not as a false miss.
 func (s *Service) collectMissedTriggers(
 	ctx context.Context,
 	triggerAt time.Time,
 	a model.Alarm,
 	now time.Time,
+	ended func(t time.Time) bool,
 	stateExists func(ctx context.Context, alarmID int64, triggerKey string) (bool, error),
 	record func(t time.Time),
 ) {
 	for _, t := range buildRepeatTriggers(triggerAt, a.Repeat, a.Duration) {
-		if t.After(now) || now.Sub(t) <= StaleThreshold {
-			continue // not stale yet
+		if t.After(now) {
+			continue // not due yet
+		}
+		if now.Sub(t) <= StaleThreshold && (ended == nil || !ended(t)) {
+			continue // the check can still fire it
 		}
 		triggerKey := t.UTC().Format(time.RFC3339)
 		exists, err := stateExists(ctx, a.ID, triggerKey)
@@ -381,13 +394,14 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 
 			triggers := buildRepeatTriggers(triggerAt, a.Repeat, a.Duration)
 
-			instanceEvent := expEvt.Event
-			instanceEvent.StartTime = expEvt.InstanceTime
-			instanceEvent.EndTime = expEvt.InstanceTime.Add(expEvt.Span())
+			instanceEvent := occurrenceEvent(expEvt)
 
 			for _, t := range triggers {
 				if t.After(now) {
 					continue
+				}
+				if skipEndedCatchUp(instanceEvent, triggerAt, t, now) {
+					continue // CheckMissed reports it
 				}
 				if now.Sub(t) > StaleThreshold {
 					slog.Debug("skipping stale alarm",
@@ -455,6 +469,45 @@ func (s *Service) checkTodoAlarms(ctx context.Context, now time.Time) ([]TodoDue
 
 	todoSvc := NewTodoService(s.db, s.q, s.todos)
 	return todoSvc.CheckTodos(ctx, now)
+}
+
+// EndedCatchUpGrace is the lateness at which a due trigger becomes a
+// catch-up trigger. A check that runs within this time of a trigger fires the
+// trigger, also when the occurrence ended a moment before. A cron job or a
+// daemon that runs every few minutes then loses no alarm of a short event.
+const EndedCatchUpGrace = 15 * time.Minute
+
+// skipEndedCatchUp holds the ended-occurrence rule of issue #957. The check
+// does not fire a late trigger t of an occurrence that ended, and the missed
+// report lists it. The rule needs all of these facts:
+//
+//   - inst has a positive span. An occurrence with no span has no end to pass.
+//   - The local end of inst (inst.LocalEnd) is at or before now.
+//   - first, the first trigger of the alarm, is before the end. An alarm that
+//     starts at or after the end tells about the end, so it keeps its trigger.
+//   - t is more than EndedCatchUpGrace before now.
+//
+// The rule uses first for every repeat of the alarm, so a repeat after the
+// end of a START alarm does not fire on a catch-up. The stored alarms, the
+// default alarms, and the expired snoozes of both use this one helper. inst
+// is the event of the occurrence, with StartTime and EndTime of the
+// occurrence (occurrenceEvent).
+func skipEndedCatchUp(inst event.Event, first, t, now time.Time) bool {
+	if inst.Span() <= 0 {
+		return false
+	}
+	end := inst.LocalEnd()
+	return !end.After(now) && first.Before(end) && now.Sub(t) > EndedCatchUpGrace
+}
+
+// occurrenceEvent returns the event of an expanded occurrence, with its start
+// and end set to the occurrence. A notification, a state row, and the
+// ended-occurrence rule use it.
+func occurrenceEvent(expEvt recurrence.ExpandedEvent) event.Event {
+	inst := expEvt.Event
+	inst.StartTime = expEvt.InstanceTime
+	inst.EndTime = expEvt.InstanceTime.Add(expEvt.Span())
+	return inst
 }
 
 // computeTriggerTimeForInstance calculates trigger time for a specific event instance
@@ -569,10 +622,7 @@ func (s *Service) resolveInstanceForTrigger(ctx context.Context, master event.Ev
 		}
 		for _, t := range buildRepeatTriggers(base, a.Repeat, a.Duration) {
 			if t.Equal(triggerAt) {
-				inst := expEvt.Event
-				inst.StartTime = expEvt.InstanceTime
-				inst.EndTime = expEvt.InstanceTime.Add(expEvt.Span())
-				return inst
+				return occurrenceEvent(expEvt)
 			}
 		}
 	}
@@ -598,8 +648,22 @@ func triggerSearchRadius(a model.Alarm, span time.Duration, ref time.Time) time.
 	return radius
 }
 
+// snoozeEndedCatchUp applies skipEndedCatchUp to an expired snooze. The
+// first trigger is the stored trigger_at of the state row, and the late
+// trigger is the snooze-until time. An unreadable trigger_at keeps the
+// snooze.
+func snoozeEndedCatchUp(inst event.Event, triggerAtStr string, snoozedTo, now time.Time) bool {
+	first, err := time.Parse(time.RFC3339, triggerAtStr)
+	if err != nil {
+		return false
+	}
+	return skipEndedCatchUp(inst, first, snoozedTo, now)
+}
+
 // ListExpiredSnoozed returns snoozed alarms whose snooze-until time is at or
-// before now. The caller should re-fire and mark them via MarkRefired.
+// before now. The caller should re-fire and mark them via MarkRefired. It
+// does not return a late snooze of an occurrence that ended
+// (skipEndedCatchUp).
 func (s *Service) ListExpiredSnoozed(ctx context.Context, now time.Time) ([]DueAlarm, error) {
 	nowStr := now.UTC().Format(time.RFC3339)
 	states, err := s.q.ListExpiredSnoozedAlarmStates(ctx, &nowStr)
@@ -633,6 +697,9 @@ func (s *Service) ListExpiredSnoozed(ctx context.Context, now time.Time) ([]DueA
 		// loop does not test the action itself.
 
 		triggerAt, _ := time.Parse(time.RFC3339, storage.NullableToString(st.SnoozedTo))
+		if snoozeEndedCatchUp(evt, st.TriggerAt, triggerAt, now) {
+			continue // the row stays pending, and the user can dismiss it
+		}
 
 		due = append(due, DueAlarm{
 			Event:     evt,

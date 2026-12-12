@@ -115,6 +115,9 @@ func (s *Service) checkDefaultEventAlarms(
 			if triggerAt.After(now) {
 				continue
 			}
+			if skipEndedCatchUp(instanceEvent, triggerAt, triggerAt, now) {
+				continue // same ended-occurrence rule as stored alarms
+			}
 			if now.Sub(triggerAt) > StaleThreshold {
 				continue // same stale rule as stored alarms
 			}
@@ -150,10 +153,7 @@ type defaultCandidate struct {
 // InstanceEvent returns the expanded event with its start and end set to the
 // occurrence, which is what a notification and a state row expect.
 func (c defaultCandidate) InstanceEvent() event.Event {
-	inst := c.Expanded.Event
-	inst.StartTime = c.Expanded.InstanceTime
-	inst.EndTime = c.Expanded.InstanceTime.Add(c.Expanded.Span())
-	return inst
+	return occurrenceEvent(c.Expanded)
 }
 
 // The suppression reasons DescribeDefaultAlarms reports. An empty reason
@@ -340,7 +340,8 @@ type MissedDefaultAlarm struct {
 }
 
 // checkMissedDefaultAlarms returns the default alarms that never fired
-// because their trigger time passed the stale threshold. It shares
+// because their trigger time passed the stale threshold, or because their
+// occurrence ended (skipEndedCatchUp). It shares
 // defaultAlarmCandidates with the check loop, so a reported miss is one the
 // check loop would otherwise have fired. A default alarm does not repeat, so
 // there is one trigger per spec.
@@ -368,8 +369,11 @@ func (s *Service) checkMissedDefaultAlarms(
 			if err != nil {
 				continue
 			}
-			if triggerAt.After(now) || now.Sub(triggerAt) <= StaleThreshold {
-				continue // not stale yet
+			if triggerAt.After(now) {
+				continue // not due yet
+			}
+			if now.Sub(triggerAt) <= StaleThreshold && !skipEndedCatchUp(cand.InstanceEvent(), triggerAt, triggerAt, now) {
+				continue // the check can still fire it
 			}
 			fired, err := s.defaultAlarmFired(ctx, cand.Expanded.ID, spec, triggerAt)
 			if err != nil || fired {
@@ -390,7 +394,9 @@ func (s *Service) checkMissedDefaultAlarms(
 // listExpiredSnoozedDefaults returns snoozed default alarms whose
 // snooze-until time is at or before now. A snoozed default re-fires only
 // while it is still eligible (defaultStateEligible): an opt-out between
-// fire and snooze expiry must not produce a notification.
+// fire and snooze expiry must not produce a notification. A late snooze of
+// an occurrence that ended does not re-fire (skipEndedCatchUp), as for a
+// stored alarm.
 func (s *Service) listExpiredSnoozedDefaults(ctx context.Context, now time.Time, overrides map[int64][]model.DefaultAlarm) ([]DueAlarm, error) {
 	nowStr := now.UTC().Format(time.RFC3339)
 	states, err := s.q.ListExpiredSnoozedDefaultAlarmStates(ctx, &nowStr)
@@ -408,6 +414,9 @@ func (s *Service) listExpiredSnoozedDefaults(ctx context.Context, now time.Time,
 			continue
 		}
 		triggerAt, _ := time.Parse(time.RFC3339, storage.NullableToString(st.SnoozedTo))
+		if snoozeEndedCatchUp(evt, st.TriggerAt, triggerAt, now) {
+			continue // the row stays pending, and the user can dismiss it
+		}
 		due = append(due, DueAlarm{
 			Event: evt,
 			Alarm: model.Alarm{

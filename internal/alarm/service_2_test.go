@@ -235,12 +235,18 @@ func TestComputeSnooze_RejectsPastEndedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Trigger was 2h15m ago, still within 24h stale threshold
-	due, _, _ := svc.Check(ctx, time.Now())
-	if len(due) != 1 {
-		t.Fatalf("got %d due, want 1", len(due))
+	// The alarm fired while the event still ran, and the notification is
+	// still unacknowledged. Check no longer returns the alarm of an ended
+	// instance (issue #957), so the test writes the fired state directly.
+	alarms, err := evtSvc.ListAlarms(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := svc.MarkFired(ctx, due[0]); err != nil {
+	if _, err := svc.MarkFired(ctx, DueAlarm{
+		Event:     e,
+		Alarm:     alarms[0],
+		TriggerAt: start.Add(-15 * time.Minute),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	pending, _ := svc.ListPending(ctx)
@@ -362,12 +368,14 @@ func TestCheckMissed_SkipsNotYetStale(t *testing.T) {
 	ctx := context.Background()
 
 	// Event 12 hours ago, alarm trigger 12h15m ago. Under the 24h threshold.
+	// The event still runs, so the ended-occurrence rule (issue #957) does
+	// not apply, and the check can still fire the alarm.
 	start := time.Now().Add(-12 * time.Hour)
 	e, err := evtSvc.Create(ctx, event.CreateParams{
 		CalendarID: 1,
 		Title:      "Recent Meeting",
 		StartTime:  start,
-		EndTime:    start.Add(time.Hour),
+		EndTime:    time.Now().Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatal(err)
