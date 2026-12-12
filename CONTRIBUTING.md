@@ -4,7 +4,7 @@ Thanks for your interest in this project. This guide covers development setup, t
 
 ## Prerequisites
 
-- [Go](https://go.dev/) 1.25+
+- [Go](https://go.dev/) 1.27.3+
 - [sqlc](https://sqlc.dev/) (for code generation from SQL queries)
 
 ## Setup
