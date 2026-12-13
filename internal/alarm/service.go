@@ -173,6 +173,8 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 	// one occurrence can share a key with a trigger of the next one. A key
 	// that the check can still fire for one occurrence is not missed.
 	fireable := fireableTriggerKeys(expanded, alarmMap, now)
+	// Two occurrences that miss the same key give one missed alarm.
+	reported := make(map[alarmTriggerKey]bool)
 
 	var missed []MissedAlarm
 	for _, expEvt := range expanded {
@@ -186,6 +188,11 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 				return skipEndedCatchUp(inst, triggerAt, t, now) && !fireable[alarmTriggerKey{a.ID, t.UTC().Format(time.RFC3339)}]
 			}
 			s.collectMissedTriggers(ctx, triggerAt, a, now, ended, s.eventAlarmStateExists, func(t time.Time) {
+				key := alarmTriggerKey{a.ID, t.UTC().Format(time.RFC3339)}
+				if reported[key] {
+					return
+				}
+				reported[key] = true
 				missed = append(missed, MissedAlarm{
 					EventTitle: expEvt.Title,
 					AlarmID:    a.ID,
@@ -718,8 +725,10 @@ func snoozeEndedCatchUp(inst event.Event, first time.Time, known bool, snoozedTo
 
 // triggerSearchRadius returns a window half-width around a stored trigger_at
 // guaranteed to contain the occurrence the alarm fired for. It accounts for the
-// alarm's lead time, the event span (RELATED=END alarms anchor on the end), and
-// always leaves StaleThreshold+24h of slack.
+// alarm's lead time, the event span (RELATED=END alarms anchor on the end), the
+// reach of its repeats, and always leaves StaleThreshold+24h of slack. The
+// reach of the repeats lets findOccurrenceForTrigger see every occurrence
+// whose repeat gives the stored trigger.
 func triggerSearchRadius(a model.Alarm, span time.Duration, ref time.Time) time.Duration {
 	radius := StaleThreshold + 24*time.Hour
 	if span > 0 {
@@ -731,6 +740,9 @@ func triggerSearchRadius(a model.Alarm, span time.Duration, ref time.Time) time.
 			offset = -offset
 		}
 		radius += offset
+	}
+	if reps := buildRepeatTriggers(ref, a.Repeat, a.Duration); len(reps) > 1 {
+		radius += reps[len(reps)-1].Sub(ref)
 	}
 	return radius
 }
