@@ -169,6 +169,11 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 		return nil, nil, nil, err
 	}
 
+	// The state key of an alarm is (alarm ID, trigger time), so a repeat of
+	// one occurrence can share a key with a trigger of the next one. A key
+	// that the check can still fire for one occurrence is not missed.
+	fireable := fireableTriggerKeys(expanded, alarmMap, now)
+
 	var missed []MissedAlarm
 	for _, expEvt := range expanded {
 		for _, a := range alarmMap[expEvt.ID] {
@@ -177,7 +182,9 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 				continue
 			}
 			inst := occurrenceEvent(expEvt)
-			ended := func(t time.Time) bool { return skipEndedCatchUp(inst, triggerAt, t, now) }
+			ended := func(t time.Time) bool {
+				return skipEndedCatchUp(inst, triggerAt, t, now) && !fireable[alarmTriggerKey{a.ID, t.UTC().Format(time.RFC3339)}]
+			}
 			s.collectMissedTriggers(ctx, triggerAt, a, now, ended, s.eventAlarmStateExists, func(t time.Time) {
 				missed = append(missed, MissedAlarm{
 					EventTitle: expEvt.Title,
@@ -266,6 +273,35 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 	}
 
 	return missed, missedTodos, missedDefaults, nil
+}
+
+// alarmTriggerKey is the state key of a stored alarm trigger.
+type alarmTriggerKey struct {
+	alarmID   int64
+	triggerAt string
+}
+
+// fireableTriggerKeys returns the state keys of the stored alarm triggers
+// that the check can still fire at now: due, not stale, and not skipped by
+// skipEndedCatchUp on their occurrence.
+func fireableTriggerKeys(expanded []recurrence.ExpandedEvent, alarmMap map[int64][]model.Alarm, now time.Time) map[alarmTriggerKey]bool {
+	keys := make(map[alarmTriggerKey]bool)
+	for _, expEvt := range expanded {
+		inst := occurrenceEvent(expEvt)
+		for _, a := range alarmMap[expEvt.ID] {
+			triggerAt, err := computeTriggerTimeForInstance(expEvt, a)
+			if err != nil {
+				continue
+			}
+			for _, t := range buildRepeatTriggers(triggerAt, a.Repeat, a.Duration) {
+				if t.After(now) || now.Sub(t) > StaleThreshold || skipEndedCatchUp(inst, triggerAt, t, now) {
+					continue
+				}
+				keys[alarmTriggerKey{a.ID, t.UTC().Format(time.RFC3339)}] = true
+			}
+		}
+	}
+	return keys
 }
 
 // collectMissedTriggers walks every repeat trigger of an alarm whose initial
@@ -603,17 +639,19 @@ func (s *Service) alarmDefinitionForState(ctx context.Context, master event.Even
 // returns master when no instance matches. a carries the trigger definition
 // to replay.
 func (s *Service) resolveInstanceForTrigger(ctx context.Context, master event.Event, a model.Alarm, triggerAt time.Time) event.Event {
-	if inst, _, ok := s.findOccurrenceForTrigger(ctx, master, a, triggerAt); ok {
+	if inst, _, matches := s.findOccurrenceForTrigger(ctx, master, a, triggerAt); matches > 0 {
 		return inst
 	}
 	return master
 }
 
 // findOccurrenceForTrigger re-expands the series of master and finds the
-// occurrence whose computed trigger (repeats included) equals triggerAt. It
-// returns the occurrence and the first trigger of the alarm on it. ok is
-// false when no occurrence gives triggerAt.
-func (s *Service) findOccurrenceForTrigger(ctx context.Context, master event.Event, a model.Alarm, triggerAt time.Time) (event.Event, time.Time, bool) {
+// occurrences whose computed trigger (repeats included) equals triggerAt. It
+// returns the first such occurrence, the first trigger of the alarm on it,
+// and the number of occurrences that give triggerAt. A repeat of one
+// occurrence can give the first trigger of the next one, so a count above
+// one means that the occurrence is ambiguous.
+func (s *Service) findOccurrenceForTrigger(ctx context.Context, master event.Event, a model.Alarm, triggerAt time.Time) (event.Event, time.Time, int) {
 	// Bound the expansion window to comfortably contain the instance: the
 	// trigger sits at most |offset| (+ the event span, for RELATED=END alarms)
 	// away from the occurrence it belongs to.
@@ -621,8 +659,13 @@ func (s *Service) findOccurrenceForTrigger(ctx context.Context, master event.Eve
 	recurSvc := recurrence.NewService(s.db, s.q)
 	expanded, expandErr := recurSvc.ListExpandedEvents(ctx, triggerAt.Add(-radius), triggerAt.Add(radius), recurrence.SkipCategories())
 	if expandErr != nil {
-		return event.Event{}, time.Time{}, false
+		return event.Event{}, time.Time{}, 0
 	}
+	var (
+		found   event.Event
+		first   time.Time
+		matches int
+	)
 	for _, expEvt := range expanded {
 		if expEvt.ID != master.ID {
 			continue
@@ -633,18 +676,23 @@ func (s *Service) findOccurrenceForTrigger(ctx context.Context, master event.Eve
 		}
 		for _, t := range buildRepeatTriggers(base, a.Repeat, a.Duration) {
 			if t.Equal(triggerAt) {
-				return occurrenceEvent(expEvt), base, true
+				if matches == 0 {
+					found, first = occurrenceEvent(expEvt), base
+				}
+				matches++
+				break
 			}
 		}
 	}
-	return event.Event{}, time.Time{}, false
+	return found, first, matches
 }
 
 // snoozedOccurrence returns the occurrence that a state row fired for, and
 // the first trigger of alarm a on it. storedTrigger is the trigger_at of the
 // row, which can be the time of a repeat. known is false when the occurrence
 // is not known: an unreadable trigger_at, an unreadable trigger, or no
-// occurrence of a series that gives the stored trigger. inst is then master.
+// occurrence or two occurrences of a series that give the stored trigger.
+// inst is then master.
 func (s *Service) snoozedOccurrence(ctx context.Context, master event.Event, a model.Alarm, storedTrigger string) (inst event.Event, first time.Time, known bool) {
 	if master.RecurrenceRule == "" {
 		first, err := computeTriggerTime(master, a)
@@ -654,7 +702,7 @@ func (s *Service) snoozedOccurrence(ctx context.Context, master event.Event, a m
 	if err != nil {
 		return master, time.Time{}, false
 	}
-	if inst, first, ok := s.findOccurrenceForTrigger(ctx, master, a, triggerAt); ok {
+	if inst, first, matches := s.findOccurrenceForTrigger(ctx, master, a, triggerAt); matches == 1 {
 		return inst, first, true
 	}
 	return master, time.Time{}, false
