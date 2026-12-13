@@ -267,8 +267,12 @@ This rule applies when all of these conditions are true:
   - The first trigger of the alarm is before the end of the occurrence.
   - The trigger is more than 15 minutes in the past.
 The rule applies to each repeat of the alarm and to an expired snooze.
-An alarm related to the end of the event keeps its trigger. Use
-"chroncal alarm missed" to see the alarms that the check skips.
+An alarm whose first trigger is at or after the end of the occurrence
+keeps the usual due and stale rules. An alarm related to the end with a
+negative offset triggers before the end, so the rule applies to it.
+
+Use "chroncal alarm missed" to see the triggers that never fired. A
+skipped snooze already fired, so it stays in "chroncal alarm list".
 
 Notification types depend on the alarm action set on the event:
   DISPLAY  — desktop notification (default)

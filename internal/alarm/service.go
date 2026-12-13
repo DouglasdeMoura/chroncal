@@ -603,6 +603,17 @@ func (s *Service) alarmDefinitionForState(ctx context.Context, master event.Even
 // returns master when no instance matches. a carries the trigger definition
 // to replay.
 func (s *Service) resolveInstanceForTrigger(ctx context.Context, master event.Event, a model.Alarm, triggerAt time.Time) event.Event {
+	if inst, _, ok := s.findOccurrenceForTrigger(ctx, master, a, triggerAt); ok {
+		return inst
+	}
+	return master
+}
+
+// findOccurrenceForTrigger re-expands the series of master and finds the
+// occurrence whose computed trigger (repeats included) equals triggerAt. It
+// returns the occurrence and the first trigger of the alarm on it. ok is
+// false when no occurrence gives triggerAt.
+func (s *Service) findOccurrenceForTrigger(ctx context.Context, master event.Event, a model.Alarm, triggerAt time.Time) (event.Event, time.Time, bool) {
 	// Bound the expansion window to comfortably contain the instance: the
 	// trigger sits at most |offset| (+ the event span, for RELATED=END alarms)
 	// away from the occurrence it belongs to.
@@ -610,7 +621,7 @@ func (s *Service) resolveInstanceForTrigger(ctx context.Context, master event.Ev
 	recurSvc := recurrence.NewService(s.db, s.q)
 	expanded, expandErr := recurSvc.ListExpandedEvents(ctx, triggerAt.Add(-radius), triggerAt.Add(radius), recurrence.SkipCategories())
 	if expandErr != nil {
-		return master
+		return event.Event{}, time.Time{}, false
 	}
 	for _, expEvt := range expanded {
 		if expEvt.ID != master.ID {
@@ -622,11 +633,39 @@ func (s *Service) resolveInstanceForTrigger(ctx context.Context, master event.Ev
 		}
 		for _, t := range buildRepeatTriggers(base, a.Repeat, a.Duration) {
 			if t.Equal(triggerAt) {
-				return occurrenceEvent(expEvt)
+				return occurrenceEvent(expEvt), base, true
 			}
 		}
 	}
-	return master
+	return event.Event{}, time.Time{}, false
+}
+
+// snoozedOccurrence returns the occurrence that a state row fired for, and
+// the first trigger of alarm a on it. storedTrigger is the trigger_at of the
+// row, which can be the time of a repeat. known is false when the occurrence
+// is not known: an unreadable trigger_at, an unreadable trigger, or no
+// occurrence of a series that gives the stored trigger. inst is then master.
+func (s *Service) snoozedOccurrence(ctx context.Context, master event.Event, a model.Alarm, storedTrigger string) (inst event.Event, first time.Time, known bool) {
+	if master.RecurrenceRule == "" {
+		first, err := computeTriggerTime(master, a)
+		return master, first, err == nil
+	}
+	triggerAt, err := time.Parse(time.RFC3339, storedTrigger)
+	if err != nil {
+		return master, time.Time{}, false
+	}
+	if inst, first, ok := s.findOccurrenceForTrigger(ctx, master, a, triggerAt); ok {
+		return inst, first, true
+	}
+	return master, time.Time{}, false
+}
+
+// snoozeEndedCatchUp applies skipEndedCatchUp to an expired snooze of the
+// occurrence inst. The late trigger is the snooze-until time. A snooze of an
+// occurrence that is not known (snoozedOccurrence) stays: the end of the
+// master is not the end of the occurrence.
+func snoozeEndedCatchUp(inst event.Event, first time.Time, known bool, snoozedTo, now time.Time) bool {
+	return known && skipEndedCatchUp(inst, first, snoozedTo, now)
 }
 
 // triggerSearchRadius returns a window half-width around a stored trigger_at
@@ -648,18 +687,6 @@ func triggerSearchRadius(a model.Alarm, span time.Duration, ref time.Time) time.
 	return radius
 }
 
-// snoozeEndedCatchUp applies skipEndedCatchUp to an expired snooze. The
-// first trigger is the stored trigger_at of the state row, and the late
-// trigger is the snooze-until time. An unreadable trigger_at keeps the
-// snooze.
-func snoozeEndedCatchUp(inst event.Event, triggerAtStr string, snoozedTo, now time.Time) bool {
-	first, err := time.Parse(time.RFC3339, triggerAtStr)
-	if err != nil {
-		return false
-	}
-	return skipEndedCatchUp(inst, first, snoozedTo, now)
-}
-
 // ListExpiredSnoozed returns snoozed alarms whose snooze-until time is at or
 // before now. The caller should re-fire and mark them via MarkRefired. It
 // does not return a late snooze of an occurrence that ended
@@ -673,11 +700,11 @@ func (s *Service) ListExpiredSnoozed(ctx context.Context, now time.Time) ([]DueA
 
 	var due []DueAlarm
 	for _, st := range states {
-		evt, err := s.resolveStateEvent(ctx, st)
+		master, err := s.events.Get(ctx, st.EventID)
 		if err != nil {
 			continue // event may have been deleted
 		}
-		alarms, err := s.events.ListAlarms(ctx, evt.ID)
+		alarms, err := s.events.ListAlarms(ctx, master.ID)
 		if err != nil {
 			continue
 		}
@@ -696,8 +723,9 @@ func (s *Service) ListExpiredSnoozed(ctx context.Context, now time.Time) ([]DueA
 		// sync-only action never reaches here. Keep that filter: this
 		// loop does not test the action itself.
 
+		evt, first, known := s.snoozedOccurrence(ctx, master, matched, st.TriggerAt)
 		triggerAt, _ := time.Parse(time.RFC3339, storage.NullableToString(st.SnoozedTo))
-		if snoozeEndedCatchUp(evt, st.TriggerAt, triggerAt, now) {
+		if snoozeEndedCatchUp(evt, first, known, triggerAt, now) {
 			continue // the row stays pending, and the user can dismiss it
 		}
 
