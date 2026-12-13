@@ -235,3 +235,102 @@ func TestListExpiredSnoozedDefaults_SkipsLateSnoozeOfEndedEvent(t *testing.T) {
 		t.Fatalf("got %d due alarms after downtime, want 0: %v", len(due), due)
 	}
 }
+
+// A snooze of a repeat takes the first trigger of the alarm, not the time
+// of the repeat. The 11:15 repeat of a -PT15M alarm on a 10:00-11:00 event
+// belongs to an alarm whose first trigger (09:45) is before the end.
+func TestListExpiredSnoozed_SnoozedRepeatUsesFirstTrigger(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	e := createTimedEvent(t, evtSvc, "Planning", start, start.Add(time.Hour),
+		model.Alarm{Action: "DISPLAY", TriggerValue: "-PT15M", Repeat: 3, Duration: "PT30M"})
+	alarms, err := evtSvc.ListAlarms(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeat := time.Date(2026, 6, 15, 11, 15, 0, 0, time.UTC)
+	stateID, err := svc.MarkFired(ctx, DueAlarm{Event: e, Alarm: alarms[0], TriggerAt: repeat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Snooze(ctx, stateID, repeat.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	due, err := svc.ListExpiredSnoozed(ctx, time.Date(2026, 6, 15, 15, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("got %d snoozes after downtime, want 0: %v", len(due), due)
+	}
+}
+
+// When no occurrence of a series gives the stored trigger, the end of the
+// occurrence is not known. The end of the master is the end of the first
+// occurrence, so the rule must not use it, and the snooze fires.
+func TestListExpiredSnoozed_UnknownOccurrenceKeepsSnooze(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+
+	start := time.Date(2026, 6, 10, 10, 0, 0, 0, time.UTC)
+	e, err := evtSvc.Create(ctx, event.CreateParams{
+		CalendarID:     1,
+		Title:          "Daily",
+		StartTime:      start,
+		EndTime:        start.Add(time.Hour),
+		RecurrenceRule: "FREQ=DAILY",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := evtSvc.ReplaceAlarms(ctx, e.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "-PT15M"}}); err != nil {
+		t.Fatal(err)
+	}
+	alarms, err := evtSvc.ListAlarms(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No occurrence gives 09:50: the series changed after the alarm fired.
+	// The trigger is before the end of the master, so the master end would
+	// skip the snooze.
+	stored := time.Date(2026, 6, 10, 9, 50, 0, 0, time.UTC)
+	stateID, err := svc.MarkFired(ctx, DueAlarm{Event: e, Alarm: alarms[0], TriggerAt: stored})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Snooze(ctx, stateID, stored.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	due, err := svc.ListExpiredSnoozed(ctx, time.Date(2026, 6, 10, 15, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 {
+		t.Fatalf("got %d snoozes, want 1 (unknown occurrence keeps the snooze)", len(due))
+	}
+}
+
+// An alarm whose first trigger is at or after the end keeps the usual due
+// and stale rules after downtime. An END alarm with a negative offset
+// triggers before the end, so the rule skips it.
+func TestCheck_BootAfterEndKeepsEndTriggers(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	createTimedEvent(t, evtSvc, "Workshop", start, start.Add(time.Hour),
+		model.Alarm{Action: "DISPLAY", TriggerValue: "PT0S", Related: "END"},
+		model.Alarm{Action: "DISPLAY", TriggerValue: "-PT15M", Related: "END"})
+
+	due, _, err := svc.Check(ctx, time.Date(2026, 6, 15, 15, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 || due[0].Alarm.TriggerValue != "PT0S" {
+		t.Fatalf("due = %v, want only the END PT0S alarm", due)
+	}
+}

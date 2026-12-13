@@ -406,7 +406,7 @@ func (s *Service) listExpiredSnoozedDefaults(ctx context.Context, now time.Time,
 
 	var due []DueAlarm
 	for _, st := range states {
-		evt, err := s.resolveDefaultStateEvent(ctx, st)
+		evt, first, known, err := s.resolveDefaultStateOccurrence(ctx, st)
 		if err != nil {
 			continue // event may have been deleted
 		}
@@ -414,7 +414,7 @@ func (s *Service) listExpiredSnoozedDefaults(ctx context.Context, now time.Time,
 			continue
 		}
 		triggerAt, _ := time.Parse(time.RFC3339, storage.NullableToString(st.SnoozedTo))
-		if snoozeEndedCatchUp(evt, st.TriggerAt, triggerAt, now) {
+		if snoozeEndedCatchUp(evt, first, known, triggerAt, now) {
 			continue // the row stays pending, and the user can dismiss it
 		}
 		due = append(due, DueAlarm{
@@ -469,22 +469,26 @@ func (s *Service) defaultStateEligible(ctx context.Context, st storage.DefaultAl
 // resolveStateEvent, which reads the trigger definition from the stored
 // trigger value instead of an event_alarms row.
 func (s *Service) resolveDefaultStateEvent(ctx context.Context, st storage.DefaultAlarmState) (event.Event, error) {
+	evt, _, _, err := s.resolveDefaultStateOccurrence(ctx, st)
+	return evt, err
+}
+
+// resolveDefaultStateOccurrence returns the occurrence of a
+// default_alarm_state row, the first trigger of its spec on that occurrence,
+// and whether the occurrence is known (snoozedOccurrence). A default alarm
+// does not repeat, so for a series the first trigger is the stored one.
+func (s *Service) resolveDefaultStateOccurrence(ctx context.Context, st storage.DefaultAlarmState) (event.Event, time.Time, bool, error) {
 	master, err := s.events.Get(ctx, st.EventID)
 	if err != nil {
-		return event.Event{}, err
+		return event.Event{}, time.Time{}, false, err
 	}
-	if master.RecurrenceRule == "" {
-		return master, nil
+	synthetic := model.Alarm{
+		Action:       st.Action,
+		TriggerValue: st.TriggerValue,
+		Related:      "START",
 	}
-	if triggerAt, parseErr := time.Parse(time.RFC3339, st.TriggerAt); parseErr == nil {
-		synthetic := model.Alarm{
-			Action:       st.Action,
-			TriggerValue: st.TriggerValue,
-			Related:      "START",
-		}
-		return s.resolveInstanceForTrigger(ctx, master, synthetic, triggerAt), nil
-	}
-	return master, nil // an unreadable trigger_at falls back to the master
+	inst, first, known := s.snoozedOccurrence(ctx, master, synthetic, st.TriggerAt)
+	return inst, first, known, nil
 }
 
 // PendingDefaultAlarm is one fired default alarm that is not acknowledged.
