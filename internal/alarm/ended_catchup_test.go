@@ -424,3 +424,71 @@ func TestListExpiredSnoozed_AmbiguousOccurrenceKeepsSnooze(t *testing.T) {
 		t.Fatalf("got %d snoozes, want 1 (ambiguous occurrence keeps the snooze)", len(due))
 	}
 }
+
+// Two ended occurrences that miss one shared key give one missed alarm.
+func TestCheckMissed_ReportsSharedKeyOnce(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+	createSharedKeySeries(t, evtSvc)
+
+	now := time.Date(2026, 6, 16, 12, 0, 0, 0, time.UTC)
+	shared := time.Date(2026, 6, 16, 9, 45, 0, 0, time.UTC)
+	missed, _, _, err := svc.CheckMissed(ctx, now, 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, m := range missed {
+		if m.TriggerAt.Equal(shared) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("missed report lists %v %d times, want 1", shared, n)
+	}
+}
+
+// The occurrence lookup reaches every occurrence whose repeat can give the
+// stored trigger, so a repeat from three days before still makes the
+// trigger ambiguous, and the snooze fires.
+func TestListExpiredSnoozed_LongRepeatMakesOccurrenceAmbiguous(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+
+	start := time.Date(2026, 6, 13, 10, 0, 0, 0, time.UTC)
+	e, err := evtSvc.Create(ctx, event.CreateParams{
+		CalendarID:     1,
+		Title:          "Daily",
+		StartTime:      start,
+		EndTime:        start.Add(time.Hour),
+		RecurrenceRule: "FREQ=DAILY",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := evtSvc.ReplaceAlarms(ctx, e.ID, []model.Alarm{
+		{Action: "DISPLAY", TriggerValue: "-PT15M", Repeat: 1, Duration: "PT72H"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	alarms, err := evtSvc.ListAlarms(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := time.Date(2026, 6, 16, 9, 45, 0, 0, time.UTC)
+	stateID, err := svc.MarkFired(ctx, DueAlarm{Event: e, Alarm: alarms[0], TriggerAt: stored})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Snooze(ctx, stateID, time.Date(2026, 6, 16, 10, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+
+	due, err := svc.ListExpiredSnoozed(ctx, time.Date(2026, 6, 16, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 {
+		t.Fatalf("got %d snoozes, want 1 (ambiguous occurrence keeps the snooze)", len(due))
+	}
+}
