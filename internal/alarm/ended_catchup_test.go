@@ -334,3 +334,93 @@ func TestCheck_BootAfterEndKeepsEndTriggers(t *testing.T) {
 		t.Fatalf("due = %v, want only the END PT0S alarm", due)
 	}
 }
+
+// createSharedKeySeries writes a daily 10:00-11:00 series from June 15,
+// 2026, with a -PT15M alarm that repeats once after 24 hours. The repeat of
+// one occurrence then has the trigger time of the next occurrence, so the
+// two share one state key.
+func createSharedKeySeries(t *testing.T, evtSvc *event.Service) (event.Event, model.Alarm) {
+	t.Helper()
+	ctx := context.Background()
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	e, err := evtSvc.Create(ctx, event.CreateParams{
+		CalendarID:     1,
+		Title:          "Daily",
+		StartTime:      start,
+		EndTime:        start.Add(time.Hour),
+		RecurrenceRule: "FREQ=DAILY",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := evtSvc.ReplaceAlarms(ctx, e.ID, []model.Alarm{
+		{Action: "DISPLAY", TriggerValue: "-PT15M", Repeat: 1, Duration: "PT24H"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	alarms, err := evtSvc.ListAlarms(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, alarms[0]
+}
+
+// The missed report must not list a trigger key that the check can still
+// fire for another occurrence.
+func TestCheckMissed_SkipsKeyStillFireableForOtherOccurrence(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+	createSharedKeySeries(t, evtSvc)
+
+	now := time.Date(2026, 6, 16, 10, 30, 0, 0, time.UTC)
+	shared := time.Date(2026, 6, 16, 9, 45, 0, 0, time.UTC)
+
+	due, _, err := svc.Check(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fires := false
+	for _, d := range due {
+		if d.TriggerAt.Equal(shared) {
+			fires = true
+		}
+	}
+	if !fires {
+		t.Fatalf("the check does not fire %v: %v", shared, due)
+	}
+
+	missed, _, _, err := svc.CheckMissed(ctx, now, 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range missed {
+		if m.TriggerAt.Equal(shared) {
+			t.Fatalf("missed report lists %v, which the check still fires", shared)
+		}
+	}
+}
+
+// A stored trigger that two occurrences give is ambiguous, so the snooze
+// keeps the unknown-occurrence fallback and fires.
+func TestListExpiredSnoozed_AmbiguousOccurrenceKeepsSnooze(t *testing.T) {
+	svc, evtSvc := newTestServices(t)
+	ctx := context.Background()
+	e, a := createSharedKeySeries(t, evtSvc)
+
+	stored := time.Date(2026, 6, 16, 9, 45, 0, 0, time.UTC)
+	stateID, err := svc.MarkFired(ctx, DueAlarm{Event: e, Alarm: a, TriggerAt: stored})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Snooze(ctx, stateID, stored.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	due, err := svc.ListExpiredSnoozed(ctx, time.Date(2026, 6, 16, 10, 30, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 {
+		t.Fatalf("got %d snoozes, want 1 (ambiguous occurrence keeps the snooze)", len(due))
+	}
+}
