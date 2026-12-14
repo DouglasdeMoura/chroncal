@@ -100,6 +100,10 @@ func (q *Queries) DeleteTodoAlarmsByTodoID(ctx context.Context, todoID int64) er
 const listDistinctTodoAlarmTriggers = `-- name: ListDistinctTodoAlarmTriggers :many
 SELECT DISTINCT trigger_value FROM todo_alarms
 WHERE action IN ('AUDIO', 'DISPLAY', 'EMAIL')
+  AND EXISTS (
+    SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = todo_alarms.todo_id AND c.alarms_muted = 0
+  )
 `
 
 // The action list mirrors model.FireableAlarmAction. Keep the two in
@@ -132,6 +136,10 @@ const listFireableTodoAlarmsByTodoIDs = `-- name: ListFireableTodoAlarmsByTodoID
 SELECT id, todo_id, "action", trigger_value, description, repeat, duration, related, summary, uid, acknowledged, attach_uri, attach_fmttype, attach_binary, uid_unverified FROM todo_alarms
 WHERE todo_id IN (/*SLICE:todo_ids*/?)
   AND action IN ('AUDIO', 'DISPLAY', 'EMAIL')
+  AND EXISTS (
+    SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = todo_alarms.todo_id AND c.alarms_muted = 0
+  )
 ORDER BY id
 `
 

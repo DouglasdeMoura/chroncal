@@ -17,7 +17,11 @@ ORDER BY event_id, id;
 -- lockstep. A preserved sync-only action never fires, so its trigger
 -- must not size the alarm check window.
 SELECT DISTINCT trigger_value FROM event_alarms
-WHERE action IN ('AUDIO', 'DISPLAY', 'EMAIL');
+WHERE action IN ('AUDIO', 'DISPLAY', 'EMAIL')
+  AND EXISTS (
+    SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = event_alarms.event_id AND c.alarms_muted = 0
+  );
 
 -- name: ListFireableAlarmsByEventIDs :many
 -- The action list mirrors model.FireableAlarmAction. Keep the two in
@@ -26,6 +30,10 @@ WHERE action IN ('AUDIO', 'DISPLAY', 'EMAIL');
 SELECT * FROM event_alarms
 WHERE event_id IN (sqlc.slice(event_ids))
   AND action IN ('AUDIO', 'DISPLAY', 'EMAIL')
+  AND EXISTS (
+    SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = event_alarms.event_id AND c.alarms_muted = 0
+  )
 ORDER BY event_id, id;
 
 -- name: DeleteAlarmsByEventID :exec

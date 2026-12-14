@@ -52,6 +52,7 @@ type dialogAction struct {
 
 // CalendarInfo holds the display-relevant fields of a calendar.
 type CalendarInfo struct {
+	AlarmsMuted bool
 	Name        string
 	Color       string
 	OwnerEmail  string

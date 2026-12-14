@@ -132,6 +132,7 @@ func toJSONAlarmAttendees(attendees []model.AlarmAttendee) []jsonAlarmAttendee {
 }
 
 type jsonCalendar struct {
+	AlarmsMuted   bool   `json:"alarms_muted"`
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
 	Color         string `json:"color"`
@@ -267,6 +268,7 @@ func toJSONCalendar(c calendar.Calendar) jsonCalendar {
 		LastSyncError: c.LastSyncError,
 		LastSyncOK:    lastSyncOK(c),
 		DefaultAlarms: c.DefaultAlarms,
+		AlarmsMuted:   c.AlarmsMuted,
 		LocalPath:     c.LocalPath,
 		CreatedAt:     c.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:     c.UpdatedAt.UTC().Format(time.RFC3339),
@@ -464,6 +466,9 @@ func printCalendar(w io.Writer, c calendar.Calendar) {
 	// The row appears only when the calendar has one.
 	if c.LocalPath != "" {
 		printDetailField(w, labelWidth, "path", c.LocalPath)
+	}
+	if c.AlarmsMuted {
+		printDetailField(w, labelWidth, "alarms", "muted")
 	}
 	// The tri-state default-alarm setting (issue #815): an explicit list,
 	// "off", or the inherited global default.

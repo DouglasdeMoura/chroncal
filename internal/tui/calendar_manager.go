@@ -680,6 +680,7 @@ func (m CalendarManagerModel) OpenAccountCalendars(discovery account.Discovery) 
 
 func calendarDialogParamsFor(id int64, info CalendarInfo, hidden bool) CalendarDialogParams {
 	return CalendarDialogParams{
+		AlarmsMuted:     info.AlarmsMuted,
 		ID:              id,
 		AccountID:       info.AccountID,
 		AccountName:     info.AccountName,
