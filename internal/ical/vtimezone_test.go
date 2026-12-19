@@ -1,6 +1,11 @@
 package ical
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	goical "github.com/emersion/go-ical"
+)
 
 func TestParseUTCOffset(t *testing.T) {
 	tests := []struct {
@@ -34,6 +39,40 @@ func TestParseUTCOffset(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Fatalf("parseUTCOffset(%q) = %d, want %d", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildTZMapCanadianWindowsZones(t *testing.T) {
+	tests := []struct {
+		tzid string
+		want string
+	}{
+		{tzid: "Alberta Standard Time", want: "America/Edmonton"},
+		{tzid: "British Columbia Standard Time", want: "America/Vancouver"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.tzid, func(t *testing.T) {
+			// Exchange exports a single-year DST rule set for these zones; the
+			// fixed-offset fallback must not be used when the name maps to IANA.
+			body := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n" +
+				"BEGIN:VTIMEZONE\r\nTZID:" + tt.tzid + "\r\n" +
+				"BEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:-0600\r\nTZOFFSETTO:-0700\r\nEND:STANDARD\r\n" +
+				"BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0700\r\nTZOFFSETTO:-0600\r\nEND:DAYLIGHT\r\n" +
+				"END:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+			cal, err := goical.NewDecoder(strings.NewReader(body)).Decode()
+			if err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+
+			loc := buildTZMap(cal)[tt.tzid]
+			if loc == nil {
+				t.Fatalf("buildTZMap: no location for %q", tt.tzid)
+			}
+			if loc.String() != tt.want {
+				t.Fatalf("buildTZMap(%q) = %q, want %q", tt.tzid, loc.String(), tt.want)
 			}
 		})
 	}
