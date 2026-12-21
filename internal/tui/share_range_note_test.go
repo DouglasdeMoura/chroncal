@@ -173,3 +173,26 @@ func TestShareExportSuccessNamesFile(t *testing.T) {
 		t.Fatalf("syncStatus = %q", got)
 	}
 }
+
+// A failed export is an error of the share dialog too. A later export
+// that ends well clears it.
+func TestShareExportSuccessClearsEarlierExportError(t *testing.T) {
+	db, q := testutil.NewTestDB(t)
+	m := Model{
+		app:       &app.App{Recurrences: recurrence.NewService(db, q)},
+		calendars: map[int64]CalendarInfo{1: {Name: "Personal"}},
+	}
+	path := filepath.Join(t.TempDir(), "share.ics")
+	updated, _ := m.Update(ShareExportDoneMsg{Err: errors.New("disk full"), Path: path})
+	m = updated.(Model)
+	from := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+	updated, cmd := m.Update(ShareExportRequestedMsg{From: from, To: from.AddDate(0, 0, 1), Path: path, Calendars: "All"})
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatalf("the retry returned no command, err = %v", m.err)
+	}
+	updated, _ = m.Update(cmd())
+	if err := updated.(Model).err; err != nil {
+		t.Fatalf("err = %v after a good export, want nil", err)
+	}
+}
