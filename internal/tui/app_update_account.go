@@ -311,21 +311,27 @@ func (m Model) calendarDiscoveryBlocked() bool {
 	return m.syncing || m.plaintextSaving || m.oauthFlowOpen || m.oauthPending
 }
 
-// discoveryBlockedText tells the user that another account operation
+// discoveryBlockedText tells the user that a pending re-authentication
 // holds the Add Account request back.
-const discoveryBlockedText = "Another account operation is running. Try again in a moment."
+const discoveryBlockedText = "A sign-in is in progress. Try again in a moment."
 
 func (m Model) handleCalendarDiscoveryRequested(msg CalendarDiscoveryRequestedMsg) (tea.Model, tea.Cmd) {
 	if m.calendarDiscoveryBlocked() {
-		// Do not drop the request in silence. The form stays open with
-		// its values, and the user can submit again.
-		if m.calendarManagerOpen {
+		// A pending re-authentication shows no spinner, so tell the user
+		// why the request stops. The form keeps its values. A sync or an
+		// own discovery already shows its progress, so a second Enter
+		// there gets no message.
+		if m.oauthPending && !m.syncing && m.calendarManagerOpen {
 			m.calendarManager = m.calendarManager.WithTestStatus(
 				lipgloss.NewStyle().Foreground(m.theme.Error),
 				"✗ "+discoveryBlockedText,
 			)
 		}
 		return m, nil
+	}
+	if m.calendarManagerOpen {
+		// Remove the message of an earlier blocked request.
+		m.calendarManager = m.calendarManager.WithTestStatus(lipgloss.NewStyle(), "")
 	}
 	if calendarAuthIsOAuth(msg.AuthType) {
 		m.oauthPurpose = oauthFlowPurpose{
