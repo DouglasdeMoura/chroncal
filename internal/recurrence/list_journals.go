@@ -191,15 +191,11 @@ func (s *Service) expandRecurringJournalRows(ctx context.Context, rows []storage
 // date range is provided, recurring journals are expanded. Otherwise master
 // entries are returned as-is.
 func (s *Service) ListFilteredJournals(ctx context.Context, p JournalListParams) ([]journal.Journal, error) {
-	fromStr := ""
-	toStr := ""
 	hasRange := !p.From.IsZero() || !p.To.IsZero()
-	if !p.From.IsZero() {
-		fromStr = p.From.Format("2006-01-02")
-	}
-	if !p.To.IsZero() {
-		toStr = p.To.Format("2006-01-02")
-	}
+	// A timed DTSTART is RFC 3339 UTC text, and a date-only DTSTART is
+	// date text. The SQL bounds hold the rows of both forms. StartsIn
+	// keeps the window.
+	fromStr, toStr := timeutil.CoverDateBounds(p.From, p.To)
 
 	rows, err := s.q.ListJournalsFiltered(ctx, storage.JournalFilterParams{
 		CalendarID:     p.CalendarID,
@@ -215,7 +211,9 @@ func (s *Service) ListFilteredJournals(ctx context.Context, p JournalListParams)
 
 	var result []journal.Journal
 	for _, row := range rows {
-		result = append(result, journal.FromStorage(row))
+		if j := journal.FromStorage(row); j.StartsIn(p.From, p.To) {
+			result = append(result, j)
+		}
 	}
 
 	recurringRows, err := s.q.ListRecurringJournalsFiltered(ctx, storage.JournalFilterParams{

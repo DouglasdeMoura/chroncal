@@ -198,8 +198,10 @@ func (s *Service) ListByStatus(ctx context.Context, status string) ([]Journal, e
 }
 
 func (s *Service) ListByDateRange(ctx context.Context, from, to time.Time) ([]Journal, error) {
-	fromStr := from.Format("2006-01-02")
-	toStr := to.Format("2006-01-02")
+	// A timed DTSTART is RFC 3339 UTC text, and a date-only DTSTART is
+	// date text. The SQL bounds hold the rows of both forms. StartsIn
+	// keeps the window.
+	fromStr, toStr := timeutil.CoverDateRange(from, to)
 	rows, err := s.q.ListJournalsByStartDateRange(ctx, storage.ListJournalsByStartDateRangeParams{
 		StartDate:   &fromStr,
 		StartDate_2: &toStr,
@@ -207,7 +209,12 @@ func (s *Service) ListByDateRange(ctx context.Context, from, to time.Time) ([]Jo
 	if err != nil {
 		return nil, err
 	}
-	journals := fromStorageSlice(rows)
+	var journals []Journal
+	for _, row := range rows {
+		if j := fromStorage(row); j.StartsIn(from, to) {
+			journals = append(journals, j)
+		}
+	}
 	s.populateCategories(ctx, journals)
 	return journals, nil
 }

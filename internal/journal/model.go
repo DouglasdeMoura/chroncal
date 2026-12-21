@@ -65,6 +65,18 @@ func (j Journal) ParseStartDate() time.Time {
 	return timeutil.ParseDate(j.StartDate)
 }
 
+// StartsIn reports whether the DTSTART of the journal is in [from, to).
+// A date-only DTSTART uses the local day of its date
+// (timeutil.InWindow). A journal with no DTSTART passes, as the SQL
+// start filter of a list does. A zero bound is open.
+func (j Journal) StartsIn(from, to time.Time) bool {
+	start := j.ParseStartDate()
+	if start.IsZero() {
+		return true
+	}
+	return timeutil.InWindow(start, j.IsDateOnly(), from, to)
+}
+
 func (j Journal) ParseExDates() []time.Time {
 	return timeutil.ParseTimeList(j.ExDates)
 }

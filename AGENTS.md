@@ -149,6 +149,7 @@ A date-only value is a floating date (RFC 5545 section 3.3.4). This rule applies
 - Each model has one accessor for its local moment, and each accessor calls `Moment`: `event.Event.LocalStart` and `LocalEnd`, `recurrence.ExpandedEvent.LocalInstanceTime`, `todo.Todo.LocalDue`, and `journal.Journal.LocalStart`. A `trash.Entry` of a todo or a journal holds the local moment and a `DateOnly` flag. Use the accessor for a display, a sort, a free/busy interval, a snooze, and a TUI cursor. Do not read the stored instant directly.
 - `WindowFor` gives the window of a date-only row for a range filter. `expandRecurringRowsBy` applies it to each master and each override.
 - `CoverWindow` gives the SQL bounds that read the rows of both kinds. The caller then keeps each row with `event.Event.Overlaps`.
+- A todo DUE and a journal DTSTART are date text or RFC 3339 UTC text. `CoverDateBounds` gives the date text bounds that read both forms. `CoverDateRange` gives the open bounds for a zero bound. The caller then keeps each row with `todo.Todo.DueIn` or `journal.Journal.StartsIn`. Both call `InWindow`.
 
 A relative alarm trigger on a date-only value counts from local midnight of the date. Other clients use the same rule. The event and the todo alarm paths share `relativeTrigger` in `internal/alarm/service.go`. Fix the rule there.
 
