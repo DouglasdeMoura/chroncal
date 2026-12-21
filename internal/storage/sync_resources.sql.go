@@ -139,6 +139,34 @@ func (q *Queries) ClearSyncResourceDirtyFlag(ctx context.Context, arg ClearSyncR
 	return err
 }
 
+const clearSyncResourceDirtyIfRev = `-- name: ClearSyncResourceDirtyIfRev :execrows
+UPDATE sync_resources SET dirty = 0, etag = ?1
+WHERE calendar_id = ?2 AND uid = ?3 AND rev = ?4
+`
+
+type ClearSyncResourceDirtyIfRevParams struct {
+	Etag       string
+	CalendarID int64
+	Uid        string
+	Rev        int64
+}
+
+// Clear the dirty flag only when rev still has the value that the push read.
+// A local edit after the read bumps rev, and the row then keeps its dirty
+// mark. The organizer gate and the path of a missing local resource use it.
+func (q *Queries) ClearSyncResourceDirtyIfRev(ctx context.Context, arg ClearSyncResourceDirtyIfRevParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearSyncResourceDirtyIfRev,
+		arg.Etag,
+		arg.CalendarID,
+		arg.Uid,
+		arg.Rev,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const clearSyncResourceHref = `-- name: ClearSyncResourceHref :exec
 UPDATE sync_resources SET remote_url = '', etag = ''
 WHERE calendar_id = ?1 AND uid = ?2

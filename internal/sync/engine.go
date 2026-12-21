@@ -929,6 +929,11 @@ type engineTestHooks struct {
 	// row. Tests use it to land a delete in that window.
 	afterFinalize func()
 
+	// beforeDirtyClear runs in the push before the organizer gate or the
+	// path of a missing local resource clears the dirty flag. Tests use it
+	// to land a local edit in that window.
+	beforeDirtyClear func()
+
 	// beforeTombstoneDelete runs in the tombstone pass before it reads a
 	// tombstone again for its DELETE. afterTombstoneDelete runs after the
 	// answer to the DELETE, before the second read. Tests use them to
