@@ -188,7 +188,11 @@ func SortNewestFirst(entries []Entry) {
 //
 // An entry can give event.ErrNotDeleted because another restore brought its
 // row back: the restore of a master also restores the rows of its series
-// delete, in any calendar. So RestoreAll does not guess from the error. It
+// delete, in any calendar. An entry of any kind can also give its
+// ErrNotDeleted (event, todo, or journal) when another process restored or
+// purged its row after the read of the trash. event.ErrAlreadyRestored wraps
+// event.ErrNotDeleted, so the same case takes it. RestoreAll does not guess
+// from the error. It
 // reads the trash again after the passes (stillInTrash). An entry that is no
 // longer in the trash counts as restored. An entry that is still there keeps
 // its error.
@@ -218,7 +222,7 @@ func (s *Service) RestoreAll(ctx context.Context, entries []Entry) (int, error) 
 				if waitErr == nil {
 					waitErr = err
 				}
-			case errors.Is(err, event.ErrNotDeleted):
+			case errors.Is(err, event.ErrNotDeleted), errors.Is(err, todo.ErrNotDeleted), errors.Is(err, journal.ErrNotDeleted):
 				gone = append(gone, e)
 				goneErrs = append(goneErrs, err)
 			default:
