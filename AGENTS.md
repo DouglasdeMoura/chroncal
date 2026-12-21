@@ -289,7 +289,7 @@ n, err := svc.PurgeDeleted(ctx, cutoff) // all rows older than cutoff
 
 For todos and journals, a restore of an override of a series clears the EXDATE that its delete recorded. The same transaction does both. Expansion then shows the occurrence again.
 
-For todos and journals, a pull or an import through `UpsertByUID` that changes the EXDATE list of a master drops every provenance row of that UID. A server or an imported EXDATE then never goes. `softdelete.SameExdateSet` holds the compare for the three domains. Events follow the occurrence invariant below.
+For todos and journals, a pull or an import through `UpsertByUID` that changes the EXDATE list of a master drops every provenance row of that UID. A new master compares its list with an empty list. A server or an imported EXDATE then never goes. `softdelete.SameExdateSet` holds the compare for the three domains. Events follow the occurrence invariant below.
 
 Each soft-delete statement of a todo or a journal writes a new delete token on the rows that it hides (`todos.delete_token` and `journals.delete_token`, migration 064). The token is the highest token of the table plus one. With the master in the trash, a restore by UID brings back the rows with the token of the master or a higher token. A row that an earlier delete hid, for example a deleted occurrence, stays in the trash, and its EXDATE stays (issue #928). Give a new soft-delete query of these tables the same token expression.
 

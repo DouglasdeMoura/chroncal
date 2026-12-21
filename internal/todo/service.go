@@ -702,20 +702,22 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Todo, error)
 }
 
 // masterExdatesTx reads the EXDATE list of the master of uid, live or in
-// the trash. It returns nil for an override write or with no master.
+// the trash. With no master, the list is empty: a provenance row that a
+// purge of the master left names no EXDATE of a new master. It returns nil
+// for an override write.
 func masterExdatesTx(ctx context.Context, qtx *storage.Queries, uid, recurrenceID string) (*string, error) {
 	if recurrenceID != "" {
 		return nil, nil
 	}
+	exdates := ""
 	master, err := qtx.GetTodoByUIDIncludingDeleted(ctx, uid)
 	found, err := storage.Found(err)
 	if err != nil {
 		return nil, fmt.Errorf("get master: %w", err)
 	}
-	if !found {
-		return nil, nil
+	if found {
+		exdates = storage.NullableToString(master.Exdates)
 	}
-	exdates := storage.NullableToString(master.Exdates)
 	return &exdates, nil
 }
 
