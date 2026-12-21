@@ -19,6 +19,9 @@ const UndoMaxDepth = 10
 type UndoEntry struct {
 	Meta      event.UndoMeta
 	DeletedAt time.Time
+	// PushCalendars lists the calendars whose deferred push the delete
+	// armed. The undo cancels the deferred push of these calendars only.
+	PushCalendars []int64
 }
 
 // UndoStack is a bounded LIFO of event deletions that wait for a possible undo.
