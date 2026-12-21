@@ -183,3 +183,19 @@ func (q *Queries) SetSyncKnownMissEtag(ctx context.Context, arg SetSyncKnownMiss
 	_, err := q.db.ExecContext(ctx, setSyncKnownMissEtag, arg.Etag, arg.CalendarID, arg.Href)
 	return err
 }
+
+const setSyncKnownMissFirstMissAt = `-- name: SetSyncKnownMissFirstMissAt :exec
+UPDATE sync_known_misses SET first_miss_at = ? WHERE calendar_id = ? AND href = ?
+`
+
+type SetSyncKnownMissFirstMissAtParams struct {
+	FirstMissAt string
+	CalendarID  int64
+	Href        string
+}
+
+// The pull writes a new start time when the stored value does not parse.
+func (q *Queries) SetSyncKnownMissFirstMissAt(ctx context.Context, arg SetSyncKnownMissFirstMissAtParams) error {
+	_, err := q.db.ExecContext(ctx, setSyncKnownMissFirstMissAt, arg.FirstMissAt, arg.CalendarID, arg.Href)
+	return err
+}

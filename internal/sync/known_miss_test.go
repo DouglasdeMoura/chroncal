@@ -535,3 +535,56 @@ func TestEngineKnownMissKeptWhenFetchedBodyHasNoUID(t *testing.T) {
 		t.Fatalf("known misses after a body with no UID = %+v, want the row kept", rows)
 	}
 }
+
+// TestKnownMissUnparseableFirstMissNeedsSpan gives a known miss a
+// first_miss_at value that does not parse. The miss count alone must not
+// spend the budget. The row must not stay inside the budget forever too:
+// the miss writes the time of the pull as the new start, and the budget is
+// spent after knownMissMinSpan from that time.
+func TestKnownMissUnparseableFirstMissNeedsSpan(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{"", "bad"} {
+		t.Run("value="+bad, func(t *testing.T) {
+			t.Parallel()
+			_, _, q := newTestEngine(t)
+			ctx := context.Background()
+			calendarID := firstCalendarID(t, q)
+			for range knownMissLimit {
+				if _, err := q.BumpSyncKnownMiss(ctx, storage.BumpSyncKnownMissParams{
+					CalendarID: calendarID, Href: knownMissHref, Uid: "stuck",
+					Reason: knownMissReasonMissing, FirstMissAt: bad,
+				}); err != nil {
+					t.Fatalf("BumpSyncKnownMiss: %v", err)
+				}
+			}
+			local := map[string]storage.SyncResource{knownMissHref: {}}
+			miss := func(now time.Time) (exhausted, gaveUp bool) {
+				t.Helper()
+				k, err := loadKnownMisses(ctx, q, slog.New(slog.DiscardHandler), calendarID, local, now)
+				if err != nil {
+					t.Fatalf("loadKnownMisses: %v", err)
+				}
+				exhausted, gaveUp, err = k.noteMiss(ctx, knownMissHref, "stuck", knownMissReasonMissing, "")
+				if err != nil {
+					t.Fatalf("noteMiss: %v", err)
+				}
+				return exhausted, gaveUp
+			}
+
+			start := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+			if exhausted, gaveUp := miss(start); exhausted || gaveUp {
+				t.Fatalf("miss with first_miss_at %q: exhausted=%v gaveUp=%v, want the budget kept", bad, exhausted, gaveUp)
+			}
+			rows := listKnownMisses(t, q, calendarID)
+			if len(rows) != 1 || rows[0].FirstMissAt != start.Format(time.RFC3339) {
+				t.Fatalf("known misses = %+v, want first_miss_at %s", rows, start.Format(time.RFC3339))
+			}
+			if exhausted, _ := miss(start.Add(time.Minute)); exhausted {
+				t.Fatal("miss inside the new span spent the budget")
+			}
+			if exhausted, gaveUp := miss(start.Add(knownMissMinSpan)); !exhausted || !gaveUp {
+				t.Fatalf("miss after the new span: exhausted=%v gaveUp=%v, want the budget spent", exhausted, gaveUp)
+			}
+		})
+	}
+}

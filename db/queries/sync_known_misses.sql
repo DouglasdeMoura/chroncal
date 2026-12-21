@@ -13,6 +13,10 @@ RETURNING *;
 UPDATE sync_known_misses SET gave_up_at = ?
 WHERE calendar_id = ? AND href = ? AND gave_up_at IS NULL;
 
+-- name: SetSyncKnownMissFirstMissAt :exec
+-- The pull writes a new start time when the stored value does not parse.
+UPDATE sync_known_misses SET first_miss_at = ? WHERE calendar_id = ? AND href = ?;
+
 -- name: SetSyncKnownMissEtag :exec
 UPDATE sync_known_misses SET etag = ? WHERE calendar_id = ? AND href = ?;
 
