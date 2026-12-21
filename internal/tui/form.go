@@ -743,14 +743,16 @@ func (f Form) focusNext() (Form, tea.Cmd) {
 
 func (f Form) focusPrev() (Form, tea.Cmd) {
 	f.blurCurrent()
+	// From the blurred state of Blur, step back from slot 0 to the last slot.
+	f.focused = max(f.focused, 0)
 	f.focused = (f.focused - 1 + f.totalCount()) % f.totalCount()
 	return f.skipToFocusable(-1)
 }
 
 // Blur removes keyboard focus from every field and button so the form renders
 // as an inert preview while input is owned elsewhere (e.g. the Calendars
-// manager's root selection preview). The next focus cycle re-enters at the
-// first focusable item.
+// manager's root selection preview). The next Tab enters at the first
+// focusable item. The next Shift+Tab enters at the last slot (Cancel).
 func (f Form) Blur() Form {
 	f.blurCurrent()
 	f.focused = -1
