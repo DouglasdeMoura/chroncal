@@ -317,10 +317,10 @@ func newNoExpiryOAuth(t *testing.T, next func() (time.Time, error)) *noExpiryOAu
 		refreshFn: func(context.Context) (string, time.Time, error) {
 			h.refreshes++
 			expiry, err := next()
-			if err != nil {
+			if err != nil && !errors.Is(err, errPersistRefresh) {
 				return "", time.Time{}, err
 			}
-			return "fresh", expiry, nil
+			return "fresh", expiry, err
 		},
 	}
 	return h
@@ -372,21 +372,52 @@ func TestOAuthClientNoExpiryAfterRefreshDoesNotRefreshAgain(t *testing.T) {
 }
 
 // A token with no expiry can still be valid. A transient refresh failure
-// and a failed save send the stored token, and no request tries again.
-func TestOAuthClientNoExpiryRefreshFailureSendsStoredToken(t *testing.T) {
+// sends the stored token, and no request tries again.
+func TestOAuthClientNoExpiryTransientFailureSendsStoredToken(t *testing.T) {
 	t.Parallel()
-	for name, refreshErr := range map[string]error{
-		"transient": retry.NewHTTPError(503, errors.New("token refresh failed (503)")),
-		"save":      fmt.Errorf("%w: %w", errPersistRefresh, errors.New("keyring locked")),
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newNoExpiryOAuth(t, func() (time.Time, error) { return time.Time{}, refreshErr })
-			h.do(t)
-			h.do(t)
-			h.check(t, 1, "Bearer stale")
-		})
+	h := newNoExpiryOAuth(t, func() (time.Time, error) {
+		return time.Time{}, retry.NewHTTPError(503, errors.New("token refresh failed (503)"))
+	})
+	h.do(t)
+	h.do(t)
+	h.check(t, 1, "Bearer stale")
+}
+
+// The server accepted the refresh, so a failed save still sends the new
+// token, and no request refreshes again.
+func TestOAuthClientNoExpiryFailedSaveSendsNewToken(t *testing.T) {
+	t.Parallel()
+	h := newNoExpiryOAuth(t, func() (time.Time, error) {
+		return time.Now().Add(time.Hour), fmt.Errorf("%w: %w", errPersistRefresh, errors.New("keyring locked"))
+	})
+	h.do(t)
+	h.do(t)
+	h.check(t, 1, "Bearer fresh")
+}
+
+// A canceled request does not use up the one refresh of the client.
+func TestOAuthClientNoExpiryCanceledRequestKeepsTheAttempt(t *testing.T) {
+	t.Parallel()
+	h := newNoExpiryOAuth(t, func() (time.Time, error) { return time.Now().Add(time.Hour), nil })
+	refresh := h.client.refreshFn
+	h.client.refreshFn = func(ctx context.Context) (string, time.Time, error) {
+		if err := ctx.Err(); err != nil {
+			return "", time.Time{}, err
+		}
+		return refresh(ctx)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := h.client.Do(req); err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("Do: want the cancel error, got nil")
+	}
+	h.do(t)
+	h.check(t, 1, "Bearer fresh")
 }
 
 // A refused refresh of a token with no expiry fails the request with the
@@ -409,7 +440,20 @@ func TestOAuthClientNoExpiryRefusedRefreshFails(t *testing.T) {
 	if !strings.Contains(err.Error(), "invalid_grant") {
 		t.Fatalf("Do error = %v, want invalid_grant", err)
 	}
+	req2, err := http.NewRequestWithContext(context.Background(), http.MethodGet, h.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := h.client.Do(req2); err == nil || !strings.Contains(err.Error(), "invalid_grant") {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		t.Fatalf("second Do error = %v, want invalid_grant", err)
+	}
 	if len(h.seen) != 0 {
 		t.Fatalf("server got %d requests, want 0", len(h.seen))
+	}
+	if h.refreshes != 1 {
+		t.Fatalf("refreshes = %d, want 1", h.refreshes)
 	}
 }
