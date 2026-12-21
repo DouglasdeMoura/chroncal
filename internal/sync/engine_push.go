@@ -203,10 +203,14 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 					continue
 				}
 			}
-			if err := e.q.ClearSyncResourceDirty(ctx, storage.ClearSyncResourceDirtyParams{
+			// A local edit after the read of the row keeps the dirty mark.
+			// The edit can make the user the organizer.
+			e.beforeDirtyClearHook()
+			if _, err := e.q.ClearSyncResourceDirtyIfRev(ctx, storage.ClearSyncResourceDirtyIfRevParams{
 				CalendarID: calendarID,
 				Uid:        res.Uid,
 				Etag:       res.Etag,
+				Rev:        res.Rev,
 			}); err != nil {
 				e.logger.Error("clear non-owned dirty", "uid", res.Uid, "error", err)
 			}
@@ -270,10 +274,14 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 					continue
 				}
 				e.logger.Info("clear dirty: local resource missing", "uid", res.Uid, "owner_type", res.OwnerType)
-				if cerr := e.q.ClearSyncResourceDirty(ctx, storage.ClearSyncResourceDirtyParams{
+				// A restore after the read of the row keeps the dirty mark,
+				// so the next push sends the restored item.
+				e.beforeDirtyClearHook()
+				if _, cerr := e.q.ClearSyncResourceDirtyIfRev(ctx, storage.ClearSyncResourceDirtyIfRevParams{
 					CalendarID: calendarID,
 					Uid:        res.Uid,
 					Etag:       res.Etag,
+					Rev:        res.Rev,
 				}); cerr != nil {
 					e.logger.Error("clear missing-resource dirty", "uid", res.Uid, "error", cerr)
 				}
@@ -2428,5 +2436,13 @@ func (e *Engine) rereadTombstone(ctx context.Context, calendarID int64, ts stora
 func (e *Engine) afterTombstoneDeleteHook() {
 	if e.testHooks != nil && e.testHooks.afterTombstoneDelete != nil {
 		e.testHooks.afterTombstoneDelete()
+	}
+}
+
+// beforeDirtyClearHook runs the test hook of the window between the read of
+// a dirty row and the clear of its dirty flag.
+func (e *Engine) beforeDirtyClearHook() {
+	if e.testHooks != nil && e.testHooks.beforeDirtyClear != nil {
+		e.testHooks.beforeDirtyClear()
 	}
 }
