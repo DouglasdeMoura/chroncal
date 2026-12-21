@@ -117,10 +117,11 @@ type FormStyles struct {
 	Required        lipgloss.Style // style for the "*" marker on required fields
 	ShowFocusMarker bool           // when true, render focus glyph before the focused field
 	Error           lipgloss.Style
-	LabelLayout     LabelLayout  // default layout for all fields
-	Buttons         ButtonStyles // styles for all button variants
-	ButtonAlign     ButtonAlign  // horizontal placement of button row (default: right)
-	ButtonRule      bool         // when true, render a horizontal rule above buttons
+	Note            lipgloss.Style // an information line, for example a range limit (not an error)
+	LabelLayout     LabelLayout    // default layout for all fields
+	Buttons         ButtonStyles   // styles for all button variants
+	ButtonAlign     ButtonAlign    // horizontal placement of button row (default: right)
+	ButtonRule      bool           // when true, render a horizontal rule above buttons
 }
 
 // DefaultFormStyles returns form styles driven by the active theme.
@@ -130,6 +131,7 @@ func DefaultFormStyles() FormStyles {
 		Label:    lipgloss.NewStyle().Foreground(t.FormLabel),
 		Required: lipgloss.NewStyle().Foreground(t.FormRequired),
 		Error:    lipgloss.NewStyle().Foreground(t.FormError),
+		Note:     lipgloss.NewStyle().Foreground(t.TextDim),
 		Buttons:  DefaultButtonStyles(),
 	}
 }

@@ -83,8 +83,11 @@ func Invert(busy []freebusy.Period, from, to time.Time) []freebusy.Period {
 	return free
 }
 
-// CapRange limits the window to 31 days.
-// It clamps To when the window exceeds 31 days.
+// MaxRangeDays is the longest window in days that a share export holds.
+const MaxRangeDays = 31
+
+// CapRange limits the window to MaxRangeDays days.
+// It clamps To when the window exceeds the limit.
 // It reports capped true in that case.
 // It reports capped false for a window within the limit.
 // It reports capped false when To does not exceed From.
@@ -92,7 +95,7 @@ func CapRange(from, to time.Time) (time.Time, time.Time, bool) {
 	if !to.After(from) {
 		return from, to, false
 	}
-	limit := from.AddDate(0, 0, 31)
+	limit := from.AddDate(0, 0, MaxRangeDays)
 	if to.After(limit) {
 		return from, limit, true
 	}
