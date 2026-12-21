@@ -17,7 +17,8 @@ import (
 var refreshGoogleTokenFn = auth.RefreshGoogleToken
 
 // errPersistRefresh marks a refresh that the server accepted but that the
-// credential store did not save. The stored token can still be valid then.
+// credential store did not save. The refresh function then also gives the
+// new token and its expiry.
 var errPersistRefresh = errors.New("save refreshed credential")
 
 // NewClientFromCredential creates a CalDAV client using the provided credential.
@@ -54,7 +55,9 @@ func httpClientFromCredential(cred auth.Credential, persist func(auth.Credential
 				cred.TokenExpiry = refreshed.Expiry.Format(time.RFC3339)
 				if persist != nil {
 					if err := persist(cred); err != nil {
-						return "", time.Time{}, fmt.Errorf("%w: %w", errPersistRefresh, err)
+						// The server accepted the refresh, so the new token
+						// works. Give it back with the error.
+						return refreshed.AccessToken, refreshed.Expiry, fmt.Errorf("%w: %w", errPersistRefresh, err)
 					}
 				}
 				return refreshed.AccessToken, refreshed.Expiry, nil
@@ -84,7 +87,10 @@ type oauth2HTTPClient struct {
 	// triedNoExpiry records the one refresh of a token with no expiry. The
 	// flag stays set after a failure too, so no request repeats the attempt.
 	triedNoExpiry bool
-	mu            sync.Mutex
+	// noExpiryErr keeps a refused refresh of a token with no expiry. Each
+	// later request returns it, as the expiry path does.
+	noExpiryErr error
+	mu          sync.Mutex
 }
 
 func (c *oauth2HTTPClient) Do(req *http.Request) (*http.Response, error) {
@@ -123,26 +129,35 @@ func (c *oauth2HTTPClient) Do(req *http.Request) (*http.Response, error) {
 // then unknown. Without a refresh, the client sends the token until it
 // fails. Nothing refreshes the token after a 401, so sync then stays broken.
 //
-// A refused refresh returns its error, as a refresh of an expired token
-// does. The error then shows the user that the login needs a new sign-in.
-// A transient failure and a failed save do not fail the request, because
-// the token can still be valid. The client then sends the stored token.
-// The client makes one attempt only, so a refresh that gives no expiry
-// either does not cause a second refresh.
+// The rules for the result of the refresh:
+//   - A success, or a failed save of an accepted refresh, gives the new
+//     token. A refresh that gives no expiry does not cause a second refresh.
+//   - A refused refresh returns its error on this request and on each later
+//     request, as the expiry path does. The error then shows the user that
+//     the login needs a new sign-in.
+//   - A transient failure sends the stored token, because the token can
+//     still be valid. No later request on this client tries again, so a
+//     slow token endpoint does not hold mu on each request.
+//   - A canceled request does not use up the attempt.
 func (c *oauth2HTTPClient) refreshNoExpiry(ctx context.Context) error {
+	if c.noExpiryErr != nil {
+		return c.noExpiryErr
+	}
 	if c.triedNoExpiry {
 		return nil
 	}
-	c.triedNoExpiry = true
 	newToken, newExpiry, err := c.refreshFn(ctx)
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, errPersistRefresh) && newToken != "":
 		c.accessToken = newToken
 		c.expiry = newExpiry
-		return nil
+	case ctx.Err() != nil:
+		return err
 	case retry.IsTransient(err), errors.Is(err, errPersistRefresh):
-		return nil
 	default:
+		c.noExpiryErr = err
 		return err
 	}
+	c.triedNoExpiry = true
+	return nil
 }
