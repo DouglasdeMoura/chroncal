@@ -869,3 +869,33 @@ func TestAppNewAccountWithOnlyLinkedCalendarsOpensThePicker(t *testing.T) {
 			m.syncing, m.calendarManagerOpen, m.calendarManager.calendarForm.discoveryPicker != nil, m.pendingDiscoveryCreated)
 	}
 }
+
+// TestCalendarDiscoveryBlockedByOAuthPending checks that Add Account waits
+// while a Re-authenticate request loads or stores the credential. In that
+// window oauthPending is true and the OAuth modal is not open yet, or is
+// closed again.
+func TestCalendarDiscoveryBlockedByOAuthPending(t *testing.T) {
+	for _, authType := range []string{"basic", "oauth2"} {
+		t.Run(authType, func(t *testing.T) {
+			m := NewModel(nil, "")
+			m.oauthPending = true
+			m.oauthPurpose = oauthFlowPurpose{accountID: 7, accountName: "Work"}
+
+			updated, cmd := m.Update(CalendarDiscoveryRequestedMsg{
+				ServerURL:         "https://example.com/dav",
+				Username:          "me@example.com",
+				AuthType:          authType,
+				Secret:            "secret",
+				OAuthClientID:     "client",
+				OAuthClientSecret: "client-secret",
+			})
+			m = updated.(Model)
+			if cmd != nil || m.syncing || m.oauthFlowOpen {
+				t.Fatalf("discovery started: cmd=%v syncing=%v flow=%v", cmd != nil, m.syncing, m.oauthFlowOpen)
+			}
+			if !m.oauthPending || m.oauthPurpose.calendarDiscovery || m.oauthPurpose.accountID != 7 {
+				t.Fatalf("re-authentication state changed: pending=%v purpose=%+v", m.oauthPending, m.oauthPurpose)
+			}
+		})
+	}
+}

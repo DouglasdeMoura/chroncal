@@ -304,9 +304,11 @@ func (m Model) handleAccountSettingsClosed(msg AccountSettingsClosedMsg) (tea.Mo
 
 // calendarDiscoveryBlocked reports whether the model drops an Add Account
 // request. handlePlaintextOptInSaved asks the same question before it
-// sends the refused request again.
+// sends the refused request again. oauthPending blocks the request too.
+// A Re-authenticate request then loads or stores a credential, and the
+// OAuth modal is not open.
 func (m Model) calendarDiscoveryBlocked() bool {
-	return m.syncing || m.plaintextSaving || m.oauthFlowOpen
+	return m.syncing || m.plaintextSaving || m.oauthFlowOpen || m.oauthPending
 }
 
 func (m Model) handleCalendarDiscoveryRequested(msg CalendarDiscoveryRequestedMsg) (tea.Model, tea.Cmd) {
