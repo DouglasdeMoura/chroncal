@@ -136,3 +136,37 @@ func TestUpsertChangedExdatesOfTrashedMaster(t *testing.T) {
 		t.Fatalf("master ExDates = %q: the restore stripped the server EXDATE of %s", got.ExDates, provSlot)
 	}
 }
+
+// TestUpsertNewMasterDropsStaleProvenance: a purge of the master leaves
+// the provenance row of the deleted override. A pull or an import then
+// writes a new master whose list holds the slot. The EXDATE comes from the
+// server or the import, so the restore of the override keeps it.
+func TestUpsertNewMasterDropsStaleProvenance(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	uid, overrideID := seedDeletedOccurrence(t, svc)
+
+	master, err := svc.GetByUID(ctx, uid)
+	if err != nil {
+		t.Fatalf("get master: %v", err)
+	}
+	if err := svc.DeleteSeries(ctx, uid); err != nil {
+		t.Fatalf("DeleteSeries: %v", err)
+	}
+	if err := svc.PurgeByID(ctx, master.ID); err != nil {
+		t.Fatalf("PurgeByID master: %v", err)
+	}
+	if _, err := svc.UpsertByUID(ctx, provMasterParams(provSlot)); err != nil {
+		t.Fatalf("pull master: %v", err)
+	}
+	if err := svc.RestoreByID(ctx, overrideID); err != nil {
+		t.Fatalf("RestoreByID: %v", err)
+	}
+	got, err := svc.GetByUID(ctx, uid)
+	if err != nil {
+		t.Fatalf("get master: %v", err)
+	}
+	if !timeListHolds(got.ExDates, provSlot) {
+		t.Fatalf("master ExDates = %q: the restore stripped the server EXDATE of %s", got.ExDates, provSlot)
+	}
+}
