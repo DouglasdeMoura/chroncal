@@ -493,6 +493,17 @@ func (m EventFormModel) SetSize(w, h int) EventFormModel {
 	m.height = h
 	m.dialog = m.dialog.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	m.form.SetWidth(m.dialog.ContentWidth())
+	// Update handles a resize before it routes a message to an open
+	// editor. Thus resize each open editor here. Each editor centers its
+	// mouse hit-test on its own size, so an old size moves every click.
+	// The date and timezone pickers keep no size. A click in the date
+	// picker uses the size of the form.
+	if m.rruleEditorOpen {
+		m.rruleEditor = m.rruleEditor.SetSize(w, h)
+	}
+	if m.alarmEditorOpen {
+		m.alarmEditor = m.alarmEditor.SetSize(w, h)
+	}
 	m.syncBodyViewport(true)
 	return m
 }
