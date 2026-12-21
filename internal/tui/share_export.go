@@ -16,23 +16,23 @@ import (
 // handleShareExport validates and exports share files.
 func (m Model) handleShareExport(msg ShareExportRequestedMsg) (tea.Model, tea.Cmd) {
 	if errText := ValidateShareExport(msg.From, msg.To, msg.Path); errText != "" {
-		m.err = shareInputError(errText)
+		m.err = shareError{errors.New(errText)}
 		return m, nil
 	}
 	ids, owners, errText := shareCalendarIDsOwners(m, msg.Calendars)
 	if errText != "" {
-		m.err = shareInputError(errText)
+		m.err = shareError{errors.New(errText)}
 		return m, nil
 	}
 	if _, statErr := os.Stat(msg.Path); statErr == nil && !m.shareOverwrite {
 		m.shareOverwrite = true
-		m.err = shareInputError("file exists, press Export again to overwrite")
+		m.err = shareError{errors.New("file exists, press Export again to overwrite")}
 		return m, nil
 	}
-	// The input is now good, so an earlier input error of the dialog no
+	// The input is now good, so an earlier error of the share dialog no
 	// longer applies. Another error stays.
-	var inputErr shareInputError
-	if errors.As(m.err, &inputErr) {
+	var shareErr shareError
+	if errors.As(m.err, &shareErr) {
 		m.err = nil
 	}
 	m.shareOverwrite = false
@@ -116,7 +116,7 @@ func organizerForShare(m Model) string {
 func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
 	m.shareOpen = false
 	if msg.Err != nil {
-		m.err = msg.Err
+		m.err = shareError{msg.Err}
 		return m, nil
 	}
 	if m.syncing {
@@ -133,8 +133,9 @@ func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
 // stays in the status line. The calendar export uses the same time.
 const shareStatusDelay = 10 * time.Second
 
-// shareInputError is an error in the input of the share dialog. A later
-// export with good input clears it.
-type shareInputError string
+// shareError is an error of the share dialog: an input error or a failed
+// export. A later export with good input clears it.
+type shareError struct{ err error }
 
-func (e shareInputError) Error() string { return string(e) }
+func (e shareError) Error() string { return e.err.Error() }
+func (e shareError) Unwrap() error { return e.err }
