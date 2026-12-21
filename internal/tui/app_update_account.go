@@ -311,8 +311,20 @@ func (m Model) calendarDiscoveryBlocked() bool {
 	return m.syncing || m.plaintextSaving || m.oauthFlowOpen || m.oauthPending
 }
 
+// discoveryBlockedText tells the user that another account operation
+// holds the Add Account request back.
+const discoveryBlockedText = "Another account operation is running. Try again in a moment."
+
 func (m Model) handleCalendarDiscoveryRequested(msg CalendarDiscoveryRequestedMsg) (tea.Model, tea.Cmd) {
 	if m.calendarDiscoveryBlocked() {
+		// Do not drop the request in silence. The form stays open with
+		// its values, and the user can submit again.
+		if m.calendarManagerOpen {
+			m.calendarManager = m.calendarManager.WithTestStatus(
+				lipgloss.NewStyle().Foreground(m.theme.Error),
+				"✗ "+discoveryBlockedText,
+			)
+		}
 		return m, nil
 	}
 	if calendarAuthIsOAuth(msg.AuthType) {
