@@ -137,6 +137,63 @@ func CoverWindow(from, to time.Time) (time.Time, time.Time) {
 	return from, to
 }
 
+// InWindow reports whether the value t is in [from, to). It uses the
+// window of WindowFor for the kind of t. A zero bound is open.
+func InWindow(t time.Time, dateOnly bool, from, to time.Time) bool {
+	wf, wt := WindowFor(dateOnly, from, to)
+	if !wf.IsZero() && t.Before(wf) {
+		return false
+	}
+	return wt.IsZero() || t.Before(wt)
+}
+
+// CoverDateBounds returns the date text bounds of a query on a column
+// that holds date-only text ("2006-01-02") and RFC 3339 UTC text. The
+// bounds hold CoverWindow(from, to) for both forms of text. A zero bound
+// gives "". The caller then keeps each row with InWindow.
+//
+// A date text bound does not cut the RFC 3339 text of its own date:
+// "2026-04-22T01:00:00Z" sorts after "2026-04-22". The lower bound is
+// therefore the UTC date of the cover start. The upper bound is the UTC
+// date of the cover end, or the next date when the cover end is after
+// midnight UTC.
+func CoverDateBounds(from, to time.Time) (string, string) {
+	cf, ct := CoverWindow(from, to)
+	var lo, hi string
+	if !cf.IsZero() {
+		lo = cf.UTC().Format(time.DateOnly)
+	}
+	if !ct.IsZero() {
+		u := ct.UTC()
+		day := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+		if u.After(day) {
+			day = day.AddDate(0, 0, 1)
+		}
+		hi = day.Format(time.DateOnly)
+	}
+	return lo, hi
+}
+
+// Open bounds of a date text query that needs a value for each bound.
+// Each stored date sorts after OpenDateFrom and before OpenDateTo.
+const (
+	OpenDateFrom = "0000-01-01"
+	OpenDateTo   = "9999-12-31"
+)
+
+// CoverDateRange is CoverDateBounds with OpenDateFrom and OpenDateTo for
+// a zero bound. A query with a fixed "column >= ? AND column < ?" uses it.
+func CoverDateRange(from, to time.Time) (string, string) {
+	lo, hi := CoverDateBounds(from, to)
+	if lo == "" {
+		lo = OpenDateFrom
+	}
+	if hi == "" {
+		hi = OpenDateTo
+	}
+	return lo, hi
+}
+
 // LocalMoment parses a stored date string (ParseDate) and returns it as a
 // local moment. A date-only string gives local midnight of its date
 // (FloatingLocal). An empty or a bad string gives the zero time.

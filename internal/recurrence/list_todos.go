@@ -201,8 +201,9 @@ func (s *Service) expandRecurringTodoRows(ctx context.Context, rows []storage.To
 // ListExpandedTodosByDueDateRange returns non-recurring todos in [from,to)
 // merged with expanded instances of recurring todo masters.
 func (s *Service) ListExpandedTodosByDueDateRange(ctx context.Context, from, to time.Time) ([]todo.Todo, error) {
-	fromStr := from.Format("2006-01-02")
-	toStr := to.Format("2006-01-02")
+	// A timed DUE is RFC 3339 UTC text, and a date-only DUE is date text.
+	// The SQL bounds hold the rows of both forms. DueIn keeps the window.
+	fromStr, toStr := timeutil.CoverDateRange(from, to)
 	rangeRows, err := s.q.ListTodosByDueDateRange(ctx, storage.ListTodosByDueDateRangeParams{
 		DueDate:   &fromStr,
 		DueDate_2: &toStr,
@@ -214,7 +215,9 @@ func (s *Service) ListExpandedTodosByDueDateRange(ctx context.Context, from, to 
 	var result []todo.Todo
 	for _, row := range rangeRows {
 		if row.RecurrenceRule == nil && row.RecurrenceID == "" && !isRDateOnlyMaster(row.Rdates) {
-			result = append(result, todo.FromStorage(row))
+			if t := todo.FromStorage(row); t.DueIn(from, to) {
+				result = append(result, t)
+			}
 		}
 	}
 
@@ -260,15 +263,10 @@ type TodoListParams struct {
 // range is provided, recurring todos are expanded. Otherwise master entries
 // are returned as-is.
 func (s *Service) ListFilteredTodos(ctx context.Context, p TodoListParams) ([]todo.Todo, error) {
-	fromStr := ""
-	toStr := ""
 	hasRange := !p.From.IsZero() || !p.To.IsZero()
-	if !p.From.IsZero() {
-		fromStr = p.From.Format("2006-01-02")
-	}
-	if !p.To.IsZero() {
-		toStr = p.To.Format("2006-01-02")
-	}
+	// A timed DUE is RFC 3339 UTC text, and a date-only DUE is date text.
+	// The SQL bounds hold the rows of both forms. DueIn keeps the window.
+	fromStr, toStr := timeutil.CoverDateBounds(p.From, p.To)
 
 	rows, err := s.q.ListTodosFiltered(ctx, storage.TodoFilterParams{
 		CalendarID:     p.CalendarID,
@@ -284,7 +282,9 @@ func (s *Service) ListFilteredTodos(ctx context.Context, p TodoListParams) ([]to
 
 	var result []todo.Todo
 	for _, row := range rows {
-		result = append(result, todo.FromStorage(row))
+		if t := todo.FromStorage(row); t.DueIn(p.From, p.To) {
+			result = append(result, t)
+		}
 	}
 
 	recurringRows, err := s.q.ListRecurringTodosFiltered(ctx, storage.TodoFilterParams{

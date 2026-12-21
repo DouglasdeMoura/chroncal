@@ -92,6 +92,18 @@ func (t Todo) ParseDueDate() time.Time {
 	return timeutil.ParseDate(t.DueDate)
 }
 
+// DueIn reports whether the DUE of the todo is in [from, to). A
+// date-only DUE uses the local day of its date (timeutil.InWindow). A
+// todo with no DUE passes, as the SQL due filter of a list does. A zero
+// bound is open.
+func (t Todo) DueIn(from, to time.Time) bool {
+	due := t.ParseDueDate()
+	if due.IsZero() {
+		return true
+	}
+	return timeutil.InWindow(due, timeutil.IsDateOnly(t.DueDate), from, to)
+}
+
 func (t Todo) ParseStartDate() time.Time {
 	return timeutil.ParseDate(t.StartDate)
 }

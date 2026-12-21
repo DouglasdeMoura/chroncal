@@ -99,3 +99,70 @@ func TestFloatingLocalKeepsZero(t *testing.T) {
 		}
 	})
 }
+
+// TestCoverDateBounds checks the date text bounds of a range of one local
+// day. The bounds hold the RFC 3339 UTC text and the date text of the day.
+// A zero bound gives "", and CoverDateRange gives the open bounds.
+func TestCoverDateBounds(t *testing.T) {
+	forEachZone(t, func(t *testing.T) {
+		from := time.Date(2026, 4, 22, 0, 0, 0, 0, time.Local)
+		to := from.AddDate(0, 0, 1)
+		lo, hi := CoverDateBounds(from, to)
+		inside := []string{
+			"2026-04-22",
+			from.UTC().Format(time.RFC3339),
+			to.Add(-time.Minute).UTC().Format(time.RFC3339),
+		}
+		for _, v := range inside {
+			if v < lo || v >= hi {
+				t.Fatalf("%q is not in [%q, %q)", v, lo, hi)
+			}
+		}
+
+		if lo, hi := CoverDateBounds(time.Time{}, time.Time{}); lo != "" || hi != "" {
+			t.Fatalf("zero bounds = %q, %q, want empty", lo, hi)
+		}
+		if lo, hi := CoverDateRange(time.Time{}, to); lo != OpenDateFrom || hi == OpenDateTo {
+			t.Fatalf("CoverDateRange(zero, to) = %q, %q", lo, hi)
+		}
+		if _, hi := CoverDateRange(from, time.Time{}); hi != OpenDateTo {
+			t.Fatalf("CoverDateRange(from, zero) to = %q, want %q", hi, OpenDateTo)
+		}
+	})
+}
+
+// TestCoverDateBoundsMidnightUTC checks that an upper bound at midnight
+// UTC stays on its date, so the bound does not grow a day. The local zone
+// is UTC, so the date-only window is the same window.
+func TestCoverDateBoundsMidnightUTC(t *testing.T) {
+	prev := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = prev })
+	from := time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC)
+	lo, hi := CoverDateBounds(from, from.AddDate(0, 0, 1))
+	if lo != "2026-04-22" || hi != "2026-04-23" {
+		t.Fatalf("CoverDateBounds = %q, %q, want 2026-04-22, 2026-04-23", lo, hi)
+	}
+}
+
+// TestInWindow checks the window of a timed value and of a date-only
+// value near the local day edges, and the open bounds.
+func TestInWindow(t *testing.T) {
+	forEachZone(t, func(t *testing.T) {
+		from := time.Date(2026, 4, 22, 0, 0, 0, 0, time.Local)
+		to := from.AddDate(0, 0, 1)
+		date := time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC)
+		if !InWindow(date, true, from, to) {
+			t.Fatal("date-only value of the day is not in the window")
+		}
+		if InWindow(date.AddDate(0, 0, 1), true, from, to) {
+			t.Fatal("date-only value of the next day is in the window")
+		}
+		if !InWindow(from, false, from, to) || InWindow(to, false, from, to) {
+			t.Fatal("timed window is not half-open")
+		}
+		if !InWindow(to, false, from, time.Time{}) || !InWindow(from.Add(-time.Hour), false, time.Time{}, to) {
+			t.Fatal("zero bound is not open")
+		}
+	})
+}

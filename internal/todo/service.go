@@ -335,10 +335,9 @@ func (s *Service) ListByStatus(ctx context.Context, status string) ([]Todo, erro
 }
 
 func (s *Service) ListByDueDateRange(ctx context.Context, from, to time.Time) ([]Todo, error) {
-	// Use date-only format for bounds so that date-only DUE values
-	// (stored as "YYYY-MM-DD") are correctly matched by string comparison.
-	fromStr := from.Format("2006-01-02")
-	toStr := to.Format("2006-01-02")
+	// A timed DUE is RFC 3339 UTC text, and a date-only DUE is date text.
+	// The SQL bounds hold the rows of both forms. DueIn keeps the window.
+	fromStr, toStr := timeutil.CoverDateRange(from, to)
 	rows, err := s.q.ListTodosByDueDateRange(ctx, storage.ListTodosByDueDateRangeParams{
 		DueDate:   &fromStr,
 		DueDate_2: &toStr,
@@ -346,7 +345,12 @@ func (s *Service) ListByDueDateRange(ctx context.Context, from, to time.Time) ([
 	if err != nil {
 		return nil, err
 	}
-	todos := fromStorageSlice(rows)
+	var todos []Todo
+	for _, row := range rows {
+		if t := fromStorage(row); t.DueIn(from, to) {
+			todos = append(todos, t)
+		}
+	}
 	s.populateCategories(ctx, todos)
 	return todos, nil
 }
