@@ -45,3 +45,17 @@ func TestForm_TabAfterBlurFocusesTheFirstField(t *testing.T) {
 		t.Errorf("focus after tab = %d, want 0", got)
 	}
 }
+
+// Shift+Tab and Up after Blur enter at the last slot, the Cancel button, and
+// not at the slot before it.
+func TestForm_ShiftTabAfterBlurFocusesCancel(t *testing.T) {
+	for _, k := range []string{"shift+tab", "up"} {
+		t.Run(k, func(t *testing.T) {
+			f := newTestForm(FormItem{Label: "Name", Field: NewTextField("name")}).Blur()
+			f = updateForm(f, keyPressMsg(k))
+			if got, want := f.Focused(), f.cancelIndex(); got != want {
+				t.Errorf("focus after %s = %d, want the cancel button at %d", k, got, want)
+			}
+		})
+	}
+}
