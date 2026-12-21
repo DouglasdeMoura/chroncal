@@ -98,3 +98,22 @@ func organizerForShare(m Model) string {
 	}
 	return ""
 }
+
+// shareCappedNote is the toast text of an export that CapRange cut.
+const shareCappedNote = "Range capped to 31 days"
+
+// finishShareExport closes the share dialog and reports the result. The
+// export runs in the background, so an overlay can be open when it ends.
+// dispatchLifecycleMsg routes the message, so no overlay takes it. The cap
+// note uses the toast, because a running sync owns the status line.
+func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
+	m.shareOpen = false
+	if msg.Err != nil {
+		m.err = msg.Err
+		return m, nil
+	}
+	if msg.Capped {
+		return m, m.toast.Notice(shareCappedNote)
+	}
+	return m, nil
+}

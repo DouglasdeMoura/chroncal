@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"time"
-
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 )
@@ -86,19 +84,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ShareExportRequestedMsg:
 		return m.handleShareExport(msg)
-
-	case ShareExportDoneMsg:
-		m.shareOpen = false
-		if msg.Err != nil {
-			m.err = msg.Err
-		} else if msg.Capped && !m.syncing {
-			// A running sync owns the status line, so the note does not
-			// replace it (the same rule as handleOpportunisticPushFinished).
-			m.statusToken++
-			m.syncStatus = "Range capped to 31 days"
-			return m, m.expireStatusAfter(6*time.Second, m.statusToken)
-		}
-		return m, nil
 
 	case ShareAvailabilityMsg:
 		m.shareDialog = NewShareDialogModel(m.theme)

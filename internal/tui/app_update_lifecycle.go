@@ -36,6 +36,9 @@ func (m Model) dispatchLifecycleMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	case accountRemovalFinishedMsg:
 		next, cmd := m.finishAccountRemoval(msg)
 		return next, cmd, true
+	case ShareExportDoneMsg:
+		next, cmd := m.finishShareExport(msg)
+		return next, cmd, true
 	default:
 		return m, nil, false
 	}
