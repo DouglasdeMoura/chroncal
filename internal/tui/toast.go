@@ -21,6 +21,7 @@ const (
 	ToastRestored                          // "✓ Restored 'X'"
 	ToastFailed                            // "<Action> failed: <reason>"
 	ToastPurged                            // "✓ Purged 'X'"
+	ToastNotice                            // a short note, for example "Range capped to 31 days"
 )
 
 // ToastAutoDismissDelay is the default 6-second window a deleted-toast lives
@@ -112,6 +113,18 @@ func (t *ToastModel) Failed(action, reason string) tea.Cmd {
 	return t.scheduleDismiss(ToastFailedDismissDelay)
 }
 
+// Notice shows a short note that is not an error. It uses the default
+// dismiss window. The share export uses it for the 31-day cap, because a
+// running sync owns the status line.
+func (t *ToastModel) Notice(text string) tea.Cmd {
+	t.token++
+	t.state = ToastNotice
+	t.title = ""
+	t.reason = text
+	t.deadline = time.Now().Add(ToastAutoDismissDelay)
+	return t.scheduleDismiss(ToastAutoDismissDelay)
+}
+
 // Restored confirms a successful undo. It replaces Restoring in-place (via
 // token bump) and auto-dismisses after a short 3s window. By the time it
 // shows, the user has already seen the row reappear in the grid.
@@ -172,7 +185,7 @@ func (t *ToastModel) Update(msg tea.Msg) bool {
 	// Only auto-dismiss from the terminal display states. Restoring is a
 	// transient indicator owned by the caller, not the timer.
 	switch t.state {
-	case ToastDeletedUnsynced, ToastDeletedSynced, ToastRestored, ToastFailed, ToastPurged:
+	case ToastDeletedUnsynced, ToastDeletedSynced, ToastRestored, ToastFailed, ToastPurged, ToastNotice:
 		t.state = ToastEmpty
 		t.title = ""
 		t.reason = ""
@@ -229,6 +242,8 @@ func (t ToastModel) View() string {
 			label = fmt.Sprintf("Purged %q forever", t.title)
 		}
 		return fmt.Sprintf("%s %s", okStyle.Render("✓"), dimStyle.Render(label))
+	case ToastNotice:
+		return keyStyle.Render(t.reason)
 	case ToastFailed:
 		return fmt.Sprintf("%s %s",
 			errStyle.Render("✗"),
