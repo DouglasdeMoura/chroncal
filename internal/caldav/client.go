@@ -128,7 +128,8 @@ func InteractiveProbeBudget() time.Duration {
 var errResponseTooLarge = errors.New("caldav response exceeds configured limits")
 
 // checkRedirect governs redirects for defaultHTTPClient. It rejects any
-// redirect that leaves the host of the first request.
+// redirect that leaves the host of the first request, and any redirect
+// that downgrades HTTPS to HTTP.
 //
 // net/http copies the sensitive headers of the first request (Authorization,
 // Cookie) before it calls this hook. It also forwards those headers to
@@ -138,10 +139,21 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return fmt.Errorf("stopped after %d redirects", maxRedirects)
 	}
-	if len(via) > 0 && !sameRedirectHost(req.URL, via[0].URL) {
-		return fmt.Errorf("refuse redirect from host %q to host %q: a cross-host redirect can leak credentials", via[0].URL.Host, req.URL.Host)
+	if len(via) > 0 {
+		if !sameRedirectHost(req.URL, via[0].URL) {
+			return fmt.Errorf("refuse redirect from host %q to host %q: a cross-host redirect can leak credentials", via[0].URL.Host, req.URL.Host)
+		}
+		if downgradesToPlaintext(req.URL, via[0].URL) {
+			return fmt.Errorf("refuse redirect from %q to %q: an HTTPS to HTTP redirect can leak credentials", via[0].URL.Scheme, req.URL.Scheme)
+		}
 	}
 	return nil
+}
+
+// downgradesToPlaintext reports whether the redirect goes from HTTPS to
+// HTTP. Such a step sends the Authorization header over plaintext.
+func downgradesToPlaintext(next, prev *url.URL) bool {
+	return strings.EqualFold(prev.Scheme, "https") && strings.EqualFold(next.Scheme, "http")
 }
 
 // sameRedirectHost reports whether two URLs carry the same host name and

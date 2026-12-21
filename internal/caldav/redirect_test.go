@@ -216,3 +216,40 @@ func TestSameRedirectHost(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckRedirectScheme(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		chain   []string // the earlier requests, then the redirect target
+		wantErr bool
+	}{
+		{"HTTPS to HTTP", []string{"https://caldav.example.com/a/", "http://caldav.example.com/b/"}, true},
+		{"HTTPS to HTTPS to HTTP", []string{"https://caldav.example.com/a/", "https://caldav.example.com/b/", "http://caldav.example.com/c/"}, true},
+		{"upper-case scheme", []string{"HTTPS://caldav.example.com/a/", "HTTP://caldav.example.com/b/"}, true},
+		{"HTTP to HTTPS", []string{"http://caldav.example.com/a/", "https://caldav.example.com/b/"}, false},
+		{"HTTPS to HTTPS", []string{"https://caldav.example.com/a/", "https://caldav.example.com/b/"}, false},
+		{"HTTP to HTTP", []string{"http://caldav.example.com/a/", "http://caldav.example.com/b/"}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			reqs := make([]*http.Request, len(tc.chain))
+			for i, raw := range tc.chain {
+				u, err := url.Parse(raw)
+				if err != nil {
+					t.Fatalf("parse %q: %v", raw, err)
+				}
+				reqs[i] = &http.Request{URL: u}
+			}
+			last := len(reqs) - 1
+			err := checkRedirect(reqs[last], reqs[:last])
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("checkRedirect(%v) = %v, want error %v", tc.chain, err, tc.wantErr)
+			}
+		})
+	}
+}
