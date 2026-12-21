@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/douglasdemoura/chroncal/internal/calendaraccess"
 	"github.com/douglasdemoura/chroncal/internal/softdelete"
@@ -285,25 +284,6 @@ func restoreStatesTx(ctx context.Context, qtx *storage.Queries, calendarID int64
 		return nil, err
 	}
 	return ids, nil
-}
-
-// sameExdateSet reports whether the EXDATE lists a and b hold the same
-// instants, with the same count of each. The order and the text form do not
-// count.
-func sameExdateSet(a, b string) bool {
-	count := make(map[string]int)
-	for _, t := range timeutil.ParseTimeList(a) {
-		count[t.UTC().Format(time.RFC3339)]++
-	}
-	for _, t := range timeutil.ParseTimeList(b) {
-		count[t.UTC().Format(time.RFC3339)]--
-	}
-	for _, n := range count {
-		if n != 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // purgedOccurrence is an occurrence of a live series that a purge touches.

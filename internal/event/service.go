@@ -15,6 +15,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/duration"
 	"github.com/douglasdemoura/chroncal/internal/model"
 	"github.com/douglasdemoura/chroncal/internal/recurset"
+	"github.com/douglasdemoura/chroncal/internal/softdelete"
 	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/timeutil"
 	"github.com/douglasdemoura/chroncal/internal/uidmove"
@@ -713,7 +714,7 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Event, error
 	// import. A restore must never strip it (issue #86), so no log of the
 	// master owns an EXDATE after the write. A list with the same instants
 	// keeps the ownership: the server echoes the EXDATE of a pushed delete.
-	if prevExdates != nil && !sameExdateSet(*prevExdates, storage.NullableToString(r.Exdates)) {
+	if prevExdates != nil && !softdelete.SameExdateSet(*prevExdates, storage.NullableToString(r.Exdates)) {
 		if err := qtx.ClearEventExdateDeleteOwnership(ctx, storage.ClearEventExdateDeleteOwnershipParams{CalendarID: r.CalendarID, Uid: r.Uid}); err != nil {
 			return Event{}, fmt.Errorf("clear exdate ownership: %w", err)
 		}
