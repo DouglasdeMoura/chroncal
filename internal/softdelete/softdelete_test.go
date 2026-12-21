@@ -212,3 +212,24 @@ func TestSettleOccurrence(t *testing.T) {
 		})
 	}
 }
+
+// TestSameExdateSet: the order and the text form do not count, the count of
+// each instant does.
+func TestSameExdateSet(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"", "", true},
+		{"2026-04-15T10:00:00Z,2026-04-22T10:00:00Z", "2026-04-22T10:00:00Z,2026-04-15T10:00:00Z", true},
+		{"2026-04-15T10:00:00Z", "2026-04-15T12:00:00+02:00", true},
+		{"2026-04-15T10:00:00Z", "2026-04-15T10:00:00Z,2026-04-22T10:00:00Z", false},
+		{"2026-04-15T10:00:00Z,2026-04-15T10:00:00Z", "2026-04-15T10:00:00Z", false},
+		{"2026-04-15T10:00:00Z", "", false},
+	}
+	for _, c := range cases {
+		if got := SameExdateSet(c.a, c.b); got != c.want {
+			t.Errorf("SameExdateSet(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}

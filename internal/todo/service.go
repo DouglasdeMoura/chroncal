@@ -12,6 +12,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/calendaraccess"
 	"github.com/douglasdemoura/chroncal/internal/duration"
 	"github.com/douglasdemoura/chroncal/internal/hydrate"
+	"github.com/douglasdemoura/chroncal/internal/softdelete"
 	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/timeutil"
 	"github.com/douglasdemoura/chroncal/internal/uidmove"
@@ -645,6 +646,13 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Todo, error)
 		}
 	}
 
+	// The EXDATE list of the master before the write. A pull or an import
+	// that changes the list drops the provenance of the deletes (issue #86).
+	prevExdates, err := masterExdatesTx(ctx, qtx, p.UID, p.RecurrenceID)
+	if err != nil {
+		return Todo{}, err
+	}
+
 	r, err := qtx.UpsertTodoByUID(ctx, storage.UpsertTodoByUIDParams{
 		Uid:             p.UID,
 		CalendarID:      p.CalendarID,
@@ -672,6 +680,15 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Todo, error)
 	if err != nil {
 		return Todo{}, err
 	}
+	// Each EXDATE of a changed list comes from the server or the import.
+	// A restore must never strip it, so no delete of the UID owns an EXDATE
+	// after the write. A list with the same instants keeps the provenance:
+	// the server echoes the EXDATE of a pushed delete.
+	if prevExdates != nil && !softdelete.SameExdateSet(*prevExdates, storage.NullableToString(r.Exdates)) {
+		if err := qtx.DeleteTodoExdateDeletesOfUID(ctx, r.Uid); err != nil {
+			return Todo{}, fmt.Errorf("clear exdate provenance: %w", err)
+		}
+	}
 	t := fromStorage(r)
 	if err := replaceCategoriesTx(ctx, qtx, t.ID, timeutil.ParseCategoryList(p.Categories)); err != nil {
 		return Todo{}, fmt.Errorf("replace categories: %w", err)
@@ -686,6 +703,24 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Todo, error)
 	}
 	t.Categories = p.Categories
 	return t, nil
+}
+
+// masterExdatesTx reads the EXDATE list of the master of uid, live or in
+// the trash. It returns nil for an override write or with no master.
+func masterExdatesTx(ctx context.Context, qtx *storage.Queries, uid, recurrenceID string) (*string, error) {
+	if recurrenceID != "" {
+		return nil, nil
+	}
+	master, err := qtx.GetTodoByUIDIncludingDeleted(ctx, uid)
+	found, err := storage.Found(err)
+	if err != nil {
+		return nil, fmt.Errorf("get master: %w", err)
+	}
+	if !found {
+		return nil, nil
+	}
+	exdates := storage.NullableToString(master.Exdates)
+	return &exdates, nil
 }
 
 // ListOverridesByUID returns all override instances for a given UID.

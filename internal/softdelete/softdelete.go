@@ -93,6 +93,28 @@ func removeExdate(exdates, recurrenceID string) (filtered string, changed bool, 
 	return timeutil.SerializeTimeList(kept), len(kept) != len(existing), nil
 }
 
+// SameExdateSet reports whether the EXDATE lists a and b hold the same
+// instants, with the same count of each. The order and the text form do not
+// count. A pull or an import through UpsertByUID calls it. A list with other
+// instants takes the EXDATE ownership from the delete records of the master.
+// A list with the same instants keeps it: the server echoes the EXDATE of a
+// pushed delete.
+func SameExdateSet(a, b string) bool {
+	count := make(map[string]int)
+	for _, t := range timeutil.ParseTimeList(a) {
+		count[t.UTC().Format(time.RFC3339)]++
+	}
+	for _, t := range timeutil.ParseTimeList(b) {
+		count[t.UTC().Format(time.RFC3339)]--
+	}
+	for _, n := range count {
+		if n != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // The occurrence rule of the event service follows. An occurrence log of
 // the event service records each delete of one occurrence X. The invariant:
 //

@@ -18,6 +18,18 @@ func (q *Queries) DeleteTodoExdateDelete(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteTodoExdateDeletesOfUID = `-- name: DeleteTodoExdateDeletesOfUID :exec
+DELETE FROM todo_exdate_deletes WHERE uid = ?
+`
+
+// A pull or an import rewrites the EXDATE list of the master of one UID.
+// Each EXDATE of the new list then comes from the server or the import, so
+// a restore must never strip it (issue #86). The UID key spans calendars.
+func (q *Queries) DeleteTodoExdateDeletesOfUID(ctx context.Context, uid string) error {
+	_, err := q.db.ExecContext(ctx, deleteTodoExdateDeletesOfUID, uid)
+	return err
+}
+
 const getTodoExdateDeleteByUIDRecurrence = `-- name: GetTodoExdateDeleteByUIDRecurrence :one
 SELECT id, calendar_id, uid, recurrence_id, deleted_at FROM todo_exdate_deletes WHERE uid = ? AND recurrence_id = ?
 `
