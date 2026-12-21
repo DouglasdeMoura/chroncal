@@ -29,28 +29,28 @@ func (m Model) handleShareExport(msg ShareExportRequestedMsg) (tea.Model, tea.Cm
 	}
 	m.shareOverwrite = false
 	m.shareOpen = false
-	from, to, _ := sharefreebusy.CapRange(msg.From, msg.To)
+	from, to, capped := sharefreebusy.CapRange(msg.From, msg.To)
 	work := msg.WorkHours
 	return m, func() tea.Msg {
 		result, err := freebusy.Compute(context.Background(), m.app.Recurrences, from, to, ids, owners)
 		if err != nil {
-			return ShareExportDoneMsg{Err: err, Path: msg.Path}
+			return ShareExportDoneMsg{Err: err, Path: msg.Path, Capped: capped}
 		}
 		ics, err := sharefreebusy.ExportFreeWork(result.Periods, from, to, organizerForShare(m), work)
 		if err != nil {
-			return ShareExportDoneMsg{Err: err, Path: msg.Path}
+			return ShareExportDoneMsg{Err: err, Path: msg.Path, Capped: capped}
 		}
 		if err := os.WriteFile(msg.Path, ics, 0o600); err != nil {
-			return ShareExportDoneMsg{Err: err, Path: msg.Path}
+			return ShareExportDoneMsg{Err: err, Path: msg.Path, Capped: capped}
 		}
 		free := sharefreebusy.Invert(result.Periods, from, to)
 		if work {
 			free = sharefreebusy.ClampWorkHours(free)
 		}
 		if err := os.WriteFile(msg.Path+".txt", []byte(sharefreebusy.FormatText(free)), 0o600); err != nil {
-			return ShareExportDoneMsg{Err: err, Path: msg.Path}
+			return ShareExportDoneMsg{Err: err, Path: msg.Path, Capped: capped}
 		}
-		return ShareExportDoneMsg{Path: msg.Path}
+		return ShareExportDoneMsg{Path: msg.Path, Capped: capped}
 	}
 }
 

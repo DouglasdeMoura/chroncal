@@ -21,10 +21,12 @@ type ShareExportRequestedMsg struct {
 }
 
 // ShareExportDoneMsg reports a share export result.
-// Err is nil on success.
+// Err is nil on success. Capped is true when the export cut the range
+// to 31 days (sharefreebusy.CapRange).
 type ShareExportDoneMsg struct {
-	Err  error
-	Path string
+	Err    error
+	Path   string
+	Capped bool
 }
 
 // ShareDialogClosedMsg closes the share dialog.
