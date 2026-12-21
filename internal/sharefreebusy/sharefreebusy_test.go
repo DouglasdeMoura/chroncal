@@ -238,6 +238,24 @@ func TestExportFreeRoundTripThroughParse(t *testing.T) {
 		if !result.Periods[i].Start.Equal(free[i].Start) || !result.Periods[i].End.Equal(free[i].End) {
 			t.Fatalf("period %d = %v/%v, want %v/%v", i, result.Periods[i].Start, result.Periods[i].End, free[i].Start, free[i].End)
 		}
+		if result.Periods[i].Type != Free {
+			t.Fatalf("period %d type = %q, want %q", i, result.Periods[i].Type, Free)
+		}
+	}
+}
+
+// TestInvertIgnoresFreePeriods checks that a free period in the input does
+// not count as busy.
+func TestInvertIgnoresFreePeriods(t *testing.T) {
+	t.Parallel()
+
+	from := utc(2026, 4, 10, 9, 0)
+	to := utc(2026, 4, 10, 17, 0)
+	got := Invert([]freebusy.Period{
+		{Start: utc(2026, 4, 10, 10, 0), End: utc(2026, 4, 10, 12, 0), Type: freebusy.Free},
+	}, from, to)
+	if len(got) != 1 || !got[0].Start.Equal(from) || !got[0].End.Equal(to) {
+		t.Fatalf("free = %+v, want the full window", got)
 	}
 }
 

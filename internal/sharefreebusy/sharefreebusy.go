@@ -10,10 +10,11 @@ import (
 )
 
 // Free marks a free period type.
-const Free = "FREE"
+const Free = freebusy.Free
 
 // Invert returns the free gaps of the busy periods.
 // It clamps each busy period to the window.
+// It ignores a period of type Free, because that period is not busy.
 // It merges overlaps and sorts the gaps.
 // An empty list gives the full window as one free period.
 // It returns nil for an empty or reverse window.
@@ -26,6 +27,9 @@ func Invert(busy []freebusy.Period, from, to time.Time) []freebusy.Period {
 
 	clamped := make([]freebusy.Period, 0, len(busy))
 	for _, p := range busy {
+		if strings.EqualFold(strings.TrimSpace(p.Type), Free) {
+			continue
+		}
 		start := p.Start.UTC()
 		end := p.End.UTC()
 		if start.Before(from) {
