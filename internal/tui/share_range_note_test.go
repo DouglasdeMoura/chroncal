@@ -2,6 +2,8 @@ package tui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -9,7 +11,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/douglasdemoura/chroncal/internal/app"
+	"github.com/douglasdemoura/chroncal/internal/recurrence"
 	"github.com/douglasdemoura/chroncal/internal/sharefreebusy"
+	"github.com/douglasdemoura/chroncal/internal/testutil"
 )
 
 // shareNoteText returns the plain text of the range note of the dialog.
@@ -92,8 +97,8 @@ func TestShareExportDoneKeepsUndoToast(t *testing.T) {
 		if m.toast.State() != ToastDeletedUnsynced {
 			t.Fatalf("toast state = %v, want the undo toast", m.toast.State())
 		}
-		if !strings.Contains(m.syncStatus, "/tmp/share.ics") {
-			t.Fatalf("syncStatus = %q, want the path", m.syncStatus)
+		if !strings.Contains(m.syncStatus, "share.ics") {
+			t.Fatalf("syncStatus = %q, want the file name", m.syncStatus)
 		}
 		if cmd == nil {
 			t.Fatal("no status expiry command")
@@ -123,5 +128,48 @@ func TestShareExportErrorPassesOverlay(t *testing.T) {
 	}
 	if m.syncStatus != "" {
 		t.Fatalf("syncStatus = %q, want empty on error", m.syncStatus)
+	}
+}
+
+// The overwrite prompt is an error of the share dialog. A confirmed export
+// that ends well must not leave it beside the success line.
+func TestShareExportSuccessClearsOverwritePrompt(t *testing.T) {
+	db, q := testutil.NewTestDB(t)
+	path := filepath.Join(t.TempDir(), "share.ics")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := Model{
+		app:       &app.App{Recurrences: recurrence.NewService(db, q)},
+		calendars: map[int64]CalendarInfo{1: {Name: "Personal"}},
+		shareOpen: true,
+	}
+	from := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+	req := ShareExportRequestedMsg{From: from, To: from.AddDate(0, 0, 1), Path: path, Calendars: "All"}
+	updated, _ := m.Update(req)
+	m = updated.(Model)
+	if m.err == nil {
+		t.Fatal("no overwrite prompt for an existing file")
+	}
+	updated, cmd := m.Update(req)
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatal("the confirmed export returned no command")
+	}
+	updated, _ = m.Update(cmd())
+	m = updated.(Model)
+	if m.err != nil {
+		t.Fatalf("err = %v after a good export, want nil", m.err)
+	}
+}
+
+// The success line names the file, not the full path. A long path in the
+// status line pushes the undo toast out of the footer.
+func TestShareExportSuccessNamesFile(t *testing.T) {
+	path := "/home/user/Documents/shared/availability/2026-december-team.ics"
+	updated, _ := Model{}.Update(ShareExportDoneMsg{Path: path})
+	got := updated.(Model).syncStatus
+	if got != "Exported availability to 2026-december-team.ics" {
+		t.Fatalf("syncStatus = %q", got)
 	}
 }
