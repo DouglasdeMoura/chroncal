@@ -470,3 +470,53 @@ func TestOAuthClientNoExpiryRefusedRefreshFails(t *testing.T) {
 		t.Fatalf("refreshes = %d, want 1", h.refreshes)
 	}
 }
+
+// A refresh reply with no expires_in gives an expiry of the refresh time
+// (see auth.RefreshGoogleToken). The client must read it as an unknown
+// expiry. Else each request refreshes again, and the saved expiry makes
+// each new client refresh on each request too.
+func TestOAuthClientNoExpiryReplyWithoutExpiresInRefreshesOnce(t *testing.T) {
+	prevRefresh := refreshGoogleTokenFn
+	refreshes := 0
+	refreshGoogleTokenFn = func(context.Context, string, string, string) (*auth.GoogleOAuthResult, error) {
+		refreshes++
+		return &auth.GoogleOAuthResult{AccessToken: "fresh", RefreshToken: "refresh", Expiry: time.Now()}, nil
+	}
+	t.Cleanup(func() { refreshGoogleTokenFn = prevRefresh })
+
+	prevDefaultClient := defaultHTTPClient
+	defaultHTTPClient = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(http.NoBody), Header: make(http.Header), Request: r}, nil
+		}),
+	}
+	t.Cleanup(func() { defaultHTTPClient = prevDefaultClient })
+
+	var persisted auth.Credential
+	client, err := NewClientFromCredential("https://example.com", auth.Credential{
+		AccountID:     3,
+		AccessToken:   "stale",
+		RefreshToken:  "refresh",
+		OAuthClientID: "client-id",
+	}, func(c auth.Credential) error { persisted = c; return nil })
+	if err != nil {
+		t.Fatalf("NewClientFromCredential: %v", err)
+	}
+	for range 3 {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://example.com/r", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.httpClient.Do(req)
+		if err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+		_ = resp.Body.Close()
+	}
+	if refreshes != 1 {
+		t.Fatalf("refreshes = %d, want 1", refreshes)
+	}
+	if persisted.TokenExpiry != "" {
+		t.Fatalf("persisted TokenExpiry = %q, want empty", persisted.TokenExpiry)
+	}
+}
