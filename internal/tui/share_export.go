@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/douglasdemoura/chroncal/internal/freebusy"
@@ -29,28 +30,28 @@ func (m Model) handleShareExport(msg ShareExportRequestedMsg) (tea.Model, tea.Cm
 	}
 	m.shareOverwrite = false
 	m.shareOpen = false
-	from, to, capped := sharefreebusy.CapRange(msg.From, msg.To)
+	from, to, _ := sharefreebusy.CapRange(msg.From, msg.To)
 	work := msg.WorkHours
 	return m, func() tea.Msg {
 		result, err := freebusy.Compute(context.Background(), m.app.Recurrences, from, to, ids, owners)
 		if err != nil {
-			return ShareExportDoneMsg{Err: err, Path: msg.Path, Capped: capped}
+			return ShareExportDoneMsg{Err: err, Path: msg.Path}
 		}
 		ics, err := sharefreebusy.ExportFreeWork(result.Periods, from, to, organizerForShare(m), work)
 		if err != nil {
-			return ShareExportDoneMsg{Err: err, Path: msg.Path, Capped: capped}
+			return ShareExportDoneMsg{Err: err, Path: msg.Path}
 		}
 		if err := os.WriteFile(msg.Path, ics, 0o600); err != nil {
-			return ShareExportDoneMsg{Err: err, Path: msg.Path, Capped: capped}
+			return ShareExportDoneMsg{Err: err, Path: msg.Path}
 		}
 		free := sharefreebusy.Invert(result.Periods, from, to)
 		if work {
 			free = sharefreebusy.ClampWorkHours(free)
 		}
 		if err := os.WriteFile(msg.Path+".txt", []byte(sharefreebusy.FormatText(free)), 0o600); err != nil {
-			return ShareExportDoneMsg{Err: err, Path: msg.Path, Capped: capped}
+			return ShareExportDoneMsg{Err: err, Path: msg.Path}
 		}
-		return ShareExportDoneMsg{Path: msg.Path, Capped: capped}
+		return ShareExportDoneMsg{Path: msg.Path}
 	}
 }
 
@@ -99,21 +100,26 @@ func organizerForShare(m Model) string {
 	return ""
 }
 
-// shareCappedNote is the toast text of an export that CapRange cut.
-const shareCappedNote = "Range capped to 31 days"
-
-// finishShareExport closes the share dialog and reports the result. The
-// export runs in the background, so an overlay can be open when it ends.
-// dispatchLifecycleMsg routes the message, so no overlay takes it. The cap
-// note uses the toast, because a running sync owns the status line.
+// finishShareExport reports the result of a share export. The export runs
+// in the background, so an overlay can be open when it ends.
+// dispatchLifecycleMsg routes the message, so no overlay takes it and an
+// export error is not lost. The success line uses the status line, not the
+// toast, so it never replaces an undo toast. A running sync owns the status
+// line, so the success line stays off during a sync.
 func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
 	m.shareOpen = false
 	if msg.Err != nil {
 		m.err = msg.Err
 		return m, nil
 	}
-	if msg.Capped {
-		return m, m.toast.Notice(shareCappedNote)
+	if m.syncing {
+		return m, nil
 	}
-	return m, nil
+	m.syncStatus = "Exported availability to " + msg.Path
+	m.statusToken++
+	return m, m.expireStatusAfter(shareStatusDelay, m.statusToken)
 }
+
+// shareStatusDelay is the time that the success line of a share export
+// stays in the status line. The calendar export uses the same time.
+const shareStatusDelay = 10 * time.Second

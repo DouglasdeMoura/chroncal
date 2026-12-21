@@ -6,6 +6,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/sharefreebusy"
 )
 
 // ShareExportRequestedMsg asks for a local share export.
@@ -21,12 +23,10 @@ type ShareExportRequestedMsg struct {
 }
 
 // ShareExportDoneMsg reports a share export result.
-// Err is nil on success. Capped is true when the export cut the range
-// to 31 days (sharefreebusy.CapRange).
+// Err is nil on success.
 type ShareExportDoneMsg struct {
-	Err    error
-	Path   string
-	Capped bool
+	Err  error
+	Path string
 }
 
 // ShareDialogClosedMsg closes the share dialog.
@@ -35,9 +35,22 @@ type ShareDialogClosedMsg struct{}
 // ShareAvailabilityMsg opens the share dialog.
 type ShareAvailabilityMsg struct{}
 
+// Form item indexes of the share dialog.
+const (
+	shareFromIdx = iota
+	shareToIdx
+	shareNoteIdx
+	shareWorkIdx
+	shareCalIdx
+	sharePathIdx
+)
+
 // ShareDialogModel shows local share fields.
 type ShareDialogModel struct {
 	form Form
+	// note shows the range limit under the range fields. It is empty
+	// while the range fits the limit.
+	note *StaticField
 }
 
 // NewShareDialogModel builds a local share dialog.
@@ -57,28 +70,63 @@ func NewShareDialogModel(theme Theme) ShareDialogModel {
 	pathField := NewTextField("File path (.ics)")
 	pathField.SetCharLimit(0)
 	workField := NewCheckboxField("Work hours", true)
+	styles := DefaultFormStyles()
+	note := NewStaticField("", func(s string) string { return styles.Note.Render(s) })
 
-	form := NewForm("Export", DefaultFormStyles(), FormItem{Field: fromField}, FormItem{Field: toField}, FormItem{Field: workField}, FormItem{Field: calField}, FormItem{Field: pathField})
+	form := NewForm("Export", styles, FormItem{Field: fromField}, FormItem{Field: toField}, FormItem{Field: note}, FormItem{Field: workField}, FormItem{Field: calField}, FormItem{Field: pathField})
 	form.SetActionButton("Cancel", Button, func() tea.Msg { return ShareDialogClosedMsg{} })
 	form.OnSubmit(func(f *Form) tea.Cmd {
 		return func() tea.Msg {
-			return ShareExportRequestedMsg{From: parseShareTime(stringFieldAt(f, 0)), To: parseShareTime(stringFieldAt(f, 1)), WorkHours: boolFieldAt(f, 2), Calendars: strings.TrimSpace(stringFieldAt(f, 3)), Path: strings.TrimSpace(stringFieldAt(f, 4))}
+			return ShareExportRequestedMsg{From: parseShareTime(stringFieldAt(f, shareFromIdx)), To: parseShareTime(stringFieldAt(f, shareToIdx)), WorkHours: boolFieldAt(f, shareWorkIdx), Calendars: strings.TrimSpace(stringFieldAt(f, shareCalIdx)), Path: strings.TrimSpace(stringFieldAt(f, sharePathIdx))}
 		}
 	})
-	return ShareDialogModel{form: form}
+	m := ShareDialogModel{form: form, note: note}
+	m.refreshNote()
+	return m
+}
+
+// refreshNote sets the range note from the From and To fields. The export
+// keeps the first sharefreebusy.MaxRangeDays days of a longer range, so the
+// note tells the user before the export. It is information, not an error.
+func (m ShareDialogModel) refreshNote() {
+	from := parseShareTime(stringFieldAt(&m.form, shareFromIdx))
+	to := parseShareTime(stringFieldAt(&m.form, shareToIdx))
+	m.note.SetValue(shareRangeNote(from, to))
+}
+
+// shareRangeNote returns the note for a range longer than the export
+// limit. It returns empty for a range that fits, and for a range that
+// does not parse. The note names the exact window that the export keeps.
+func shareRangeNote(from, to time.Time) string {
+	if from.IsZero() || to.IsZero() {
+		return ""
+	}
+	start, end, capped := sharefreebusy.CapRange(from, to)
+	if !capped {
+		return ""
+	}
+	layout := "Jan 2 15:04"
+	if start.Year() != end.Year() {
+		layout = "Jan 2, 2006 15:04"
+	}
+	return fmt.Sprintf("Shares the first %d days (%s – %s)",
+		sharefreebusy.MaxRangeDays, start.Format(layout), end.Format(layout))
 }
 
 func (m ShareDialogModel) SetSize(w, h int) ShareDialogModel {
 	return m
 }
 
+// BoxSize returns the overlay box. The height holds the range note row,
+// so the button row stays inside the box.
 func (m ShareDialogModel) BoxSize() (int, int) {
-	return 72, 14
+	return 72, 15
 }
 
 func (m ShareDialogModel) Update(msg tea.Msg) (ShareDialogModel, tea.Cmd) {
 	var cmd tea.Cmd
 	m.form, cmd = m.form.Update(msg)
+	m.refreshNote()
 	return m, cmd
 }
 
