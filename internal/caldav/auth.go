@@ -135,9 +135,12 @@ func (c *oauth2HTTPClient) Do(req *http.Request) (*http.Response, error) {
 //   - A refused refresh returns its error on this request and on each later
 //     request, as the expiry path does. The error then shows the user that
 //     the login needs a new sign-in.
-//   - A transient failure sends the stored token, because the token can
-//     still be valid. No later request on this client tries again, so a
-//     slow token endpoint does not hold mu on each request.
+//   - A refusal is a reply of the token endpoint with a status that is not
+//     transient, for example 400 invalid_grant.
+//   - Each other failure sends the stored token, because the token can
+//     still be valid. This includes a transient failure, a reply that does
+//     not parse, and a TLS error. No later request on this client tries
+//     again, so a slow token endpoint does not hold mu on each request.
 //   - A canceled request does not use up the attempt.
 func (c *oauth2HTTPClient) refreshNoExpiry(ctx context.Context) error {
 	if c.noExpiryErr != nil {
@@ -153,8 +156,9 @@ func (c *oauth2HTTPClient) refreshNoExpiry(ctx context.Context) error {
 		c.expiry = newExpiry
 	case ctx.Err() != nil:
 		return err
-	case retry.IsTransient(err), errors.Is(err, errPersistRefresh):
-	default:
+	case retry.StatusCode(err) != 0 && !retry.IsTransient(err):
+		// The token endpoint refused the refresh, for example with
+		// invalid_grant.
 		c.noExpiryErr = err
 		return err
 	}

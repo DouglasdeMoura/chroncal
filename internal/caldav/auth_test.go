@@ -383,6 +383,19 @@ func TestOAuthClientNoExpiryTransientFailureSendsStoredToken(t *testing.T) {
 	h.check(t, 1, "Bearer stale")
 }
 
+// A failure with no HTTP status from the token endpoint, for example a
+// reply that does not parse or a TLS error, is not a refusal. The stored
+// token can still be valid, so the client sends it.
+func TestOAuthClientNoExpiryNonHTTPFailureSendsStoredToken(t *testing.T) {
+	t.Parallel()
+	h := newNoExpiryOAuth(t, func() (time.Time, error) {
+		return time.Time{}, errors.New("parse refresh response: invalid character '<'")
+	})
+	h.do(t)
+	h.do(t)
+	h.check(t, 1, "Bearer stale")
+}
+
 // The server accepted the refresh, so a failed save still sends the new
 // token, and no request refreshes again.
 func TestOAuthClientNoExpiryFailedSaveSendsNewToken(t *testing.T) {
