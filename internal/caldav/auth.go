@@ -52,15 +52,24 @@ func httpClientFromCredential(cred auth.Credential, persist func(auth.Credential
 				if refreshed.RefreshToken != "" {
 					cred.RefreshToken = refreshed.RefreshToken
 				}
-				cred.TokenExpiry = refreshed.Expiry.Format(time.RFC3339)
+				// A reply with no expires_in gives an expiry at the time of
+				// the refresh. Keep that expiry as unknown, or each request
+				// refreshes again.
+				expiry := refreshed.Expiry
+				cred.TokenExpiry = ""
+				if expiry.After(time.Now()) {
+					cred.TokenExpiry = expiry.Format(time.RFC3339)
+				} else {
+					expiry = time.Time{}
+				}
 				if persist != nil {
 					if err := persist(cred); err != nil {
 						// The server accepted the refresh, so the new token
 						// works. Give it back with the error.
-						return refreshed.AccessToken, refreshed.Expiry, fmt.Errorf("%w: %w", errPersistRefresh, err)
+						return refreshed.AccessToken, expiry, fmt.Errorf("%w: %w", errPersistRefresh, err)
 					}
 				}
-				return refreshed.AccessToken, refreshed.Expiry, nil
+				return refreshed.AccessToken, expiry, nil
 			}
 		}
 		return httpClient, nil
