@@ -902,6 +902,45 @@ func TestCalendarDiscoveryBlockedByOAuthPending(t *testing.T) {
 			if !ok || !strings.Contains(form.testStatus, discoveryBlockedText) {
 				t.Fatal("blocked Add Account shows no message on the form")
 			}
+
+			// The re-authentication ends. The next submit starts and
+			// removes the message.
+			m.oauthPending = false
+			updated, cmd = m.Update(CalendarDiscoveryRequestedMsg{
+				ServerURL:         "https://example.com/dav",
+				Username:          "me@example.com",
+				AuthType:          authType,
+				Secret:            "secret",
+				OAuthClientID:     "client",
+				OAuthClientSecret: "client-secret",
+			})
+			m = updated.(Model)
+			if cmd == nil {
+				t.Fatal("discovery did not start after the re-authentication ended")
+			}
+			if form, ok := m.calendarManager.CalendarForm(); ok && form.testStatus != "" {
+				t.Fatalf("accepted Add Account keeps the old message %q", form.testStatus)
+			}
 		})
+	}
+}
+
+// TestCalendarDiscoverySecondSubmitShowsNoMessage checks that a second
+// Enter during the own Add Account discovery shows no blocked message.
+func TestCalendarDiscoverySecondSubmitShowsNoMessage(t *testing.T) {
+	m := NewModel(nil, "")
+	m.calendarManager = m.calendarManager.OpenAccountConnection()
+	m.calendarManagerOpen = true
+	m.syncing = true
+
+	updated, cmd := m.Update(CalendarDiscoveryRequestedMsg{
+		ServerURL: "https://example.com/dav", Username: "me", AuthType: "basic", Secret: "secret",
+	})
+	m = updated.(Model)
+	if cmd != nil {
+		t.Fatal("second submit started a discovery")
+	}
+	if form, ok := m.calendarManager.CalendarForm(); !ok || form.testStatus != "" {
+		t.Fatalf("second submit shows %q", form.testStatus)
 	}
 }
