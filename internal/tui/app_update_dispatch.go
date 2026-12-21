@@ -91,7 +91,9 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.shareOpen = false
 		if msg.Err != nil {
 			m.err = msg.Err
-		} else if msg.Capped {
+		} else if msg.Capped && !m.syncing {
+			// A running sync owns the status line, so the note does not
+			// replace it (the same rule as handleOpportunisticPushFinished).
 			m.statusToken++
 			m.syncStatus = "Range capped to 31 days"
 			return m, m.expireStatusAfter(6*time.Second, m.statusToken)
