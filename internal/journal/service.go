@@ -453,9 +453,13 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Journal, err
 
 	// The EXDATE list of the master before the write. A pull or an import
 	// that changes the list drops the provenance of the deletes (issue #86).
-	prevExdates, err := masterExdatesTx(ctx, qtx, p.UID, p.RecurrenceID)
-	if err != nil {
-		return Journal{}, err
+	var prevExdates string
+	var hadMaster bool
+	if p.RecurrenceID == "" {
+		prevExdates, hadMaster, err = masterExdatesTx(ctx, qtx, p.UID)
+		if err != nil {
+			return Journal{}, err
+		}
 	}
 
 	r, err := qtx.UpsertJournalByUID(ctx, storage.UpsertJournalByUIDParams{
@@ -481,8 +485,9 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Journal, err
 	// Each EXDATE of a changed list comes from the server or the import.
 	// A restore must never strip it, so no delete of the UID owns an EXDATE
 	// after the write. A list with the same instants keeps the provenance:
-	// the server echoes the EXDATE of a pushed delete.
-	if prevExdates != nil && !softdelete.SameExdateSet(*prevExdates, storage.NullableToString(r.Exdates)) {
+	// the server echoes the EXDATE of a pushed delete. A new master drops
+	// the rows that a purge of the old master left.
+	if p.RecurrenceID == "" && (!hadMaster || !softdelete.SameExdateSet(prevExdates, storage.NullableToString(r.Exdates))) {
 		if err := qtx.DeleteJournalExdateDeletesOfUID(ctx, r.Uid); err != nil {
 			return Journal{}, fmt.Errorf("clear exdate provenance: %w", err)
 		}
@@ -504,23 +509,18 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Journal, err
 }
 
 // masterExdatesTx reads the EXDATE list of the master of uid, live or in
-// the trash. With no master, the list is empty: a provenance row that a
-// purge of the master left names no EXDATE of a new master. It returns nil
-// for an override write.
-func masterExdatesTx(ctx context.Context, qtx *storage.Queries, uid, recurrenceID string) (*string, error) {
-	if recurrenceID != "" {
-		return nil, nil
-	}
-	exdates := ""
+// the trash. found is false with no master. A purge of the master leaves
+// the provenance rows of its overrides, so a new master drops them.
+func masterExdatesTx(ctx context.Context, qtx *storage.Queries, uid string) (exdates string, found bool, err error) {
 	master, err := qtx.GetJournalByUIDIncludingDeleted(ctx, uid)
-	found, err := storage.Found(err)
+	found, err = storage.Found(err)
 	if err != nil {
-		return nil, fmt.Errorf("get master: %w", err)
+		return "", false, fmt.Errorf("get master: %w", err)
 	}
-	if found {
-		exdates = storage.NullableToString(master.Exdates)
+	if !found {
+		return "", false, nil
 	}
-	return &exdates, nil
+	return storage.NullableToString(master.Exdates), true, nil
 }
 
 // ListOverridesByUID returns all override instances for a given UID.

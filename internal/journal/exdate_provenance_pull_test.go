@@ -170,3 +170,44 @@ func TestUpsertNewMasterDropsStaleProvenance(t *testing.T) {
 		t.Fatalf("master ExDates = %q: the restore stripped the server EXDATE of %s", got.ExDates, provSlot)
 	}
 }
+
+// TestUpsertNewMasterWithNoExdatesDropsStaleProvenance: a pull writes a new
+// master with no EXDATE after a purge of the master. The user then adds the
+// EXDATE of the slot by hand. The restore of the old override keeps it.
+func TestUpsertNewMasterWithNoExdatesDropsStaleProvenance(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	uid, overrideID := seedDeletedOccurrence(t, svc)
+
+	old, err := svc.GetByUID(ctx, uid)
+	if err != nil {
+		t.Fatalf("get master: %v", err)
+	}
+	if err := svc.DeleteSeries(ctx, uid); err != nil {
+		t.Fatalf("DeleteSeries: %v", err)
+	}
+	if err := svc.PurgeByID(ctx, old.ID); err != nil {
+		t.Fatalf("PurgeByID master: %v", err)
+	}
+	p := provMasterParams("")
+	master, err := svc.UpsertByUID(ctx, p)
+	if err != nil {
+		t.Fatalf("pull master: %v", err)
+	}
+	if _, err := svc.Update(ctx, master.ID, UpdateParams{
+		Summary: p.Summary, StartDate: p.StartDate, RecurrenceRule: p.RecurrenceRule,
+		CalendarID: 1, ExDates: provSlot,
+	}); err != nil {
+		t.Fatalf("add EXDATE: %v", err)
+	}
+	if err := svc.RestoreByID(ctx, overrideID); err != nil {
+		t.Fatalf("RestoreByID: %v", err)
+	}
+	got, err := svc.GetByUID(ctx, uid)
+	if err != nil {
+		t.Fatalf("get master: %v", err)
+	}
+	if !timeListHolds(got.ExDates, provSlot) {
+		t.Fatalf("master ExDates = %q: the restore stripped the EXDATE of the user at %s", got.ExDates, provSlot)
+	}
+}
