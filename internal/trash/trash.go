@@ -10,6 +10,7 @@ package trash
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -192,10 +193,10 @@ func SortNewestFirst(entries []Entry) {
 // ErrNotDeleted (event, todo, or journal) when another process restored or
 // purged its row after the read of the trash. event.ErrAlreadyRestored wraps
 // event.ErrNotDeleted, so the same case takes it. RestoreAll does not guess
-// from the error. It
-// reads the trash again after the passes (stillInTrash). An entry that is no
-// longer in the trash counts as restored. An entry that is still there keeps
-// its error.
+// from the error. It reads the trash again after the passes (stillInTrash).
+// An entry that is no longer in the trash counts as restored. An entry that
+// is still there keeps its error. A todo or a journal entry counts as restored only when its row
+// is live (isLive). A purged row keeps its error.
 //
 // RestoreAll returns the count of restored entries and the error. Of the
 // errors, a refusal that stopped the passes comes first, then a wait (it
@@ -244,7 +245,14 @@ func (s *Service) RestoreAll(ctx context.Context, entries []Entry) (int, error) 
 			return restored, err
 		}
 		for i, e := range gone {
-			if inTrash[trashKey(e)] {
+			back := !inTrash[trashKey(e)]
+			if back {
+				back, err = s.isLive(ctx, e)
+				if err != nil {
+					return restored, err
+				}
+			}
+			if !back {
 				if goneErr == nil {
 					goneErr = goneErrs[i]
 				}
@@ -261,6 +269,28 @@ func (s *Service) RestoreAll(ctx context.Context, entries []Entry) (int, error) 
 	default:
 		return restored, goneErr
 	}
+}
+
+// isLive reports whether the row of a todo or a journal entry is live. A
+// row that another process purged is not live, so RestoreAll keeps its
+// error. An event entry gives true: the event rule stays as before.
+func (s *Service) isLive(ctx context.Context, e Entry) (bool, error) {
+	var err error
+	switch e.Kind {
+	case KindTodo:
+		_, err = s.todos.Get(ctx, e.ID)
+	case KindJournal:
+		_, err = s.journals.Get(ctx, e.ID)
+	default:
+		return true, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the row again: %w", err)
+	}
+	return true, nil
 }
 
 // entryKey names one trash entry: its kind and its ID.

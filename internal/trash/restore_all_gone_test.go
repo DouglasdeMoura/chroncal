@@ -2,6 +2,7 @@ package trash
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/douglasdemoura/chroncal/internal/event"
@@ -94,5 +95,60 @@ func TestRestoreAllSkipsGoneTodoAndJournalEntries(t *testing.T) {
 				t.Fatalf("B is not live after RestoreAll: %v", err)
 			}
 		})
+	}
+}
+
+// TestRestoreAllKeepsErrorOfPurgedEntry checks that RestoreAll does not count
+// a todo or a journal that another process purged as restored. RestoreAll
+// restores the other entries and returns the ErrNotDeleted of the purged
+// entry.
+func TestRestoreAllKeepsErrorOfPurgedEntry(t *testing.T) {
+	db, q := testutil.NewTestDB(t)
+	todos := todo.NewService(db, q)
+	journals := journal.NewService(db, q)
+	svc := NewService(event.NewService(db, q), todos, journals)
+	ctx := context.Background()
+
+	td, err := todos.Create(ctx, todo.CreateParams{CalendarID: 1, Summary: "T"})
+	if err != nil {
+		t.Fatalf("create todo: %v", err)
+	}
+	j, err := journals.Create(ctx, journal.CreateParams{CalendarID: 1, Summary: "J", StartDate: "2026-05-03"})
+	if err != nil {
+		t.Fatalf("create journal: %v", err)
+	}
+	keep, err := todos.Create(ctx, todo.CreateParams{CalendarID: 1, Summary: "K"})
+	if err != nil {
+		t.Fatalf("create todo: %v", err)
+	}
+	for _, id := range []int64{td.ID, keep.ID} {
+		if err := todos.Delete(ctx, id); err != nil {
+			t.Fatalf("delete todo %d: %v", id, err)
+		}
+	}
+	if err := journals.Delete(ctx, j.ID); err != nil {
+		t.Fatalf("delete journal: %v", err)
+	}
+	entries, err := svc.List(ctx, 1)
+	if err != nil || len(entries) != 3 {
+		t.Fatalf("List = %+v, %v; want 3 entries", entries, err)
+	}
+	// Another process purges the todo T and the journal J after the read
+	// of the trash.
+	if err := todos.PurgeByID(ctx, td.ID); err != nil {
+		t.Fatalf("purge todo: %v", err)
+	}
+	if err := journals.PurgeByID(ctx, j.ID); err != nil {
+		t.Fatalf("purge journal: %v", err)
+	}
+	n, err := svc.RestoreAll(ctx, entries)
+	if n != 1 {
+		t.Fatalf("RestoreAll = %d, %v; want 1", n, err)
+	}
+	if !errors.Is(err, todo.ErrNotDeleted) && !errors.Is(err, journal.ErrNotDeleted) {
+		t.Fatalf("RestoreAll error = %v; want the ErrNotDeleted of a purged entry", err)
+	}
+	if _, err := todos.Get(ctx, keep.ID); err != nil {
+		t.Fatalf("K is not live after RestoreAll: %v", err)
 	}
 }
