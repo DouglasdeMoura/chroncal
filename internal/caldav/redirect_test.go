@@ -227,6 +227,7 @@ func TestCheckRedirectScheme(t *testing.T) {
 	}{
 		{"HTTPS to HTTP", []string{"https://caldav.example.com/a/", "http://caldav.example.com/b/"}, true},
 		{"HTTPS to HTTPS to HTTP", []string{"https://caldav.example.com/a/", "https://caldav.example.com/b/", "http://caldav.example.com/c/"}, true},
+		{"HTTP to HTTPS to HTTP", []string{"http://caldav.example.com/a/", "https://caldav.example.com/b/", "http://caldav.example.com/c/"}, true},
 		{"upper-case scheme", []string{"HTTPS://caldav.example.com/a/", "HTTP://caldav.example.com/b/"}, true},
 		{"HTTP to HTTPS", []string{"http://caldav.example.com/a/", "https://caldav.example.com/b/"}, false},
 		{"HTTPS to HTTPS", []string{"https://caldav.example.com/a/", "https://caldav.example.com/b/"}, false},
