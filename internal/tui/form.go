@@ -186,7 +186,7 @@ func NewForm(submitLabel string, styles FormStyles, items ...FormItem) Form {
 }
 
 func (f Form) Init() tea.Cmd {
-	if f.focused < len(f.items) {
+	if f.onField() {
 		return f.items[f.focused].Field.Focus()
 	}
 	return nil
@@ -206,7 +206,7 @@ func (f Form) Update(msg tea.Msg) (Form, tea.Cmd) {
 	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, formKeys.ShiftTab):
-			if f.focused < len(f.items) {
+			if f.onField() {
 				if sf, ok := f.items[f.focused].Field.(subFocuser); ok {
 					if consumed, cmd := sf.SubFocusPrev(); consumed {
 						return f, cmd
@@ -215,7 +215,7 @@ func (f Form) Update(msg tea.Msg) (Form, tea.Cmd) {
 			}
 			return f.focusPrev()
 		case key.Matches(msg, formKeys.Tab):
-			if f.focused < len(f.items) {
+			if f.onField() {
 				if sf, ok := f.items[f.focused].Field.(subFocuser); ok {
 					if consumed, cmd := sf.SubFocusNext(); consumed {
 						return f, cmd
@@ -251,7 +251,7 @@ func (f Form) Update(msg tea.Msg) (Form, tea.Cmd) {
 		}
 	}
 
-	if f.focused < len(f.items) {
+	if f.onField() {
 		_, isKey := msg.(tea.KeyPressMsg)
 		_, isPaste := msg.(tea.PasteMsg)
 		if isKey {
@@ -486,7 +486,7 @@ func (f Form) ButtonRowView() string {
 // buttons. Otherwise a move to the button row would yank the body back
 // to line 0.
 func (f Form) FocusedLine() int {
-	if f.focused >= len(f.items) {
+	if !f.onField() {
 		return -1
 	}
 	parts := f.fieldParts()
@@ -728,7 +728,7 @@ func (f Form) FocusCancel() Form {
 // focusedUsesVerticalKeys reports whether the focused field claims the up and
 // down keys. A button slot never claims them, so the focus always moves.
 func (f Form) focusedUsesVerticalKeys() bool {
-	if f.focused < 0 || f.focused >= len(f.items) {
+	if !f.onField() {
 		return false
 	}
 	user, ok := f.items[f.focused].Field.(verticalKeyUser)
@@ -757,14 +757,20 @@ func (f Form) Blur() Form {
 	return f
 }
 
+// onField reports whether the focus is on a field. A button slot and the
+// blurred state of Blur (-1) hold no field.
+func (f Form) onField() bool {
+	return f.focused >= 0 && f.focused < len(f.items)
+}
+
 func (f Form) blurCurrent() {
-	if f.focused >= 0 && f.focused < len(f.items) {
+	if f.onField() {
 		f.items[f.focused].Field.Blur()
 	}
 }
 
 func (f Form) focusCurrent() tea.Cmd {
-	if f.focused >= 0 && f.focused < len(f.items) {
+	if f.onField() {
 		return f.items[f.focused].Field.Focus()
 	}
 	return nil
@@ -792,7 +798,7 @@ func (f Form) skipToFocusable(dir int) (Form, tea.Cmd) {
 
 func (f Form) handleEnter() (Form, tea.Cmd) {
 	switch {
-	case f.focused < len(f.items):
+	case f.onField():
 		// CheckboxField: Enter toggles.
 		if cb, ok := f.items[f.focused].Field.(*CheckboxField); ok {
 			cb.Toggle()

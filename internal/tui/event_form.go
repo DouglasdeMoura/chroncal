@@ -396,7 +396,7 @@ func (m *EventFormModel) syncFromForm() {
 			focused = 0
 		}
 		m.form.focused = focused
-		if m.form.focused < len(m.form.items) && !m.form.items[m.form.focused].Field.IsFocusable() {
+		if m.form.onField() && !m.form.items[m.form.focused].Field.IsFocusable() {
 			m.form, _ = m.form.skipToFocusable(1)
 		}
 	}
