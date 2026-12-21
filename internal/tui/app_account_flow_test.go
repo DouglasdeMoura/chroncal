@@ -880,6 +880,8 @@ func TestCalendarDiscoveryBlockedByOAuthPending(t *testing.T) {
 			m := NewModel(nil, "")
 			m.oauthPending = true
 			m.oauthPurpose = oauthFlowPurpose{accountID: 7, accountName: "Work"}
+			m.calendarManager = m.calendarManager.OpenAccountConnection()
+			m.calendarManagerOpen = true
 
 			updated, cmd := m.Update(CalendarDiscoveryRequestedMsg{
 				ServerURL:         "https://example.com/dav",
@@ -895,6 +897,10 @@ func TestCalendarDiscoveryBlockedByOAuthPending(t *testing.T) {
 			}
 			if !m.oauthPending || m.oauthPurpose.calendarDiscovery || m.oauthPurpose.accountID != 7 {
 				t.Fatalf("re-authentication state changed: pending=%v purpose=%+v", m.oauthPending, m.oauthPurpose)
+			}
+			form, ok := m.calendarManager.CalendarForm()
+			if !ok || !strings.Contains(form.testStatus, discoveryBlockedText) {
+				t.Fatal("blocked Add Account shows no message on the form")
 			}
 		})
 	}
