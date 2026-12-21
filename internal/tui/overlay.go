@@ -54,47 +54,56 @@ func passUnlessKeyOrClick(msg tea.Msg) bool {
 	}
 }
 
-func passPaletteHost(msg tea.Msg) bool {
+// passHostBackground reports whether msg is a message of the host that every
+// overlay with a host filter must pass. These are the timer ticks of the
+// toast, the status line, and the sync spinner, and the terminal messages.
+// An overlay that keeps one of these ticks stops its timer. The toast or the
+// status line then stays on the screen until the next one replaces it.
+// Each host filter calls this helper, so a new filter cannot forget a tick.
+func passHostBackground(msg tea.Msg) bool {
 	switch msg.(type) {
-	case PaletteSelectedMsg, PaletteClosedMsg,
-		tea.BackgroundColorMsg, tea.WindowSizeMsg,
-		spinner.TickMsg:
+	case syncStatusExpiredMsg, toastTickMsg, spinner.TickMsg,
+		tea.BackgroundColorMsg, tea.WindowSizeMsg:
 		return true
 	default:
 		return false
+	}
+}
+
+func passPaletteHost(msg tea.Msg) bool {
+	switch msg.(type) {
+	case PaletteSelectedMsg, PaletteClosedMsg:
+		return true
+	default:
+		return passHostBackground(msg)
 	}
 }
 
 func passOAuthConfigHost(msg tea.Msg) bool {
 	switch msg.(type) {
-	case AccountOAuthConfigSubmittedMsg, AccountOAuthConfigClosedMsg,
-		syncStatusExpiredMsg, toastTickMsg, spinner.TickMsg,
-		tea.BackgroundColorMsg, tea.WindowSizeMsg:
+	case AccountOAuthConfigSubmittedMsg, AccountOAuthConfigClosedMsg:
 		return true
 	default:
-		return false
+		return passHostBackground(msg)
 	}
 }
 
 func passCredentialsHost(msg tea.Msg) bool {
 	switch msg.(type) {
-	case AccountCredentialsUpdateSubmittedMsg, AccountCredentialsUpdateClosedMsg,
-		syncStatusExpiredMsg, toastTickMsg, spinner.TickMsg,
-		tea.BackgroundColorMsg, tea.WindowSizeMsg:
+	case AccountCredentialsUpdateSubmittedMsg, AccountCredentialsUpdateClosedMsg:
 		return true
 	default:
-		return false
+		return passHostBackground(msg)
 	}
 }
 
 func passRenameHost(msg tea.Msg) bool {
 	switch msg.(type) {
 	case AccountRenameRequestedMsg, accountRenameCancelledMsg,
-		accountRenameFinishedMsg, syncStatusExpiredMsg, toastTickMsg, spinner.TickMsg,
-		tea.BackgroundColorMsg, tea.WindowSizeMsg:
+		accountRenameFinishedMsg:
 		return true
 	default:
-		return false
+		return passHostBackground(msg)
 	}
 }
 
@@ -118,26 +127,22 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 		accountDiscoveryReadyMsg, accountImportFinishedMsg, accountSelectionFinishedMsg,
 		calendarDiscoveryDiscardedMsg,
 		calendarDeleteCountMsg,
-		tea.BackgroundColorMsg, tea.WindowSizeMsg,
 		eventsLoadedMsg, calendarsLoadedMsg,
-		calendarMutationDoneMsg,
-		toastTickMsg, spinner.TickMsg, syncStatusExpiredMsg:
+		calendarMutationDoneMsg:
 		return true
 	default:
-		return false
+		return passHostBackground(msg)
 	}
 }
 
 func passFormHost(msg tea.Msg) bool {
 	switch msg.(type) {
 	case EventFormSaveMsg, EventFormClosedMsg,
-		tea.BackgroundColorMsg, tea.WindowSizeMsg,
 		eventsLoadedMsg, calendarsLoadedMsg,
-		eventCreatedMsg, eventUpdatedMsg,
-		spinner.TickMsg:
+		eventCreatedMsg, eventUpdatedMsg:
 		return true
 	default:
-		return false
+		return passHostBackground(msg)
 	}
 }
 
