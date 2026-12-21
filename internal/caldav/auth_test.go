@@ -287,3 +287,79 @@ func TestHTTPClientFromCredential_AccessTokenIgnoresThePasswordCommand(t *testin
 		t.Fatalf("client type = %T, want *oauth2HTTPClient", httpClient)
 	}
 }
+
+// noExpiryOAuth holds a client with a token of unknown age, the server URL,
+// the Authorization header of each request, and the count of refreshes.
+type noExpiryOAuth struct {
+	client    *oauth2HTTPClient
+	url       string
+	seen      []string
+	refreshes int
+}
+
+// newNoExpiryOAuth returns a client with a token of unknown age. Each
+// refresh gives the token "fresh" and the expiry that next gives.
+func newNoExpiryOAuth(t *testing.T, next func() time.Time) *noExpiryOAuth {
+	t.Helper()
+	h := &noExpiryOAuth{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.seen = append(h.seen, r.Header.Get("Authorization"))
+		_, _ = io.WriteString(w, "ok")
+	}))
+	t.Cleanup(srv.Close)
+	h.url = srv.URL
+	h.client = &oauth2HTTPClient{
+		inner:       srv.Client(),
+		accessToken: "stale",
+		refreshFn: func(context.Context) (string, time.Time, error) {
+			h.refreshes++
+			return "fresh", next(), nil
+		},
+	}
+	return h
+}
+
+func (h *noExpiryOAuth) do(t *testing.T) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, h.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	_ = resp.Body.Close()
+}
+
+func (h *noExpiryOAuth) check(t *testing.T, wantRefreshes int) {
+	t.Helper()
+	if h.refreshes != wantRefreshes {
+		t.Fatalf("refreshes = %d, want %d", h.refreshes, wantRefreshes)
+	}
+	for i, got := range h.seen {
+		if got != "Bearer fresh" {
+			t.Fatalf("request %d Authorization = %q, want Bearer fresh", i, got)
+		}
+	}
+}
+
+// A token with no expiry has an unknown age. The first request refreshes
+// it, and the next request uses the expiry of the refresh.
+func TestOAuthClientRefreshesWithNoExpiry(t *testing.T) {
+	t.Parallel()
+	h := newNoExpiryOAuth(t, func() time.Time { return time.Now().Add(time.Hour) })
+	h.do(t)
+	h.do(t)
+	h.check(t, 1)
+}
+
+// A refresh that gives no expiry too must not refresh again on each request.
+func TestOAuthClientNoExpiryAfterRefreshDoesNotRefreshAgain(t *testing.T) {
+	t.Parallel()
+	h := newNoExpiryOAuth(t, func() time.Time { return time.Time{} })
+	h.do(t)
+	h.do(t)
+	h.do(t)
+	h.check(t, 1)
+}

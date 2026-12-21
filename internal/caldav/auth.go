@@ -76,16 +76,37 @@ type oauth2HTTPClient struct {
 	accessToken string
 	expiry      time.Time
 	refreshFn   func(ctx context.Context) (string, time.Time, error)
-	mu          sync.Mutex
+	// refreshed records a successful refresh. A token with no expiry then
+	// refreshes once only, even when the refresh gives no expiry too.
+	refreshed bool
+	mu        sync.Mutex
+}
+
+// needsRefresh reports whether the next request must refresh the token.
+// The caller holds mu.
+//
+// A token with no expiry refreshes once. The stored credential can lack
+// the expiry, and the age of the token is then unknown. Without the
+// refresh, the client sends the token until it fails, and it never gets a
+// new token, because nothing refreshes the token after a 401.
+func (c *oauth2HTTPClient) needsRefresh() bool {
+	if c.refreshFn == nil {
+		return false
+	}
+	if c.expiry.IsZero() {
+		return !c.refreshed
+	}
+	return time.Now().After(c.expiry.Add(-30 * time.Second))
 }
 
 func (c *oauth2HTTPClient) Do(req *http.Request) (*http.Response, error) {
 	c.mu.Lock()
-	if c.refreshFn != nil && !c.expiry.IsZero() && time.Now().After(c.expiry.Add(-30*time.Second)) {
+	if c.needsRefresh() {
 		newToken, newExpiry, err := c.refreshFn(req.Context())
 		if err == nil {
 			c.accessToken = newToken
 			c.expiry = newExpiry
+			c.refreshed = true
 		} else if !retry.IsTransient(err) {
 			// Non-transient refresh failure (e.g. revoked token): fail fast
 			// rather than sending a doomed request with a stale token.
