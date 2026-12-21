@@ -298,8 +298,9 @@ type noExpiryOAuth struct {
 }
 
 // newNoExpiryOAuth returns a client with a token of unknown age. Each
-// refresh gives the token "fresh" and the expiry that next gives.
-func newNoExpiryOAuth(t *testing.T, next func() time.Time) *noExpiryOAuth {
+// refresh gives the token "fresh" and the expiry that next gives, or the
+// error that next gives.
+func newNoExpiryOAuth(t *testing.T, next func() (time.Time, error)) *noExpiryOAuth {
 	t.Helper()
 	h := &noExpiryOAuth{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -313,7 +314,11 @@ func newNoExpiryOAuth(t *testing.T, next func() time.Time) *noExpiryOAuth {
 		accessToken: "stale",
 		refreshFn: func(context.Context) (string, time.Time, error) {
 			h.refreshes++
-			return "fresh", next(), nil
+			expiry, err := next()
+			if err != nil {
+				return "", time.Time{}, err
+			}
+			return "fresh", expiry, nil
 		},
 	}
 	return h
@@ -332,14 +337,14 @@ func (h *noExpiryOAuth) do(t *testing.T) {
 	_ = resp.Body.Close()
 }
 
-func (h *noExpiryOAuth) check(t *testing.T, wantRefreshes int) {
+func (h *noExpiryOAuth) check(t *testing.T, wantRefreshes int, wantAuth string) {
 	t.Helper()
 	if h.refreshes != wantRefreshes {
 		t.Fatalf("refreshes = %d, want %d", h.refreshes, wantRefreshes)
 	}
 	for i, got := range h.seen {
-		if got != "Bearer fresh" {
-			t.Fatalf("request %d Authorization = %q, want Bearer fresh", i, got)
+		if got != wantAuth {
+			t.Fatalf("request %d Authorization = %q, want %q", i, got, wantAuth)
 		}
 	}
 }
@@ -348,18 +353,36 @@ func (h *noExpiryOAuth) check(t *testing.T, wantRefreshes int) {
 // it, and the next request uses the expiry of the refresh.
 func TestOAuthClientRefreshesWithNoExpiry(t *testing.T) {
 	t.Parallel()
-	h := newNoExpiryOAuth(t, func() time.Time { return time.Now().Add(time.Hour) })
+	h := newNoExpiryOAuth(t, func() (time.Time, error) { return time.Now().Add(time.Hour), nil })
 	h.do(t)
 	h.do(t)
-	h.check(t, 1)
+	h.check(t, 1, "Bearer fresh")
 }
 
 // A refresh that gives no expiry too must not refresh again on each request.
 func TestOAuthClientNoExpiryAfterRefreshDoesNotRefreshAgain(t *testing.T) {
 	t.Parallel()
-	h := newNoExpiryOAuth(t, func() time.Time { return time.Time{} })
+	h := newNoExpiryOAuth(t, func() (time.Time, error) { return time.Time{}, nil })
 	h.do(t)
 	h.do(t)
 	h.do(t)
-	h.check(t, 1)
+	h.check(t, 1, "Bearer fresh")
+}
+
+// A token with no expiry can still be valid. A refused or a transient
+// refresh failure sends the stored token, and no request tries again.
+func TestOAuthClientNoExpiryRefreshFailureSendsStoredToken(t *testing.T) {
+	t.Parallel()
+	for name, refreshErr := range map[string]error{
+		"refused":   errors.New("token refresh failed (400): invalid_client"),
+		"transient": retry.NewHTTPError(503, errors.New("token refresh failed (503)")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newNoExpiryOAuth(t, func() (time.Time, error) { return time.Time{}, refreshErr })
+			h.do(t)
+			h.do(t)
+			h.check(t, 1, "Bearer stale")
+		})
+	}
 }
