@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,18 +16,24 @@ import (
 // handleShareExport validates and exports share files.
 func (m Model) handleShareExport(msg ShareExportRequestedMsg) (tea.Model, tea.Cmd) {
 	if errText := ValidateShareExport(msg.From, msg.To, msg.Path); errText != "" {
-		m.err = errors.New(errText)
+		m.err = shareInputError(errText)
 		return m, nil
 	}
 	ids, owners, errText := shareCalendarIDsOwners(m, msg.Calendars)
 	if errText != "" {
-		m.err = errors.New(errText)
+		m.err = shareInputError(errText)
 		return m, nil
 	}
 	if _, statErr := os.Stat(msg.Path); statErr == nil && !m.shareOverwrite {
 		m.shareOverwrite = true
-		m.err = errors.New("file exists, press Export again to overwrite")
+		m.err = shareInputError("file exists, press Export again to overwrite")
 		return m, nil
+	}
+	// The input is now good, so an earlier input error of the dialog no
+	// longer applies. Another error stays.
+	var inputErr shareInputError
+	if errors.As(m.err, &inputErr) {
+		m.err = nil
 	}
 	m.shareOverwrite = false
 	m.shareOpen = false
@@ -115,7 +122,9 @@ func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
 	if m.syncing {
 		return m, nil
 	}
-	m.syncStatus = "Exported availability to " + msg.Path
+	// The line names the file only. A long path in the status line pushes
+	// the toast out of the footer.
+	m.syncStatus = "Exported availability to " + filepath.Base(msg.Path)
 	m.statusToken++
 	return m, m.expireStatusAfter(shareStatusDelay, m.statusToken)
 }
@@ -123,3 +132,9 @@ func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
 // shareStatusDelay is the time that the success line of a share export
 // stays in the status line. The calendar export uses the same time.
 const shareStatusDelay = 10 * time.Second
+
+// shareInputError is an error in the input of the share dialog. A later
+// export with good input clears it.
+type shareInputError string
+
+func (e shareInputError) Error() string { return string(e) }
