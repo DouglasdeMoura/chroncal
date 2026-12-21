@@ -141,24 +141,30 @@ func (q *Queries) ClearSyncResourceDirtyFlag(ctx context.Context, arg ClearSyncR
 
 const clearSyncResourceDirtyIfRev = `-- name: ClearSyncResourceDirtyIfRev :execrows
 UPDATE sync_resources SET dirty = 0, etag = ?1
-WHERE calendar_id = ?2 AND uid = ?3 AND rev = ?4
+WHERE calendar_id = ?2 AND uid = ?3
+  AND id = ?4 AND rev = ?5
 `
 
 type ClearSyncResourceDirtyIfRevParams struct {
 	Etag       string
 	CalendarID int64
 	Uid        string
+	RowID      int64
 	Rev        int64
 }
 
 // Clear the dirty flag only when rev still has the value that the push read.
 // A local edit after the read bumps rev, and the row then keeps its dirty
-// mark. The organizer gate and the path of a missing local resource use it.
+// mark. The row id must match the row that the push read. A row that a
+// delete removed and an import created again has a new id, and its rev can
+// start at the same value. The organizer gate and the path of a missing
+// local resource use it.
 func (q *Queries) ClearSyncResourceDirtyIfRev(ctx context.Context, arg ClearSyncResourceDirtyIfRevParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, clearSyncResourceDirtyIfRev,
 		arg.Etag,
 		arg.CalendarID,
 		arg.Uid,
+		arg.RowID,
 		arg.Rev,
 	)
 	if err != nil {

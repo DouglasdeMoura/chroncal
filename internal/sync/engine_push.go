@@ -210,6 +210,7 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 				CalendarID: calendarID,
 				Uid:        res.Uid,
 				Etag:       res.Etag,
+				RowID:      res.ID,
 				Rev:        res.Rev,
 			}); err != nil {
 				e.logger.Error("clear non-owned dirty", "uid", res.Uid, "error", err)
@@ -281,6 +282,7 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 					CalendarID: calendarID,
 					Uid:        res.Uid,
 					Etag:       res.Etag,
+					RowID:      res.ID,
 					Rev:        res.Rev,
 				}); cerr != nil {
 					e.logger.Error("clear missing-resource dirty", "uid", res.Uid, "error", cerr)
