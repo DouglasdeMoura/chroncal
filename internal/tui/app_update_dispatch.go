@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"time"
+
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 )
@@ -89,6 +91,10 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.shareOpen = false
 		if msg.Err != nil {
 			m.err = msg.Err
+		} else if msg.Capped {
+			m.statusToken++
+			m.syncStatus = "Range capped to 31 days"
+			return m, m.expireStatusAfter(6*time.Second, m.statusToken)
 		}
 		return m, nil
 
