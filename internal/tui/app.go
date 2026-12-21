@@ -213,15 +213,22 @@ type eventRestoredMsg struct {
 	err   error
 }
 
-// deferredPushMsg fires after the undo window elapses. It signals that any
-// deferred opportunistic delete push for a given (calendar, token) should
-// now run. The token is compared against m.pushDeferralToken. A mismatch
-// means a restore has since cancelled the push.
+// deferredPushMsg fires after the undo window elapses. It signals that the
+// deferred opportunistic delete push of each calendar of the delete should
+// now run. Each token is compared against m.pushDeferralTokens of its
+// calendar. A mismatch means that an undo or a newer delete of that
+// calendar cancelled the push.
 type deferredPushMsg struct {
+	// pushes lists the calendars of the delete in push order: the first
+	// calendar, then the other calendars that the delete wrote.
+	pushes []deferredPush
+}
+
+// deferredPush is one calendar of a deferred push and the token that the
+// delete armed for it.
+type deferredPush struct {
 	calendarID int64
-	// extra lists the other calendars of the same delete.
-	extra []int64
-	token int
+	token      int
 }
 
 // SyncAllRequestedMsg asks the app to sync every connected calendar.
@@ -570,11 +577,11 @@ type Model struct {
 	footer             FooterModel
 	clockTickToken     int
 	clockTickScheduled bool
-	// pushDeferrals counts opportunistic delete pushes currently deferred
-	// waiting for the undo window to expire. The counter exists purely so
-	// the deferred closure can detect that a later restore invalidated it
-	// (pushDeferralToken bumped) and skip pushing.
-	pushDeferralToken int
+	// pushDeferralTokens holds one deferred delete-push token for each
+	// calendar. A delete increments the token of each calendar that it
+	// wrote. An undo increments the tokens of the calendars of its delete
+	// only. The deferred push of another calendar then still runs.
+	pushDeferralTokens map[int64]int
 
 	// undoRestoreInFlight is true between dispatch of an undo restore and the
 	// eventRestoredMsg landing. The restore runs in an async tea.Cmd while
@@ -646,6 +653,7 @@ func newModel(a *app.App, themeName string, configWeekStart time.Weekday) Model 
 		clockTickScheduled: true,
 		oauthFlow:          NewOAuthFlowModel(theme),
 		calendarManager:    NewCalendarManagerModel(nil, hidden, newThemedHelp(theme)),
+		pushDeferralTokens: map[int64]int{},
 	}
 }
 

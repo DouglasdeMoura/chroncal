@@ -248,9 +248,10 @@ func (m Model) interceptGlobalKeys(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	if key.Matches(msg, m.keys.Undo) && m.undoIsAllowed() && (!m.dialogOpen || !m.dialog.UsesKey(msg)) {
 		entry, ok := m.undoStack.Peek()
 		if ok {
-			// Bumping the token invalidates any delete-push that was still
-			// waiting for the 6-second window to elapse.
-			m.pushDeferralToken++
+			// The undo cancels the deferred delete push of the calendars
+			// of this delete. The deferred push of another calendar
+			// still runs when its window ends.
+			m = m.bumpPushDeferral(entry.PushCalendars)
 			m.undoRestoreInFlight = true
 			m.toast.Restoring()
 			meta := entry.Meta

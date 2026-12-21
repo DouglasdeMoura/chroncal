@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -527,30 +528,49 @@ func (m Model) handleEventDeleted(msg eventDeletedMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	}
+	calendars := append([]int64{msg.calendarID}, msg.extraCalendarIDs...)
 	m.undoStack.Push(UndoEntry{
-		Meta:      msg.meta,
-		DeletedAt: time.Now(),
+		Meta:          msg.meta,
+		DeletedAt:     time.Now(),
+		PushCalendars: calendars,
 	})
 	synced := false // opportunistic push hasn't run yet when toast shows
 	toastCmd := m.toast.Deleted(msg.title, synced)
-	m.pushDeferralToken++
-	token := m.pushDeferralToken
-	calID, extra := msg.calendarID, msg.extraCalendarIDs
+	// A newer delete in the same calendar cancels the deferred push of
+	// the older delete. The push of the newer delete sends both.
+	m = m.bumpPushDeferral(calendars)
+	pushes := make([]deferredPush, 0, len(calendars))
+	for _, id := range calendars {
+		pushes = append(pushes, deferredPush{calendarID: id, token: m.pushDeferralTokens[id]})
+	}
 	deferCmd := tea.Tick(ToastAutoDismissDelay, func(time.Time) tea.Msg {
-		return deferredPushMsg{calendarID: calID, extra: extra, token: token}
+		return deferredPushMsg{pushes: pushes}
 	})
 	return m, tea.Batch(m.loadEvents(), toastCmd, deferCmd)
 }
 
-func (m Model) handleDeferredPush(msg deferredPushMsg) (tea.Model, tea.Cmd) {
-	// If a restore bumped the token between the delete and this tick,
-	// the deferred push is stale — drop it.
-	if msg.token != m.pushDeferralToken {
-		return m, nil
+// bumpPushDeferral increments the deferred-push token of each calendar.
+// A deferred push that holds an older token of a calendar does not run.
+func (m Model) bumpPushDeferral(calendars []int64) Model {
+	tokens := make(map[int64]int, len(m.pushDeferralTokens)+len(calendars))
+	maps.Copy(tokens, m.pushDeferralTokens)
+	for _, id := range calendars {
+		tokens[id]++
 	}
-	cmds := []tea.Cmd{m.runOpportunisticPush(msg.calendarID)}
-	for _, id := range msg.extra {
-		cmds = append(cmds, m.runOpportunisticPush(id))
+	m.pushDeferralTokens = tokens
+	return m
+}
+
+func (m Model) handleDeferredPush(msg deferredPushMsg) (tea.Model, tea.Cmd) {
+	// An undo or a newer delete of a calendar increments its token
+	// between the delete and this tick. The deferred push of that calendar
+	// is then stale. The other calendars still push.
+	var cmds []tea.Cmd
+	for _, p := range msg.pushes {
+		if p.token != m.pushDeferralTokens[p.calendarID] {
+			continue
+		}
+		cmds = append(cmds, m.runOpportunisticPush(p.calendarID))
 	}
 	return m, tea.Batch(cmds...)
 }
