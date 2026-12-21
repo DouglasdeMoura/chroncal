@@ -128,6 +128,11 @@ func TestCoverDateBounds(t *testing.T) {
 		if _, hi := CoverDateRange(from, time.Time{}); hi != OpenDateTo {
 			t.Fatalf("CoverDateRange(from, zero) to = %q, want %q", hi, OpenDateTo)
 		}
+		for _, v := range []string{"9999-12-31", "9999-12-31T23:59:59Z"} {
+			if v >= OpenDateTo {
+				t.Fatalf("%q does not sort before OpenDateTo", v)
+			}
+		}
 	})
 }
 

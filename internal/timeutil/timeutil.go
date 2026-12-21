@@ -150,7 +150,8 @@ func InWindow(t time.Time, dateOnly bool, from, to time.Time) bool {
 // CoverDateBounds returns the date text bounds of a query on a column
 // that holds date-only text ("2006-01-02") and RFC 3339 UTC text. The
 // bounds hold CoverWindow(from, to) for both forms of text. A zero bound
-// gives "". The caller then keeps each row with InWindow.
+// gives "" (no bound), as RangeBound does. The caller then keeps each row
+// with InWindow.
 //
 // A date text bound does not cut the RFC 3339 text of its own date:
 // "2026-04-22T01:00:00Z" sorts after "2026-04-22". The lower bound is
@@ -175,10 +176,13 @@ func CoverDateBounds(from, to time.Time) (string, string) {
 }
 
 // Open bounds of a date text query that needs a value for each bound.
-// Each stored date sorts after OpenDateFrom and before OpenDateTo.
+// Each stored date sorts after OpenDateFrom and before OpenDateTo. The
+// fifth character of OpenDateTo is a digit, and the fifth character of a
+// stored date is "-". OpenDateTo therefore sorts after the dates of the
+// year 9999 too.
 const (
 	OpenDateFrom = "0000-01-01"
-	OpenDateTo   = "9999-12-31"
+	OpenDateTo   = "99999"
 )
 
 // CoverDateRange is CoverDateBounds with OpenDateFrom and OpenDateTo for
