@@ -43,9 +43,13 @@ UPDATE sync_resources SET dirty = 0, etag = ? WHERE calendar_id = ? AND uid = ?;
 -- name: ClearSyncResourceDirtyIfRev :execrows
 -- Clear the dirty flag only when rev still has the value that the push read.
 -- A local edit after the read bumps rev, and the row then keeps its dirty
--- mark. The organizer gate and the path of a missing local resource use it.
+-- mark. The row id must match the row that the push read. A row that a
+-- delete removed and an import created again has a new id, and its rev can
+-- start at the same value. The organizer gate and the path of a missing
+-- local resource use it.
 UPDATE sync_resources SET dirty = 0, etag = sqlc.arg(etag)
-WHERE calendar_id = sqlc.arg(calendar_id) AND uid = sqlc.arg(uid) AND rev = sqlc.arg(rev);
+WHERE calendar_id = sqlc.arg(calendar_id) AND uid = sqlc.arg(uid)
+  AND id = sqlc.arg(row_id) AND rev = sqlc.arg(rev);
 
 -- name: FinalizePushedResource :execrows
 -- Records the new server ETag after a successful PUT and optimistically

@@ -27,7 +27,7 @@ func TestClearSyncResourceDirtyIfRevKeepsNewerEdit(t *testing.T) {
 		t.Fatalf("get: %v", err)
 	}
 	n, err := q.ClearSyncResourceDirtyIfRev(ctx, storage.ClearSyncResourceDirtyIfRevParams{
-		CalendarID: 1, Uid: "uid-rev", Etag: "e1", Rev: row.Rev - 1,
+		CalendarID: 1, Uid: "uid-rev", Etag: "e1", RowID: row.ID, Rev: row.Rev - 1,
 	})
 	if err != nil {
 		t.Fatalf("clear: %v", err)
@@ -104,5 +104,61 @@ func TestMissingResourcePushKeepsAConcurrentEdit(t *testing.T) {
 	})
 	if sr.Dirty != 1 {
 		t.Fatalf("dirty = %d, want 1: the push cleared a newer edit", sr.Dirty)
+	}
+}
+
+// TestMissingResourcePushKeepsARecreatedRow pushes a row whose local item is
+// missing. Before the clear, a delete of the sync row and a new import create
+// the row again with the same rev. The clear must not take the new row: it
+// is another row with its own dirty mark.
+func TestMissingResourcePushKeepsARecreatedRow(t *testing.T) {
+	t.Parallel()
+	engine, q, _, calA, _ := newICloudPairEngine(t)
+	ctx := context.Background()
+	evt := createPushedEvent(t, engine, calA)
+	key := storage.GetSyncResourceParams{CalendarID: calA, Uid: evt.UID}
+	if err := q.MarkSyncResourceDirty(ctx, storage.MarkSyncResourceDirtyParams{CalendarID: calA, Uid: evt.UID}); err != nil {
+		t.Fatalf("MarkSyncResourceDirty: %v", err)
+	}
+	old, err := q.GetSyncResource(ctx, key)
+	if err != nil {
+		t.Fatalf("GetSyncResource: %v", err)
+	}
+	called := false
+	engine.testHooks = &engineTestHooks{
+		exportFailure: fmt.Errorf("%w: event uid %s", errResourceMissing, evt.UID),
+		beforeDirtyClear: func() {
+			called = true
+			if err := q.DeleteSyncResource(ctx, storage.DeleteSyncResourceParams{CalendarID: calA, Uid: evt.UID}); err != nil {
+				t.Errorf("DeleteSyncResource: %v", err)
+			}
+			if err := q.UpsertDirtySyncResourceOfCalendar(ctx, storage.UpsertDirtySyncResourceOfCalendarParams{
+				CalendarID: calA, Uid: evt.UID, OwnerType: "event",
+			}); err != nil {
+				t.Errorf("UpsertDirtySyncResourceOfCalendar: %v", err)
+			}
+			// The new row reaches the rev that the push read.
+			if _, err := engine.db.ExecContext(ctx, `UPDATE sync_resources SET rev = ? WHERE calendar_id = ? AND uid = ?`, old.Rev, calA, evt.UID); err != nil {
+				t.Errorf("set rev: %v", err)
+			}
+		},
+	}
+	_, err = engine.PushLocalEdits(ctx, calA)
+	engine.testHooks = nil
+	if err != nil {
+		t.Fatalf("PushLocalEdits: %v", err)
+	}
+	if !called {
+		t.Fatal("the push did not reach the clear of the dirty flag")
+	}
+	sr, err := q.GetSyncResource(ctx, key)
+	if err != nil {
+		t.Fatalf("GetSyncResource: %v", err)
+	}
+	if sr.ID == old.ID {
+		t.Fatal("the hook did not create a new row")
+	}
+	if sr.Dirty != 1 {
+		t.Fatalf("dirty = %d, want 1: the push cleared a row that it did not read", sr.Dirty)
 	}
 }
