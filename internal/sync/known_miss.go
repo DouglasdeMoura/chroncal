@@ -124,7 +124,11 @@ func (k *knownMisses) noteMiss(ctx context.Context, href, uid, reason, etag stri
 	if row.GaveUpAt != nil {
 		return true, false, nil
 	}
-	if row.MissCount < knownMissLimit || !k.spanElapsed(row.FirstMissAt) {
+	elapsed, err := k.spanElapsed(ctx, href, row.FirstMissAt)
+	if err != nil {
+		return false, false, err
+	}
+	if row.MissCount < knownMissLimit || !elapsed {
 		return false, false, nil
 	}
 	now := k.now.Format(time.RFC3339)
@@ -139,13 +143,25 @@ func (k *knownMisses) noteMiss(ctx context.Context, href, uid, reason, etag stri
 	return true, true, nil
 }
 
-// spanElapsed reports whether knownMissMinSpan passed since firstMissAt. A
-// value that does not parse gives no time span to wait for, so the miss
-// count alone decides.
-func (k *knownMisses) spanElapsed(firstMissAt string) bool {
+// spanElapsed reports whether knownMissMinSpan passed since firstMissAt.
+// A value that does not parse cannot prove the span. The insert of the
+// upsert writes the time, but the update keeps the old value, so a bad
+// value stays until a write repairs it. spanElapsed then writes the time
+// of this pull as the new start, so the span starts now. Without the
+// repair, the miss count alone gives up too early. A plain "not elapsed"
+// keeps the row inside the budget forever and withholds the sync-token on
+// each pull.
+func (k *knownMisses) spanElapsed(ctx context.Context, href, firstMissAt string) (bool, error) {
 	first, err := time.Parse(time.RFC3339, firstMissAt)
-	if err != nil {
-		return true
+	if err == nil {
+		return !k.now.Before(first.Add(knownMissMinSpan)), nil
 	}
-	return !k.now.Before(first.Add(knownMissMinSpan))
+	if err := k.q.SetSyncKnownMissFirstMissAt(ctx, storage.SetSyncKnownMissFirstMissAtParams{
+		FirstMissAt: k.now.Format(time.RFC3339),
+		CalendarID:  k.calendarID,
+		Href:        href,
+	}); err != nil {
+		return false, fmt.Errorf("repair known miss first_miss_at: %w", err)
+	}
+	return false, nil
 }
