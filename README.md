@@ -778,7 +778,7 @@ Google limitations:
 chroncal freebusy --calendar NAME --from DATE --to DATE [--remote] [--format {text,ical}]
 ```
 
-Each bound accepts `YYYY-MM-DD`, an RFC 3339 timestamp, or a relative date word. Without `--remote`, `freebusy` computes busy time from local recurring data. With `--remote`, it sends a CalDAV free-busy report to the linked remote calendar.
+Each bound accepts `YYYY-MM-DD`, an RFC 3339 timestamp, or a relative date word. Without `--remote`, `freebusy` computes busy time from local recurring data. With `--remote`, it sends a CalDAV free-busy report to the linked remote calendar. Each period keeps its `FBTYPE`. A `FREE` period from the server shows as `FREE`, not as busy.
 
 ### Alarms
 
