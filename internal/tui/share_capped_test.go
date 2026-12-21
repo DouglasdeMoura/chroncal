@@ -91,3 +91,14 @@ func TestShareExportDoneShowsCappedStatus(t *testing.T) {
 		t.Fatal("failed export: the error is not shown")
 	}
 }
+
+// A capped export that ends during a sync keeps the sync line. The note
+// must not hide the calendar that the sync works on.
+func TestShareExportCappedKeepsSyncLine(t *testing.T) {
+	const line = "Syncing Work…"
+	m := Model{shareOpen: true, syncing: true, syncStatus: line}
+	updated, _ := m.Update(ShareExportDoneMsg{Path: "/tmp/share.ics", Capped: true})
+	if got := updated.(Model).syncStatus; got != line {
+		t.Fatalf("syncStatus = %q, want %q", got, line)
+	}
+}
