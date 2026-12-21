@@ -3,10 +3,12 @@ package caldav
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -369,13 +371,13 @@ func TestOAuthClientNoExpiryAfterRefreshDoesNotRefreshAgain(t *testing.T) {
 	h.check(t, 1, "Bearer fresh")
 }
 
-// A token with no expiry can still be valid. A refused or a transient
-// refresh failure sends the stored token, and no request tries again.
+// A token with no expiry can still be valid. A transient refresh failure
+// and a failed save send the stored token, and no request tries again.
 func TestOAuthClientNoExpiryRefreshFailureSendsStoredToken(t *testing.T) {
 	t.Parallel()
 	for name, refreshErr := range map[string]error{
-		"refused":   errors.New("token refresh failed (400): invalid_client"),
 		"transient": retry.NewHTTPError(503, errors.New("token refresh failed (503)")),
+		"save":      fmt.Errorf("%w: %w", errPersistRefresh, errors.New("keyring locked")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -384,5 +386,30 @@ func TestOAuthClientNoExpiryRefreshFailureSendsStoredToken(t *testing.T) {
 			h.do(t)
 			h.check(t, 1, "Bearer stale")
 		})
+	}
+}
+
+// A refused refresh of a token with no expiry fails the request with the
+// refresh error, as for an expired token. The TUI reads invalid_grant in
+// that error to tell the user to sign in again.
+func TestOAuthClientNoExpiryRefusedRefreshFails(t *testing.T) {
+	t.Parallel()
+	h := newNoExpiryOAuth(t, func() (time.Time, error) {
+		return time.Time{}, retry.NewHTTPError(400, errors.New("token refresh failed (400): invalid_grant"))
+	})
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, h.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := h.client.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("Do: want the refresh error, got nil")
+	}
+	if !strings.Contains(err.Error(), "invalid_grant") {
+		t.Fatalf("Do error = %v, want invalid_grant", err)
+	}
+	if len(h.seen) != 0 {
+		t.Fatalf("server got %d requests, want 0", len(h.seen))
 	}
 }
