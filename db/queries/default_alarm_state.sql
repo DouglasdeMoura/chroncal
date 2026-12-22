@@ -25,9 +25,7 @@ SELECT sqlc.arg(alarm_event_id), sqlc.arg(alarm_action), sqlc.arg(alarm_trigger_
 WHERE EXISTS (
     SELECT 1 FROM events
     JOIN calendars c ON c.id = events.calendar_id
-    LEFT JOIN calendar_alarm_mutes w ON w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
-      AND sqlc.arg(alarm_trigger_at) >= w.muted_at AND sqlc.arg(alarm_trigger_at) < w.unmuted_at
-    WHERE c.alarms_muted = 0 AND w.id IS NULL AND events.id = sqlc.arg(alarm_event_id)
+    WHERE c.alarms_muted = 0 AND events.id = sqlc.arg(alarm_event_id)
       AND NOT EXISTS (
         SELECT 1 FROM event_alarms
         WHERE event_alarms.event_id = events.id

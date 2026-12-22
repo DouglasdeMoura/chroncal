@@ -139,40 +139,6 @@ func (q *Queries) ClearRemoteLinksByAccount(ctx context.Context, accountID *int6
 	return err
 }
 
-const closeCalendarAlarmMute = `-- name: CloseCalendarAlarmMute :many
-UPDATE calendar_alarm_mutes SET unmuted_at = ?
-WHERE calendar_id = ? AND unmuted_at IS NULL
-RETURNING muted_at
-`
-
-type CloseCalendarAlarmMuteParams struct {
-	UnmutedAt  *string
-	CalendarID int64
-}
-
-func (q *Queries) CloseCalendarAlarmMute(ctx context.Context, arg CloseCalendarAlarmMuteParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, closeCalendarAlarmMute, arg.UnmutedAt, arg.CalendarID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var muted_at string
-		if err := rows.Scan(&muted_at); err != nil {
-			return nil, err
-		}
-		items = append(items, muted_at)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const countCalendars = `-- name: CountCalendars :one
 SELECT COUNT(*) FROM calendars
 `
@@ -198,7 +164,7 @@ func (q *Queries) CountDefaultCalendars(ctx context.Context) (int64, error) {
 const createCalendar = `-- name: CreateCalendar :one
 INSERT INTO calendars (name, color, description, local_path, display_order)
 VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(display_order), -1) + 1 FROM calendars))
-RETURNING id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted
+RETURNING id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted, alarms_muted_at
 `
 
 type CreateCalendarParams struct {
@@ -245,6 +211,7 @@ func (q *Queries) CreateCalendar(ctx context.Context, arg CreateCalendarParams) 
 		&i.LocalPath,
 		&i.RelinkPending,
 		&i.AlarmsMuted,
+		&i.AlarmsMutedAt,
 	)
 	return i, err
 }
@@ -260,7 +227,7 @@ VALUES (
     ?, ?, ?,
     ?, ?, ?, ?
 )
-RETURNING id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted
+RETURNING id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted, alarms_muted_at
 `
 
 type CreateDiscoveredCalendarParams struct {
@@ -317,6 +284,7 @@ func (q *Queries) CreateDiscoveredCalendar(ctx context.Context, arg CreateDiscov
 		&i.LocalPath,
 		&i.RelinkPending,
 		&i.AlarmsMuted,
+		&i.AlarmsMutedAt,
 	)
 	return i, err
 }
@@ -330,23 +298,23 @@ func (q *Queries) DeleteCalendar(ctx context.Context, id int64) error {
 	return err
 }
 
-const dismissDefaultSnoozesInWindow = `-- name: DismissDefaultSnoozesInWindow :exec
-UPDATE default_alarm_state SET acked_at = ?1
+const deliverDefaultSnoozesQuietly = `-- name: DeliverDefaultSnoozesQuietly :exec
+UPDATE default_alarm_state SET fired_at = ?1, snoozed_to = NULL
 WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
   AND snoozed_to >= ?2 AND snoozed_to < ?3
   AND event_id IN (SELECT id FROM events WHERE calendar_id = ?4)
 `
 
-type DismissDefaultSnoozesInWindowParams struct {
-	AckedAt    *string
+type DeliverDefaultSnoozesQuietlyParams struct {
+	FiredAt    *string
 	MutedAt    *string
 	UnmutedAt  *string
 	CalendarID int64
 }
 
-func (q *Queries) DismissDefaultSnoozesInWindow(ctx context.Context, arg DismissDefaultSnoozesInWindowParams) error {
-	_, err := q.db.ExecContext(ctx, dismissDefaultSnoozesInWindow,
-		arg.AckedAt,
+func (q *Queries) DeliverDefaultSnoozesQuietly(ctx context.Context, arg DeliverDefaultSnoozesQuietlyParams) error {
+	_, err := q.db.ExecContext(ctx, deliverDefaultSnoozesQuietly,
+		arg.FiredAt,
 		arg.MutedAt,
 		arg.UnmutedAt,
 		arg.CalendarID,
@@ -354,26 +322,25 @@ func (q *Queries) DismissDefaultSnoozesInWindow(ctx context.Context, arg Dismiss
 	return err
 }
 
-const dismissEventSnoozesInWindow = `-- name: DismissEventSnoozesInWindow :exec
-UPDATE alarm_state SET acked_at = ?1
+const deliverEventSnoozesQuietly = `-- name: DeliverEventSnoozesQuietly :exec
+UPDATE alarm_state SET fired_at = ?1, snoozed_to = NULL
 WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
   AND snoozed_to >= ?2 AND snoozed_to < ?3
   AND event_id IN (SELECT id FROM events WHERE calendar_id = ?4)
 `
 
-type DismissEventSnoozesInWindowParams struct {
-	AckedAt    *string
+type DeliverEventSnoozesQuietlyParams struct {
+	FiredAt    *string
 	MutedAt    *string
 	UnmutedAt  *string
 	CalendarID int64
 }
 
-// The unmute settles its window: it dismisses each snoozed alarm of the
-// calendar whose snooze ended during the mute. The mute silenced it for
-// good, so it never fires later and no snooze stays stuck.
-func (q *Queries) DismissEventSnoozesInWindow(ctx context.Context, arg DismissEventSnoozesInWindowParams) error {
-	_, err := q.db.ExecContext(ctx, dismissEventSnoozesInWindow,
-		arg.AckedAt,
+// A snooze that ended during the mute is delivered quietly too: it
+// becomes fired with no snooze, and it stays pending.
+func (q *Queries) DeliverEventSnoozesQuietly(ctx context.Context, arg DeliverEventSnoozesQuietlyParams) error {
+	_, err := q.db.ExecContext(ctx, deliverEventSnoozesQuietly,
+		arg.FiredAt,
 		arg.MutedAt,
 		arg.UnmutedAt,
 		arg.CalendarID,
@@ -381,23 +348,23 @@ func (q *Queries) DismissEventSnoozesInWindow(ctx context.Context, arg DismissEv
 	return err
 }
 
-const dismissTodoSnoozesInWindow = `-- name: DismissTodoSnoozesInWindow :exec
-UPDATE todo_alarm_state SET acked_at = ?1
+const deliverTodoSnoozesQuietly = `-- name: DeliverTodoSnoozesQuietly :exec
+UPDATE todo_alarm_state SET fired_at = ?1, snoozed_to = NULL
 WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
   AND snoozed_to >= ?2 AND snoozed_to < ?3
   AND todo_id IN (SELECT id FROM todos WHERE calendar_id = ?4)
 `
 
-type DismissTodoSnoozesInWindowParams struct {
-	AckedAt    *string
+type DeliverTodoSnoozesQuietlyParams struct {
+	FiredAt    *string
 	MutedAt    *string
 	UnmutedAt  *string
 	CalendarID int64
 }
 
-func (q *Queries) DismissTodoSnoozesInWindow(ctx context.Context, arg DismissTodoSnoozesInWindowParams) error {
-	_, err := q.db.ExecContext(ctx, dismissTodoSnoozesInWindow,
-		arg.AckedAt,
+func (q *Queries) DeliverTodoSnoozesQuietly(ctx context.Context, arg DeliverTodoSnoozesQuietlyParams) error {
+	_, err := q.db.ExecContext(ctx, deliverTodoSnoozesQuietly,
+		arg.FiredAt,
 		arg.MutedAt,
 		arg.UnmutedAt,
 		arg.CalendarID,
@@ -406,7 +373,7 @@ func (q *Queries) DismissTodoSnoozesInWindow(ctx context.Context, arg DismissTod
 }
 
 const getCalendar = `-- name: GetCalendar :one
-SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted FROM calendars WHERE id = ?
+SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted, alarms_muted_at FROM calendars WHERE id = ?
 `
 
 func (q *Queries) GetCalendar(ctx context.Context, id int64) (Calendar, error) {
@@ -439,12 +406,13 @@ func (q *Queries) GetCalendar(ctx context.Context, id int64) (Calendar, error) {
 		&i.LocalPath,
 		&i.RelinkPending,
 		&i.AlarmsMuted,
+		&i.AlarmsMutedAt,
 	)
 	return i, err
 }
 
 const getDefaultCalendar = `-- name: GetDefaultCalendar :one
-SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted FROM calendars WHERE is_default = 1 LIMIT 1
+SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted, alarms_muted_at FROM calendars WHERE is_default = 1 LIMIT 1
 `
 
 func (q *Queries) GetDefaultCalendar(ctx context.Context) (Calendar, error) {
@@ -477,8 +445,83 @@ func (q *Queries) GetDefaultCalendar(ctx context.Context) (Calendar, error) {
 		&i.LocalPath,
 		&i.RelinkPending,
 		&i.AlarmsMuted,
+		&i.AlarmsMutedAt,
 	)
 	return i, err
+}
+
+const insertQuietAlarmState = `-- name: InsertQuietAlarmState :exec
+INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type InsertQuietAlarmStateParams struct {
+	AlarmID   int64
+	EventID   int64
+	TriggerAt string
+	FiredAt   *string
+}
+
+// The quiet delivery of an unmute (issue #970). Each insert records an
+// alarm that came due during the mute as fired with no notification and
+// not acknowledged. A row that exists already stays.
+func (q *Queries) InsertQuietAlarmState(ctx context.Context, arg InsertQuietAlarmStateParams) error {
+	_, err := q.db.ExecContext(ctx, insertQuietAlarmState,
+		arg.AlarmID,
+		arg.EventID,
+		arg.TriggerAt,
+		arg.FiredAt,
+	)
+	return err
+}
+
+const insertQuietDefaultAlarmState = `-- name: InsertQuietDefaultAlarmState :exec
+INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type InsertQuietDefaultAlarmStateParams struct {
+	EventID      int64
+	Action       string
+	TriggerValue string
+	TriggerAt    string
+	FiredAt      *string
+}
+
+func (q *Queries) InsertQuietDefaultAlarmState(ctx context.Context, arg InsertQuietDefaultAlarmStateParams) error {
+	_, err := q.db.ExecContext(ctx, insertQuietDefaultAlarmState,
+		arg.EventID,
+		arg.Action,
+		arg.TriggerValue,
+		arg.TriggerAt,
+		arg.FiredAt,
+	)
+	return err
+}
+
+const insertQuietTodoAlarmState = `-- name: InsertQuietTodoAlarmState :exec
+INSERT INTO todo_alarm_state (alarm_id, todo_id, trigger_at, fired_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type InsertQuietTodoAlarmStateParams struct {
+	AlarmID   int64
+	TodoID    int64
+	TriggerAt string
+	FiredAt   *string
+}
+
+func (q *Queries) InsertQuietTodoAlarmState(ctx context.Context, arg InsertQuietTodoAlarmStateParams) error {
+	_, err := q.db.ExecContext(ctx, insertQuietTodoAlarmState,
+		arg.AlarmID,
+		arg.TodoID,
+		arg.TriggerAt,
+		arg.FiredAt,
+	)
+	return err
 }
 
 const linkCalendarToAccount = `-- name: LinkCalendarToAccount :exec
@@ -518,7 +561,7 @@ func (q *Queries) LinkCalendarToAccount(ctx context.Context, arg LinkCalendarToA
 }
 
 const listCalendars = `-- name: ListCalendars :many
-SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted FROM calendars ORDER BY display_order, name
+SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted, alarms_muted_at FROM calendars ORDER BY display_order, name
 `
 
 func (q *Queries) ListCalendars(ctx context.Context) ([]Calendar, error) {
@@ -557,6 +600,7 @@ func (q *Queries) ListCalendars(ctx context.Context) ([]Calendar, error) {
 			&i.LocalPath,
 			&i.RelinkPending,
 			&i.AlarmsMuted,
+			&i.AlarmsMutedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -572,7 +616,7 @@ func (q *Queries) ListCalendars(ctx context.Context) ([]Calendar, error) {
 }
 
 const listCalendarsByAccount = `-- name: ListCalendarsByAccount :many
-SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted FROM calendars WHERE account_id = ? ORDER BY display_order, name
+SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted, alarms_muted_at FROM calendars WHERE account_id = ? ORDER BY display_order, name
 `
 
 func (q *Queries) ListCalendarsByAccount(ctx context.Context, accountID *int64) ([]Calendar, error) {
@@ -611,42 +655,8 @@ func (q *Queries) ListCalendarsByAccount(ctx context.Context, accountID *int64) 
 			&i.LocalPath,
 			&i.RelinkPending,
 			&i.AlarmsMuted,
+			&i.AlarmsMutedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listClosedCalendarAlarmMutes = `-- name: ListClosedCalendarAlarmMutes :many
-SELECT calendar_id, muted_at, unmuted_at FROM calendar_alarm_mutes
-WHERE unmuted_at IS NOT NULL
-ORDER BY calendar_id, muted_at
-`
-
-type ListClosedCalendarAlarmMutesRow struct {
-	CalendarID int64
-	MutedAt    string
-	UnmutedAt  *string
-}
-
-func (q *Queries) ListClosedCalendarAlarmMutes(ctx context.Context) ([]ListClosedCalendarAlarmMutesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listClosedCalendarAlarmMutes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListClosedCalendarAlarmMutesRow
-	for rows.Next() {
-		var i ListClosedCalendarAlarmMutesRow
-		if err := rows.Scan(&i.CalendarID, &i.MutedAt, &i.UnmutedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -684,19 +694,26 @@ func (q *Queries) MarkCalendarColorDirty(ctx context.Context, id int64) error {
 	return err
 }
 
-const openCalendarAlarmMute = `-- name: OpenCalendarAlarmMute :exec
-INSERT INTO calendar_alarm_mutes (calendar_id, muted_at) VALUES (?, ?)
+const muteCalendarAlarms = `-- name: MuteCalendarAlarms :execrows
+UPDATE calendars SET
+    alarms_muted = 1,
+    alarms_muted_at = ?1,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE id = ?2 AND alarms_muted = 0
 `
 
-type OpenCalendarAlarmMuteParams struct {
-	CalendarID int64
-	MutedAt    string
+type MuteCalendarAlarmsParams struct {
+	MutedAt *string
+	ID      int64
 }
 
-// A mute opens a window, and the unmute closes it (issue #970).
-func (q *Queries) OpenCalendarAlarmMute(ctx context.Context, arg OpenCalendarAlarmMuteParams) error {
-	_, err := q.db.ExecContext(ctx, openCalendarAlarmMute, arg.CalendarID, arg.MutedAt)
-	return err
+// A mute records its start. The update changes only an unmuted calendar.
+func (q *Queries) MuteCalendarAlarms(ctx context.Context, arg MuteCalendarAlarmsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, muteCalendarAlarms, arg.MutedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const renameCalendar = `-- name: RenameCalendar :exec
@@ -748,8 +765,31 @@ func (q *Queries) SetCalendarDisplayOrder(ctx context.Context, arg SetCalendarDi
 	return err
 }
 
+const unmuteCalendarAlarms = `-- name: UnmuteCalendarAlarms :execrows
+UPDATE calendars SET
+    alarms_muted = 0,
+    alarms_muted_at = NULL,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE id = ?1 AND alarms_muted = 1 AND alarms_muted_at IS ?2
+`
+
+type UnmuteCalendarAlarmsParams struct {
+	ID      int64
+	MutedAt *string
+}
+
+// An unmute clears the mute only when it still has the start the caller
+// read. A mute and an unmute in between then make this unmute do nothing.
+func (q *Queries) UnmuteCalendarAlarms(ctx context.Context, arg UnmuteCalendarAlarmsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unmuteCalendarAlarms, arg.ID, arg.MutedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateCalendar = `-- name: UpdateCalendar :one
-UPDATE calendars SET name = ?, color = ?, description = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? RETURNING id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted
+UPDATE calendars SET name = ?, color = ?, description = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? RETURNING id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted, alarms_muted_at
 `
 
 type UpdateCalendarParams struct {
@@ -794,30 +834,9 @@ func (q *Queries) UpdateCalendar(ctx context.Context, arg UpdateCalendarParams) 
 		&i.LocalPath,
 		&i.RelinkPending,
 		&i.AlarmsMuted,
+		&i.AlarmsMutedAt,
 	)
 	return i, err
-}
-
-const updateCalendarAlarmsMuted = `-- name: UpdateCalendarAlarmsMuted :execrows
-UPDATE calendars SET
-    alarms_muted = ?1,
-    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-WHERE id = ?2 AND alarms_muted != ?1
-`
-
-type UpdateCalendarAlarmsMutedParams struct {
-	AlarmsMuted int64
-	ID          int64
-}
-
-// The update changes only a calendar whose flag differs, so the caller
-// learns whether the mute turned on or off.
-func (q *Queries) UpdateCalendarAlarmsMuted(ctx context.Context, arg UpdateCalendarAlarmsMutedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateCalendarAlarmsMuted, arg.AlarmsMuted, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const updateCalendarCapabilitiesFromLink = `-- name: UpdateCalendarCapabilitiesFromLink :exec

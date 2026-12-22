@@ -20,8 +20,7 @@ import (
 const StaleThreshold = 24 * time.Hour
 
 // ErrNotFireable reports that an alarm cannot notify. Its action can be
-// sync-only, the calendar mute can silence it, or a default can lose
-// eligibility.
+// sync-only, its calendar can be muted, or a default can lose eligibility.
 var ErrNotFireable = errors.New("alarm cannot notify")
 
 // baseForwardWindow is the minimum distance past `now` that the expansion
@@ -189,8 +188,8 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 			}
 			s.collectMissedTriggers(ctx, triggerAt, a, now, ended, s.eventAlarmStateExists, func(t time.Time) {
 				key := alarmTriggerKey{a.ID, t.UTC().Format(time.RFC3339)}
-				if reported[key] || mute.silenced(expEvt.CalendarID, t) {
-					return // a silenced trigger is not missed
+				if reported[key] || mute.muted[expEvt.CalendarID] {
+					return // the unmute delivers a trigger of the mute quietly
 				}
 				reported[key] = true
 				missed = append(missed, MissedAlarm{
@@ -261,8 +260,8 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 						continue
 					}
 					s.collectMissedTriggers(ctx, triggerAt, a, now, nil, s.todoAlarmStateExists, func(t time.Time) {
-						if mute.silenced(td.CalendarID, t) {
-							return // a silenced trigger is not missed
+						if mute.muted[td.CalendarID] {
+							return // the unmute delivers a trigger of the mute quietly
 						}
 						missedTodos = append(missedTodos, MissedTodoAlarm{
 							TodoSummary: td.Summary,
@@ -383,6 +382,14 @@ func (s *Service) todoAlarmStateExists(ctx context.Context, alarmID int64, trigg
 
 // checkEventAlarms finds due event alarms
 func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAlarm, error) {
+	return s.dueEventAlarms(ctx, now, checkScopeAt(now))
+}
+
+// dueEventAlarms finds the event alarms in scope that are due at now and
+// have no state row. The check loop and the quiet delivery of an unmute
+// share it. Only the check loop reads the expired snoozes: the unmute
+// handles the snoozes of its calendar in SQL.
+func (s *Service) dueEventAlarms(ctx context.Context, now time.Time, scope checkScope) ([]DueAlarm, error) {
 	// Size the forward window so events whose alarm lead time exceeds the base
 	// window (e.g. -P1W on an event 7 days out) are still expanded and fire.
 	// The default-alarm triggers participate in the sizing: a stored trigger
@@ -395,6 +402,7 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 	if err != nil {
 		return nil, err
 	}
+	mute = mute.forScope(scope)
 	allTriggers := triggers
 	allTriggers = append(allTriggers, s.defaults.triggerStrings()...)
 	for _, specs := range calendarDefaults {
@@ -403,7 +411,7 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 		}
 	}
 	forward := baseForwardWindow + maxLeadTime(allTriggers)
-	windowStart := now.Add(-StaleThreshold - 24*time.Hour)
+	windowStart := scope.since.Add(-24 * time.Hour)
 	windowEnd := now.Add(forward)
 
 	recurSvc := recurrence.NewService(s.db, s.q)
@@ -430,6 +438,9 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 	var due []DueAlarm
 
 	for _, expEvt := range expandedEvents {
+		if !scope.covers(expEvt.CalendarID) || mute.muted[expEvt.CalendarID] {
+			continue // the claim refuses a muted calendar anyway
+		}
 		alarms := alarmMap[expEvt.ID] // nil if no alarms for this event
 
 		for _, a := range alarms {
@@ -449,10 +460,7 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 				if skipEndedCatchUp(instanceEvent, triggerAt, t, now) {
 					continue // CheckMissed reports it
 				}
-				if mute.silenced(instanceEvent.CalendarID, t) {
-					continue // the calendar mute silences it for good
-				}
-				if now.Sub(t) > StaleThreshold {
+				if t.Before(scope.since) {
 					slog.Debug("skipping stale alarm",
 						"alarm_id", a.ID,
 						"event", instanceEvent.Title,
@@ -486,26 +494,31 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 		}
 	}
 
-	// 2. Snoozed alarms whose snooze-until time has expired.
-	snoozed, err := s.ListExpiredSnoozed(ctx, now)
-	if err != nil {
-		return nil, fmt.Errorf("list expired snoozed alarms: %w", err)
+	// 2. Snoozed alarms whose snooze-until time has expired. The quiet
+	// delivery of an unmute handles the snoozes of its calendar in SQL.
+	if scope.calendarID == 0 {
+		snoozed, err := s.ListExpiredSnoozed(ctx, now)
+		if err != nil {
+			return nil, fmt.Errorf("list expired snoozed alarms: %w", err)
+		}
+		due = append(due, snoozed...)
 	}
-	due = append(due, snoozed...)
 
 	// 3. Default alarms synthesized at check time for events without
 	// alarms (issue #815), plus their expired snoozes.
-	defaultDue, err := s.checkDefaultEventAlarms(ctx, expandedEvents, alarmMap, now, calendarDefaults, mute)
+	defaultDue, err := s.checkDefaultEventAlarms(ctx, expandedEvents, alarmMap, now, calendarDefaults, mute, scope)
 	if err != nil {
 		return nil, err
 	}
 	due = append(due, defaultDue...)
 
-	snoozedDefaults, err := s.listExpiredSnoozedDefaults(ctx, now, calendarDefaults)
-	if err != nil {
-		return nil, fmt.Errorf("list expired snoozed default alarms: %w", err)
+	if scope.calendarID == 0 {
+		snoozedDefaults, err := s.listExpiredSnoozedDefaults(ctx, now, calendarDefaults)
+		if err != nil {
+			return nil, fmt.Errorf("list expired snoozed default alarms: %w", err)
+		}
+		due = append(due, snoozedDefaults...)
 	}
-	due = append(due, snoozedDefaults...)
 
 	return due, nil
 }
@@ -806,8 +819,8 @@ func (s *Service) ListExpiredSnoozed(ctx context.Context, now time.Time) ([]DueA
 }
 
 // MarkFired records that an alarm has been fired and returns the new state ID.
-// It returns ErrNotFireable when the action is sync-only or the calendar mute
-// silences the trigger (calendarMute.silenced).
+// It returns ErrNotFireable when the action is sync-only or the calendar is
+// muted (SetCalendarMuted).
 // The insert checks both conditions in the same statement.
 // A default alarm (DueAlarm.IsDefault) has no event_alarms row; its claim is
 // the INSERT into default_alarm_state, guarded by the

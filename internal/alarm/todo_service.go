@@ -52,6 +52,13 @@ func NewTodoService(db *sql.DB, q *storage.Queries, todos TodoAlarmLister) *Todo
 // CheckTodos finds due alarms for todos within the stale threshold window.
 // Recurring todos are expanded via RRULE so alarms fire for each occurrence.
 func (s *TodoService) CheckTodos(ctx context.Context, now time.Time) ([]TodoDueAlarm, error) {
+	return s.dueTodoAlarms(ctx, now, checkScopeAt(now))
+}
+
+// dueTodoAlarms finds the todo alarms in scope that are due at now and have
+// no state row. The check loop and the quiet delivery of an unmute share
+// it. Only the check loop reads the expired snoozes.
+func (s *TodoService) dueTodoAlarms(ctx context.Context, now time.Time, scope checkScope) ([]TodoDueAlarm, error) {
 	// Widen the forward window for lead times beyond the base window so todos
 	// far in the future (e.g. -P1W on a todo due in 7 days) still fire.
 	triggers, err := s.q.ListDistinctTodoAlarmTriggers(ctx)
@@ -59,7 +66,7 @@ func (s *TodoService) CheckTodos(ctx context.Context, now time.Time) ([]TodoDueA
 		return nil, fmt.Errorf("list todo alarm triggers: %w", err)
 	}
 	forward := baseForwardWindow + maxLeadTime(triggers)
-	windowStart := now.Add(-StaleThreshold - 24*time.Hour)
+	windowStart := scope.since.Add(-24 * time.Hour)
 	windowEnd := now.Add(forward)
 
 	rows, err := s.q.ListAllTodos(ctx)
@@ -70,6 +77,7 @@ func (s *TodoService) CheckTodos(ctx context.Context, now time.Time) ([]TodoDueA
 	if err != nil {
 		return nil, err
 	}
+	mute = mute.forScope(scope)
 
 	// Build per-UID suppression sets from override rows so the master's RRULE
 	// expansion skips any slot that has been overridden. The override row itself
@@ -99,6 +107,9 @@ func (s *TodoService) CheckTodos(ctx context.Context, now time.Time) ([]TodoDueA
 		// Skip a completed or a cancelled todo.
 		if !todoIsOpen(row) {
 			continue
+		}
+		if !scope.covers(t.CalendarID) || mute.muted[t.CalendarID] {
+			continue // the claim refuses a muted calendar anyway
 		}
 
 		alarms := alarmMap[t.ID]
@@ -149,10 +160,7 @@ func (s *TodoService) CheckTodos(ctx context.Context, now time.Time) ([]TodoDueA
 					if tt.After(now) {
 						continue
 					}
-					if mute.silenced(t.CalendarID, tt) {
-						continue // the calendar mute silences it for good
-					}
-					if now.Sub(tt) > StaleThreshold {
+					if tt.Before(scope.since) {
 						slog.Debug("skipping stale todo alarm",
 							"alarm_id", a.ID,
 							"todo", instanceTodo.Summary,
@@ -185,6 +193,10 @@ func (s *TodoService) CheckTodos(ctx context.Context, now time.Time) ([]TodoDueA
 				}
 			}
 		}
+	}
+
+	if scope.calendarID != 0 {
+		return due, nil // the unmute handles the snoozes in SQL
 	}
 
 	// Snoozed todo alarms whose snooze-until time has expired.
@@ -334,8 +346,8 @@ func computeTodoTriggerTimeForInstance(inst recurrence.ExpandedTodo, alarm model
 }
 
 // MarkTodoAlarmFired records that a todo alarm has fired. It returns
-// ErrNotFireable when the action is sync-only or the calendar mute silences
-// the trigger (calendarMute.silenced).
+// ErrNotFireable when the action is sync-only or the calendar is muted
+// (SetCalendarMuted).
 // The insert checks both conditions in the same statement.
 func (s *TodoService) MarkTodoAlarmFired(ctx context.Context, alarmID, todoID int64, triggerAt time.Time) (int64, error) {
 	triggerKey := triggerAt.UTC().Format(time.RFC3339)

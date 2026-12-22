@@ -14,10 +14,8 @@ WHERE EXISTS (
     SELECT 1 FROM event_alarms a
     JOIN events r ON r.id = a.event_id
     JOIN calendars c ON c.id = r.calendar_id
-    LEFT JOIN calendar_alarm_mutes w ON w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
-      AND sqlc.arg(trigger_at) >= w.muted_at AND sqlc.arg(trigger_at) < w.unmuted_at
     WHERE a.id = sqlc.arg(alarm_id) AND a.action IN ('AUDIO','DISPLAY','EMAIL')
-      AND c.alarms_muted = 0 AND w.id IS NULL
+      AND c.alarms_muted = 0
 )
 RETURNING *;
 

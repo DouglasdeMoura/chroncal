@@ -30,10 +30,8 @@ WHERE EXISTS (
     SELECT 1 FROM event_alarms a
     JOIN events r ON r.id = a.event_id
     JOIN calendars c ON c.id = r.calendar_id
-    LEFT JOIN calendar_alarm_mutes w ON w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
-      AND ?3 >= w.muted_at AND ?3 < w.unmuted_at
     WHERE a.id = ?1 AND a.action IN ('AUDIO','DISPLAY','EMAIL')
-      AND c.alarms_muted = 0 AND w.id IS NULL
+      AND c.alarms_muted = 0
 )
 RETURNING id, alarm_id, event_id, trigger_at, fired_at, acked_at, snoozed_to
 `

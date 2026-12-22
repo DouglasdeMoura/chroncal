@@ -390,7 +390,7 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 		// An edit applies the mute at once (CalendarAlarmsMuteToggledMsg),
 		// so only a create writes the checkbox.
 		if saved.ID == 0 && saved.AlarmsMuted {
-			if err := m.app.Calendars.SetAlarmsMuted(ctx, cal.ID, true); err != nil {
+			if err := m.app.Alarms.SetCalendarMuted(ctx, cal.ID, true); err != nil {
 				return calendarMutationDoneMsg{err: err}
 			}
 		}
