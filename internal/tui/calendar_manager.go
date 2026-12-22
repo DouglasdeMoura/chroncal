@@ -295,6 +295,16 @@ func (m CalendarManagerModel) SetAccountName(name string) CalendarManagerModel {
 	return m.sizeActiveInspector()
 }
 
+// SetFormAlarmsMuted puts a mute state into the open calendar detail when it
+// shows calendar id. It does not emit a toggle message.
+func (m CalendarManagerModel) SetFormAlarmsMuted(id int64, muted bool) CalendarManagerModel {
+	if m.calendarForm != nil && m.calendarForm.id == id {
+		cp := m.calendarForm.SetAlarmsMuted(muted)
+		m.calendarForm = &cp
+	}
+	return m
+}
+
 func (m CalendarManagerModel) FormSetError(field int, err string) CalendarManagerModel {
 	if m.calendarForm != nil {
 		cp := *m.calendarForm

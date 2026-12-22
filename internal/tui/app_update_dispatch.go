@@ -351,6 +351,12 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case calendarMutationDoneMsg:
 		return m.handleCalendarMutationDone(msg)
 
+	case CalendarAlarmsMuteToggledMsg:
+		return m.handleCalendarAlarmsMuteToggled(msg)
+
+	case calendarMuteSavedMsg:
+		return m.handleCalendarMuteSaved(msg)
+
 	case ChoiceDialogResultMsg:
 		return m.handleChoiceDialogResult(msg)
 

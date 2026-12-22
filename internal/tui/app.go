@@ -460,6 +460,13 @@ type Model struct {
 	// mid-save) can't snap calendars back to the stale DB order, and cleared
 	// once calendarOrderSavedMsg confirms the write.
 	pendingOrder map[int64]int64
+	// pendingMute holds the newest Mute all alarms toggle of each calendar
+	// whose write has not landed (issue #970). It is overlaid onto reloads
+	// like pendingOrder. muteSeq numbers the toggles, and muteGate puts
+	// their writes in order.
+	pendingMute map[int64]pendingMuteWrite
+	muteSeq     uint64
+	muteGate    *muteWriteGate
 	// Account order saves are serialized and coalesced to the newest complete
 	// ID list so rapid moves cannot commit out of order.
 	pendingAccountOrder      map[int64]int64

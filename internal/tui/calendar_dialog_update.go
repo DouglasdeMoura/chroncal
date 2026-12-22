@@ -63,14 +63,15 @@ func (m CalendarDialogModel) Update(msg tea.Msg) (CalendarDialogModel, tea.Cmd) 
 			ox := (m.dialog.width - bw) / 2
 			oy := (m.dialog.height - bh) / 2
 			target := mouseResolve(mc.X-ox, mc.Y-oy)
-			// A click on the Display Calendar checkbox toggles it inside the
-			// form. Compare pre/post state. The mouse path then emits the
-			// same CalendarVisibilityToggledMsg as the keyboard path.
-			preVisible := m.visibilityChecked()
+			// A click on the Display Calendar or the Mute all alarms
+			// checkbox toggles it inside the form. Compare pre/post state.
+			// The mouse path then emits the same messages as the keyboard
+			// path.
+			preVisible, preMuted := m.visibilityChecked(), m.muteChecked()
 			var cmd tea.Cmd
 			m.form, cmd = m.form.Update(MouseEvent{IsClick: true, Target: target})
 			m.syncBodyViewport(true)
-			return m.applyVisibilityToggle(preVisible, cmd)
+			return m.applyImmediateToggles(preVisible, preMuted, cmd)
 		}
 		return m, nil
 	}
@@ -81,11 +82,59 @@ func (m CalendarDialogModel) Update(msg tea.Msg) (CalendarDialogModel, tea.Cmd) 
 		return m, cmd
 	}
 
-	preVisible := m.visibilityChecked()
+	preVisible, preMuted := m.visibilityChecked(), m.muteChecked()
 	var cmd tea.Cmd
 	m.form, cmd = m.form.Update(msg)
 	m.syncBodyViewport(true)
-	return m.applyVisibilityToggle(preVisible, cmd)
+	return m.applyImmediateToggles(preVisible, preMuted, cmd)
+}
+
+// applyImmediateToggles applies the edit-mode checkboxes that take effect at
+// once: Display calendar and Mute all alarms. Neither waits for Save.
+func (m CalendarDialogModel) applyImmediateToggles(preVisible, preMuted bool, cmd tea.Cmd) (CalendarDialogModel, tea.Cmd) {
+	m, cmd = m.applyVisibilityToggle(preVisible, cmd)
+	return m.applyMuteToggle(preMuted, cmd)
+}
+
+// muteChecked reports the Mute all alarms checkbox state, or false when the
+// dialog has no checkbox.
+func (m CalendarDialogModel) muteChecked() bool {
+	return m.muteAlarmsCb != nil && m.muteAlarmsCb.Checked()
+}
+
+// applyMuteToggle compares the Mute all alarms checkbox before and after a
+// form update. In edit mode a change emits CalendarAlarmsMuteToggledMsg,
+// and the host writes the mute at once, as Display calendar does. The draft
+// takes the new state, so the toggle never makes the form dirty. In create
+// mode no calendar exists yet, so the create applies the checkbox.
+func (m CalendarDialogModel) applyMuteToggle(preMuted bool, cmd tea.Cmd) (CalendarDialogModel, tea.Cmd) {
+	if m.id == 0 || m.muteAlarmsCb == nil || m.localDraft == nil {
+		return m, cmd
+	}
+	postMuted := m.muteAlarmsCb.Checked()
+	if postMuted == preMuted {
+		return m, cmd
+	}
+	m.localDraft.AlarmsMuted = postMuted
+	id := m.id
+	toggle := func() tea.Msg { return CalendarAlarmsMuteToggledMsg{ID: id, Muted: postMuted} }
+	if cmd == nil {
+		return m, toggle
+	}
+	return m, tea.Batch(cmd, toggle)
+}
+
+// SetAlarmsMuted mirrors a mute state into the detail and its Mute all
+// alarms checkbox. It does not emit a toggle message. The host calls it to
+// restore the checkbox when the write of a toggle fails.
+func (m CalendarDialogModel) SetAlarmsMuted(muted bool) CalendarDialogModel {
+	if m.muteAlarmsCb != nil {
+		m.muteAlarmsCb.SetChecked(muted)
+	}
+	if m.localDraft != nil {
+		m.localDraft.AlarmsMuted = muted
+	}
+	return m
 }
 
 // visibilityChecked reports the Display Calendar checkbox's current state, or

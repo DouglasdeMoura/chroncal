@@ -573,7 +573,9 @@ Pass `--disconnect-remote` on `update` to remove the remote link of a calendar.
 the per-calendar default alarms. See [Default alarms](#default-alarms).
 
 To suppress all alarms for a calendar on this device, select **Mute all alarms**
-in the calendar editor and save. You can also use the CLI:
+in the calendar editor. The change applies at once, as **Display calendar**
+does. In the dialog for a new calendar, the mute applies when you create the
+calendar. You can also use the CLI:
 
 ```bash
 chroncal calendar update Work --mute-alarms
