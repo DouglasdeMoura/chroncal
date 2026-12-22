@@ -60,10 +60,14 @@ func passUnlessKeyOrClick(msg tea.Msg) bool {
 // An overlay that keeps one of these ticks stops its timer. The toast or the
 // status line then stays on the screen until the next one replaces it.
 // Each host filter calls this helper, so a new filter cannot forget a tick.
+// The result of a Mute all alarms write passes too. It must clear the
+// pending toggle, and a failed write must revert and show a toast, under
+// any overlay.
 func passHostBackground(msg tea.Msg) bool {
 	switch msg.(type) {
 	case syncStatusExpiredMsg, toastTickMsg, spinner.TickMsg,
-		tea.BackgroundColorMsg, tea.WindowSizeMsg:
+		tea.BackgroundColorMsg, tea.WindowSizeMsg,
+		calendarMuteSavedMsg:
 		return true
 	default:
 		return false
@@ -113,7 +117,7 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 		CalendarSavedMsg, CalendarDiscoveryRequestedMsg,
 		CalendarDeleteRequestedMsg, CalendarKeepLocalRequestedMsg, CalendarMoveToAccountRequestedMsg, CalendarTestRequestedMsg,
 		CalendarVisibilityToggledMsg, CalendarReorderedMsg, AccountReorderedMsg,
-		CalendarAlarmsMuteToggledMsg, calendarMuteSavedMsg,
+		CalendarAlarmsMuteToggledMsg,
 		calendarOrderSavedMsg, accountOrderSavedMsg,
 		CalendarExportRequestedMsg, CalendarImportPreviewRequestedMsg,
 		CalendarImportRequestedMsg, CalendarExportWriteRequestedMsg,

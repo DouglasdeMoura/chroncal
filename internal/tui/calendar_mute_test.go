@@ -167,3 +167,20 @@ func TestCalendarSaveLeavesMuteToToggle(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, created.AlarmsMuted, "a create applies the checkbox")
 }
+
+// The result of a mute write must reach the host under every overlay. An
+// overlay that keeps it leaves pendingMute set, and a failed write then
+// shows no toast and no revert.
+func TestCalendarMuteSavedPassesEveryOverlay(t *testing.T) {
+	msg := calendarMuteSavedMsg{id: 1, seq: 1}
+	for name, pass := range map[string]func(tea.Msg) bool{
+		"palette":          passPaletteHost,
+		"oauth config":     passOAuthConfigHost,
+		"credentials":      passCredentialsHost,
+		"rename":           passRenameHost,
+		"calendar manager": passCalendarManagerHost,
+		"form":             passFormHost,
+	} {
+		require.True(t, pass(msg), "the %s overlay keeps calendarMuteSavedMsg", name)
+	}
+}
