@@ -50,26 +50,16 @@ WHERE s.fired_at IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = s.todo_id AND c.alarms_muted = 0
-      AND NOT EXISTS (
-        SELECT 1 FROM calendar_alarm_mutes w
-        WHERE w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
-          AND s.snoozed_to >= w.muted_at AND s.snoozed_to < w.unmuted_at
-      )
   )
   AND a.action IN ('AUDIO','DISPLAY','EMAIL')
 ORDER BY s.snoozed_to;
 
 -- name: RefireTodoAlarmState :execrows
 UPDATE todo_alarm_state SET fired_at = ?, snoozed_to = NULL
-WHERE todo_alarm_state.id = ? AND snoozed_to IS NOT NULL
+WHERE todo_alarm_state.id = ? AND snoozed_to IS NOT NULL AND acked_at IS NULL
   AND EXISTS (
     SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = todo_alarm_state.todo_id AND c.alarms_muted = 0
-      AND NOT EXISTS (
-        SELECT 1 FROM calendar_alarm_mutes w
-        WHERE w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
-          AND todo_alarm_state.snoozed_to >= w.muted_at AND todo_alarm_state.snoozed_to < w.unmuted_at
-      )
   );
 
 -- name: DeleteTodoAlarmState :exec

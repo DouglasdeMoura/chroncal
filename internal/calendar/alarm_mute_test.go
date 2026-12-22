@@ -43,32 +43,58 @@ func TestSetAlarmsMutedRecordsWindows(t *testing.T) {
 	require.NotRegexp(t, `\|$`, windows[0], "the unmute closes the window")
 }
 
-// An unmute drops the windows that closed more than MuteWindowRetention
-// ago, so the table stays small.
-func TestSetAlarmsMutedPrunesOldWindows(t *testing.T) {
+// The unmute settles its window: it dismisses each snooze of the calendar
+// that ended during the mute, for events, default alarms, and todos. A
+// snooze that ends after the unmute, and a snooze of another calendar,
+// stay.
+func TestUnmuteDismissesSnoozesOfTheMute(t *testing.T) {
 	s, _, db := newTestServiceWithDB(t)
 	ctx := context.Background()
-	now := time.Now().UTC()
-	old := now.Add(-MuteWindowRetention - time.Hour).Format(time.RFC3339)
-	older := now.Add(-MuteWindowRetention - 2*time.Hour).Format(time.RFC3339)
-	recent := now.Add(-time.Hour).Format(time.RFC3339)
-	recentFrom := now.Add(-2 * time.Hour).Format(time.RFC3339)
 	other, err := s.Create(ctx, "Other", "#123456", "")
 	require.NoError(t, err)
-	for _, w := range []struct {
-		cal      int64
-		from, to string
-	}{{1, older, old}, {1, recentFrom, recent}, {other.ID, older, old}} {
-		_, err := db.ExecContext(ctx, `INSERT INTO calendar_alarm_mutes (calendar_id, muted_at, unmuted_at) VALUES (?, ?, ?)`, w.cal, w.from, w.to)
+	now := time.Now().UTC().Truncate(time.Second)
+	during := now.Add(-10 * time.Minute).Format(time.RFC3339)
+	after := now.Add(time.Hour).Format(time.RFC3339)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.ExecContext(ctx, query, args...)
 		require.NoError(t, err)
 	}
+	for _, cal := range []int64{1, other.ID} {
+		exec(`INSERT INTO events (uid, calendar_id, title, start_time, end_time) VALUES (?, ?, 'E', ?, ?)`,
+			"e"+time.Now().String(), cal, during, after)
+		exec(`INSERT INTO todos (uid, calendar_id, summary, recurrence_id) VALUES (?, ?, 'T', '')`, "t"+time.Now().String(), cal)
+	}
+	exec(`INSERT INTO event_alarms (event_id, action, trigger_value) SELECT id, 'DISPLAY', 'PT0S' FROM events`)
+	exec(`INSERT INTO todo_alarms (todo_id, action, trigger_value) SELECT id, 'DISPLAY', 'PT0S' FROM todos`)
+	for _, snoozed := range []string{during, after} {
+		exec(`INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at, snoozed_to)
+			SELECT a.id, a.event_id, ?, ?, ? FROM event_alarms a`, snoozed, during, snoozed)
+		exec(`INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at, snoozed_to)
+			SELECT id, 'DISPLAY', '-PT5M', ?, ?, ? FROM events`, snoozed, during, snoozed)
+		exec(`INSERT INTO todo_alarm_state (alarm_id, todo_id, trigger_at, fired_at, snoozed_to)
+			SELECT a.id, a.todo_id, ?, ?, ? FROM todo_alarms a`, snoozed, during, snoozed)
+	}
+
 	require.NoError(t, s.SetAlarmsMuted(ctx, 1, true))
-	require.Len(t, muteWindows(t, s, 1), 3, "a mute prunes nothing")
+	exec(`UPDATE calendar_alarm_mutes SET muted_at = ? WHERE unmuted_at IS NULL`, now.Add(-time.Hour).Format(time.RFC3339))
 	require.NoError(t, s.SetAlarmsMuted(ctx, 1, false))
-	windows := muteWindows(t, s, 1)
-	require.Len(t, windows, 2)
-	require.Equal(t, recentFrom+"|"+recent, windows[0])
-	require.Empty(t, muteWindows(t, s, other.ID), "the prune covers every calendar")
+
+	for _, q := range []string{
+		`SELECT COUNT(*) FROM alarm_state s JOIN events e ON e.id = s.event_id WHERE e.calendar_id = ? AND s.acked_at IS NOT NULL AND s.snoozed_to = ?`,
+		`SELECT COUNT(*) FROM default_alarm_state s JOIN events e ON e.id = s.event_id WHERE e.calendar_id = ? AND s.acked_at IS NOT NULL AND s.snoozed_to = ?`,
+		`SELECT COUNT(*) FROM todo_alarm_state s JOIN todos d ON d.id = s.todo_id WHERE d.calendar_id = ? AND s.acked_at IS NOT NULL AND s.snoozed_to = ?`,
+	} {
+		for _, c := range []struct {
+			cal     int64
+			snoozed string
+			want    int
+		}{{1, during, 1}, {1, after, 0}, {other.ID, during, 0}, {other.ID, after, 0}} {
+			var n int
+			require.NoError(t, db.QueryRowContext(ctx, q, c.cal, c.snoozed).Scan(&n))
+			require.Equal(t, c.want, n, "%s: calendar %d snoozed to %s", q, c.cal, c.snoozed)
+		}
+	}
 }
 
 // A calendar delete removes the mute windows of the calendar.

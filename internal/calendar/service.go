@@ -567,10 +567,12 @@ func (s *Service) SetDefaultAlarms(ctx context.Context, id int64, raw *string) e
 
 // SetAlarmsMuted sets the local mute flag without changes to alarm
 // definitions (issue #970). A mute opens a mute window, and the unmute
-// closes it, in the same transaction as the flag. A trigger or a snooze end
-// in a closed window never notifies, so an unmute does not fire the alarms
-// that came due during the mute. A write that keeps the flag changes
-// nothing.
+// closes it, in the same transaction as the flag. A trigger in a closed
+// window never notifies, so an unmute does not fire the alarms that came
+// due during the mute. The unmute also dismisses each snooze of the
+// calendar that ended during the mute (settleMuteWindow). A write that
+// keeps the flag changes nothing. The windows stay: alarm missed reads
+// them with a lookback of any length.
 func (s *Service) SetAlarmsMuted(ctx context.Context, id int64, muted bool) error {
 	var value int64
 	if muted {
@@ -595,26 +597,45 @@ func (s *Service) SetAlarmsMuted(ctx context.Context, id int64, muted bool) erro
 	if changed == 0 {
 		return nil // the flag already holds the value, or no such calendar
 	}
-	now := time.Now().UTC()
+	now := time.Now().UTC().Format(time.RFC3339)
 	if muted {
-		err = qtx.OpenCalendarAlarmMute(ctx, storage.OpenCalendarAlarmMuteParams{CalendarID: id, MutedAt: now.Format(time.RFC3339)})
-	} else {
-		unmuted := now.Format(time.RFC3339)
-		err = qtx.CloseCalendarAlarmMute(ctx, storage.CloseCalendarAlarmMuteParams{CalendarID: id, UnmutedAt: &unmuted})
-		if err == nil {
-			cutoff := now.Add(-MuteWindowRetention).Format(time.RFC3339)
-			err = qtx.DeleteOldCalendarAlarmMutes(ctx, &cutoff)
+		if err := qtx.OpenCalendarAlarmMute(ctx, storage.OpenCalendarAlarmMuteParams{CalendarID: id, MutedAt: now}); err != nil {
+			return fmt.Errorf("open alarm mute window: %w", err)
 		}
+		return tx.Commit()
 	}
+	starts, err := qtx.CloseCalendarAlarmMute(ctx, storage.CloseCalendarAlarmMuteParams{CalendarID: id, UnmutedAt: &now})
 	if err != nil {
-		return fmt.Errorf("record alarm mute window: %w", err)
+		return fmt.Errorf("close alarm mute window: %w", err)
+	}
+	for _, mutedAt := range starts {
+		if err := settleMuteWindow(ctx, qtx, id, mutedAt, now); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
 
-// MuteWindowRetention is the age at which an unmute drops a closed mute
-// window. It equals alarm.StaleThreshold: the check fires no trigger that
-// old, so the window has no effect on a notification. The calendar package
-// cannot import the alarm package, so a test in the alarm package keeps the
-// two values in step.
-const MuteWindowRetention = 24 * time.Hour
+// settleMuteWindow dismisses each snoozed alarm of the calendar whose
+// snooze ended in [mutedAt, unmutedAt). The mute silenced the alarm for
+// good. Without the dismissal the expired-snooze lists would skip the row
+// forever, and alarm list would show a snooze that never fires.
+func settleMuteWindow(ctx context.Context, qtx *storage.Queries, calendarID int64, mutedAt, unmutedAt string) error {
+	from, to, acked := &mutedAt, &unmutedAt, &unmutedAt
+	if err := qtx.DismissEventSnoozesInWindow(ctx, storage.DismissEventSnoozesInWindowParams{
+		AckedAt: acked, MutedAt: from, UnmutedAt: to, CalendarID: calendarID,
+	}); err != nil {
+		return fmt.Errorf("dismiss event snoozes of the mute: %w", err)
+	}
+	if err := qtx.DismissDefaultSnoozesInWindow(ctx, storage.DismissDefaultSnoozesInWindowParams{
+		AckedAt: acked, MutedAt: from, UnmutedAt: to, CalendarID: calendarID,
+	}); err != nil {
+		return fmt.Errorf("dismiss default snoozes of the mute: %w", err)
+	}
+	if err := qtx.DismissTodoSnoozesInWindow(ctx, storage.DismissTodoSnoozesInWindowParams{
+		AckedAt: acked, MutedAt: from, UnmutedAt: to, CalendarID: calendarID,
+	}); err != nil {
+		return fmt.Errorf("dismiss todo snoozes of the mute: %w", err)
+	}
+	return nil
+}

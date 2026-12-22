@@ -149,11 +149,6 @@ WHERE fired_at IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = default_alarm_state.event_id AND c.alarms_muted = 0
-      AND NOT EXISTS (
-        SELECT 1 FROM calendar_alarm_mutes w
-        WHERE w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
-          AND default_alarm_state.snoozed_to >= w.muted_at AND default_alarm_state.snoozed_to < w.unmuted_at
-      )
   )
 ORDER BY snoozed_to
 `
@@ -262,15 +257,10 @@ func (q *Queries) PurgeStaleUnacknowledgedDefaultAlarmStates(ctx context.Context
 
 const refireDefaultAlarmState = `-- name: RefireDefaultAlarmState :execrows
 UPDATE default_alarm_state SET fired_at = ?, snoozed_to = NULL
-WHERE default_alarm_state.id = ? AND snoozed_to IS NOT NULL
+WHERE default_alarm_state.id = ? AND snoozed_to IS NOT NULL AND acked_at IS NULL
   AND EXISTS (
     SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = default_alarm_state.event_id AND c.alarms_muted = 0
-      AND NOT EXISTS (
-        SELECT 1 FROM calendar_alarm_mutes w
-        WHERE w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
-          AND default_alarm_state.snoozed_to >= w.muted_at AND default_alarm_state.snoozed_to < w.unmuted_at
-      )
   )
   AND NOT EXISTS (
     SELECT 1 FROM event_alarms
