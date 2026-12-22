@@ -135,8 +135,20 @@ func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 	svc := NewService(db, q, events, todos)
 	svc.SetDefaultConfig(DefaultAlarmConfig{Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}})
 	now := time.Now().UTC().Truncate(time.Second)
-	evt := createEventAt(t, events, 1, "Repeat", now.Add(-time.Hour), false)
-	createEventAt(t, events, 1, "Default", now.Add(-time.Hour), false)
+	// The events run until two hours after now. An event that ended at now
+	// loses its late triggers to the ended-occurrence rule (issue #957).
+	running := func(title string) event.Event {
+		evt, err := events.Create(ctx, event.CreateParams{
+			CalendarID: 1,
+			Title:      title,
+			StartTime:  now.Add(-time.Hour),
+			EndTime:    now.Add(2 * time.Hour),
+		})
+		require.NoError(t, err)
+		return evt
+	}
+	evt := running("Repeat")
+	running("Default")
 	td, err := todos.Create(ctx, todo.CreateParams{CalendarID: 1, Summary: "Repeat", DueDate: now.Add(-time.Hour).Format(time.RFC3339)})
 	require.NoError(t, err)
 	alarms := []model.Alarm{{Action: "EMAIL", TriggerValue: "PT0S", Repeat: 2, Duration: "PT5M"}}
