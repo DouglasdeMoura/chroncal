@@ -82,6 +82,7 @@ require (
 	github.com/curioswitch/go-reassign v0.3.0 // indirect
 	github.com/daixiang0/gci v0.14.0 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
+	github.com/dave/dst v0.28.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.10.2 // indirect
 	github.com/esiqveland/notify v0.13.3 // indirect
@@ -181,10 +182,10 @@ require (
 	github.com/ultraware/whitespace v0.2.0 // indirect
 	github.com/uudashr/gocognit v1.3.0 // indirect
 	github.com/uudashr/iface v1.5.3 // indirect
-	github.com/versatile-sh/vxc/fmt v0.4.0 // indirect
-	github.com/versatile-sh/vxc/kit v0.4.0 // indirect
+	github.com/versatile-sh/vxc/fmt v0.5.1 // indirect
+	github.com/versatile-sh/vxc/kit v0.5.1 // indirect
 	github.com/versatile-sh/vxc/lint v0.4.0 // indirect
-	github.com/versatile-sh/vxc/parser v0.4.0 // indirect
+	github.com/versatile-sh/vxc/parser v0.5.1 // indirect
 	github.com/versatile-sh/vxc/tools/staticcheck v0.4.0 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
 	github.com/yagipy/maintidx v1.0.0 // indirect
