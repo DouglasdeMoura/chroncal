@@ -1,8 +1,10 @@
 package alarm
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -469,8 +471,9 @@ func TestUnmuteDeliversEndedOccurrences(t *testing.T) {
 }
 
 // The quiet delivery computes before its transaction. A write in between
-// can remove an alarm, delete an event or a todo, or move an event to
-// another calendar. Such an alarm gets no row, and the unmute commits.
+// can remove an alarm, set a sync-only action, delete an event or a todo,
+// move an event to another calendar, or add an alarm to an event with a
+// default alarm. Such an alarm gets no row, and the unmute commits.
 func TestUnmuteSurvivesWritesBeforeCommit(t *testing.T) {
 	ctx := context.Background()
 	db, q := testutil.NewTestDB(t)
@@ -489,6 +492,12 @@ func TestUnmuteSurvivesWritesBeforeCommit(t *testing.T) {
 		return evt
 	}
 	removed, moved, deleted, kept := create("Removed"), create("Moved"), create("Deleted"), create("Kept")
+	silenced := create("Silenced")
+	svc.SetDefaultConfig(DefaultAlarmConfig{Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "-PT5M"}}})
+	gained, err := events.Create(ctx, event.CreateParams{
+		CalendarID: 1, Title: "Gained", StartTime: now.Add(-time.Minute), EndTime: now.Add(time.Hour),
+	})
+	require.NoError(t, err)
 	td, err := todos.Create(ctx, todo.CreateParams{CalendarID: 1, Summary: "Todo", DueDate: now.Add(-5 * time.Minute).Format(time.RFC3339)})
 	require.NoError(t, err)
 	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, atStart))
@@ -501,6 +510,9 @@ func TestUnmuteSurvivesWritesBeforeCommit(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, events.Delete(ctx, deleted.ID))
 		require.NoError(t, todos.Delete(ctx, td.ID))
+		_, err = db.ExecContext(ctx, `UPDATE event_alarms SET action = 'NONE' WHERE event_id = ?`, silenced.ID)
+		require.NoError(t, err)
+		require.NoError(t, events.ReplaceAlarms(ctx, gained.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT1H"}}))
 	}
 	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
 
@@ -513,11 +525,23 @@ func TestUnmuteSurvivesWritesBeforeCommit(t *testing.T) {
 	todoStates, err := q.ListPendingTodoAlarmStates(ctx)
 	require.NoError(t, err)
 	require.Empty(t, todoStates)
-	// The moved event fires in its unmuted calendar, as usual.
+	silencedStates, err := q.ListAlarmStatesByEventID(ctx, silenced.ID)
+	require.NoError(t, err)
+	require.Empty(t, silencedStates, "a sync-only alarm gets no row")
+	defaultStates, err := q.ListPendingDefaultAlarmStates(ctx)
+	require.NoError(t, err)
+	require.Empty(t, defaultStates, "an event with an alarm gets no default row")
+	// The moved event fires in its unmuted calendar, as usual. The event
+	// with no alarm now gets a default alarm after the unmute.
 	due, _, err := svc.Check(ctx, now)
 	require.NoError(t, err)
-	require.Len(t, due, 1)
-	require.Equal(t, moved.ID, due[0].Event.ID)
+	var stored []int64
+	for _, da := range due {
+		if !da.IsDefault {
+			stored = append(stored, da.Event.ID)
+		}
+	}
+	require.Equal(t, []int64{moved.ID}, stored)
 }
 
 // While the mute holds, alarm missed still lists an alarm that came due
@@ -576,4 +600,23 @@ func TestQuietInsertSkipsGoneAlarms(t *testing.T) {
 	defaults, err := q.ListPendingDefaultAlarmStates(ctx)
 	require.NoError(t, err)
 	require.Empty(t, defaults)
+}
+
+// The quiet delivery can run while the TUI owns the terminal, so it must
+// not write to slog.Default (AGENTS.md, Logs).
+func TestUnmuteWritesNoLog(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	svc := NewService(db, q, event.NewService(db, q), todo.NewService(db, q))
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	// An invalid per-calendar spec makes the settings load write a debug line.
+	_, err := db.ExecContext(ctx, `UPDATE calendars SET default_alarms = 'bogus' WHERE id = 1`)
+	require.NoError(t, err)
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
+	setMuteStart(t, db, 1, time.Now().Add(-time.Hour))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
+	require.Empty(t, buf.String())
 }

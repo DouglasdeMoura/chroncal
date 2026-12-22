@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/douglasdemoura/chroncal/internal/duration"
@@ -73,7 +72,7 @@ func (s *TodoService) dueTodoAlarms(ctx context.Context, now time.Time, scope ch
 	if err != nil {
 		return nil, fmt.Errorf("list todos: %w", err)
 	}
-	_, mute, err := loadCalendarAlarmSettings(ctx, s.q)
+	_, mute, err := loadCalendarAlarmSettings(ctx, s.q, scope.log)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +146,7 @@ func (s *TodoService) dueTodoAlarms(ctx context.Context, now time.Time, scope ch
 					// A refused anchor drops a reminder. Log it like
 					// the stale branch below, so the state-dir log
 					// shows why the alarm never fired.
-					slog.Debug("skipping todo alarm with an unusable trigger",
+					scope.log.Debug("skipping todo alarm with an unusable trigger",
 						"alarm_id", a.ID,
 						"todo", t.Summary,
 						"error", err)
@@ -161,7 +160,7 @@ func (s *TodoService) dueTodoAlarms(ctx context.Context, now time.Time, scope ch
 						continue
 					}
 					if tt.Before(scope.since) {
-						slog.Debug("skipping stale todo alarm",
+						scope.log.Debug("skipping stale todo alarm",
 							"alarm_id", a.ID,
 							"todo", instanceTodo.Summary,
 							"trigger_at", tt.UTC().Format(time.RFC3339),

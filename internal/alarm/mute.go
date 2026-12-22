@@ -40,6 +40,9 @@ type checkScope struct {
 	// calendarID limits the computation to one calendar. Zero means every
 	// calendar.
 	calendarID int64
+	// log takes the debug lines of the computation. The quiet delivery can
+	// run while the TUI owns the terminal, so it discards them.
+	log *slog.Logger
 	// quiet marks the quiet delivery. It has no ended-occurrence rule
 	// either: an alarm of an occurrence that ended during the mute is an
 	// alert of the mute too.
@@ -48,7 +51,7 @@ type checkScope struct {
 
 // checkScopeAt returns the scope of the check loop at now.
 func checkScopeAt(now time.Time) checkScope {
-	return checkScope{since: now.Add(-StaleThreshold)}
+	return checkScope{since: now.Add(-StaleThreshold), log: slog.Default()}
 }
 
 // covers reports whether the scope includes a calendar.
@@ -60,7 +63,7 @@ func (c checkScope) covers(calendarID int64) bool {
 // overrides map holds an entry only for a calendar with an explicit
 // default-alarm setting. The entry may be empty: an empty list means the
 // calendar turned default alarms off. The mute does not change the map.
-func loadCalendarAlarmSettings(ctx context.Context, q *storage.Queries) (map[int64][]model.DefaultAlarm, calendarMute, error) {
+func loadCalendarAlarmSettings(ctx context.Context, q *storage.Queries, log *slog.Logger) (map[int64][]model.DefaultAlarm, calendarMute, error) {
 	cals, err := q.ListCalendars(ctx)
 	if err != nil {
 		return nil, calendarMute{}, fmt.Errorf("list calendars: %w", err)
@@ -81,7 +84,7 @@ func loadCalendarAlarmSettings(ctx context.Context, q *storage.Queries) (map[int
 		}
 		specs, invalid := model.ParseDefaultAlarmList(*c.DefaultAlarms)
 		for _, bad := range invalid {
-			slog.Debug("skipping invalid per-calendar default alarm",
+			log.Debug("skipping invalid per-calendar default alarm",
 				"calendar_id", c.ID, "spec", bad)
 		}
 		overrides[c.ID] = specs
@@ -147,7 +150,7 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 	}
 	// The computation reads outside the transaction. The mute holds until
 	// the commit, so no alarm of the calendar notifies in between.
-	scope := checkScope{since: from, calendarID: calendarID, quiet: true}
+	scope := checkScope{since: from, calendarID: calendarID, quiet: true, log: slog.New(slog.DiscardHandler)}
 	due, err := s.dueEventAlarms(ctx, now, scope)
 	if err != nil {
 		return fmt.Errorf("quiet delivery: %w", err)

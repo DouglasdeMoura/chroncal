@@ -499,7 +499,7 @@ func (s *Service) ListPendingDefaultAlarms(ctx context.Context) ([]PendingDefaul
 	if len(states) == 0 {
 		return nil, nil
 	}
-	overrides, mute, err := loadCalendarAlarmSettings(ctx, s.q)
+	overrides, mute, err := loadCalendarAlarmSettings(ctx, s.q, slog.Default())
 	if err != nil {
 		return nil, err
 	}

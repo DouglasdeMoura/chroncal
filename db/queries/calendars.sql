@@ -251,15 +251,18 @@ WHERE id = sqlc.arg(id) AND alarms_muted = 1 AND alarms_muted_at IS sqlc.arg(mut
 
 -- The quiet delivery of an unmute (issue #970). Each insert records an
 -- alarm that came due during the mute as fired with no notification. A
--- row that exists already stays. Each insert reads the alarm and its live
--- event or todo again, so an alarm that a write removed, moved to another
--- calendar, or deleted in between gets no row.
+-- row that exists already stays. Each insert checks again what the claim
+-- statement checks, except the mute: the live event or todo, in this
+-- calendar, a fireable action, and for a default alarm an event with no
+-- alarm row. An alarm that a write changed in between gets no row. Keep
+-- the action list in lockstep with model.FireableAlarmAction.
 -- name: InsertQuietAlarmState :exec
 INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at)
 SELECT sqlc.arg(alarm_id), sqlc.arg(event_id), sqlc.arg(trigger_at), sqlc.arg(fired_at)
 WHERE EXISTS (
     SELECT 1 FROM event_alarms a JOIN events r ON r.id = a.event_id
     WHERE a.id = sqlc.arg(alarm_id) AND r.id = sqlc.arg(event_id)
+      AND a.action IN ('AUDIO','DISPLAY','EMAIL')
       AND r.calendar_id = sqlc.arg(calendar_id) AND r.deleted_at IS NULL
 )
 ON CONFLICT DO NOTHING;
@@ -270,6 +273,7 @@ SELECT sqlc.arg(alarm_id), sqlc.arg(todo_id), sqlc.arg(trigger_at), sqlc.arg(fir
 WHERE EXISTS (
     SELECT 1 FROM todo_alarms a JOIN todos r ON r.id = a.todo_id
     WHERE a.id = sqlc.arg(alarm_id) AND r.id = sqlc.arg(todo_id)
+      AND a.action IN ('AUDIO','DISPLAY','EMAIL')
       AND r.calendar_id = sqlc.arg(calendar_id) AND r.deleted_at IS NULL
 )
 ON CONFLICT DO NOTHING;
@@ -281,6 +285,7 @@ WHERE EXISTS (
     SELECT 1 FROM events r
     WHERE r.id = sqlc.arg(event_id) AND r.calendar_id = sqlc.arg(calendar_id)
       AND r.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM event_alarms ea WHERE ea.event_id = r.id)
 )
 ON CONFLICT DO NOTHING;
 

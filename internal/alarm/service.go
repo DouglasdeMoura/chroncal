@@ -137,7 +137,7 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 	// The configured default triggers take part in the sizing (issue #815).
 	// Without them a -P3D default on an event three days out never enters the
 	// window, and "alarm missed" reports nothing.
-	defaultOverrides, mute, err := loadCalendarAlarmSettings(ctx, s.q)
+	defaultOverrides, mute, err := loadCalendarAlarmSettings(ctx, s.q, slog.Default())
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -401,7 +401,7 @@ func (s *Service) dueEventAlarms(ctx context.Context, now time.Time, scope check
 	if err != nil {
 		return nil, fmt.Errorf("list alarm triggers: %w", err)
 	}
-	calendarDefaults, mute, err := loadCalendarAlarmSettings(ctx, s.q)
+	calendarDefaults, mute, err := loadCalendarAlarmSettings(ctx, s.q, scope.log)
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +465,7 @@ func (s *Service) dueEventAlarms(ctx context.Context, now time.Time, scope check
 					continue // CheckMissed reports it
 				}
 				if t.Before(scope.since) {
-					slog.Debug("skipping stale alarm",
+					scope.log.Debug("skipping stale alarm",
 						"alarm_id", a.ID,
 						"event", instanceEvent.Title,
 						"trigger_at", t.UTC().Format(time.RFC3339),
