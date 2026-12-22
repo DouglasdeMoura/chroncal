@@ -505,8 +505,10 @@ default alarms off for this calendar (useful for a holidays calendar).
 --clear-default-alarms removes the per-calendar setting, so the calendar
 inherits the global [alarms] default from config.toml again.
 
---mute-alarms suppresses all alarm notifications for this calendar on this device.
-Use --clear-mute-alarms to enable notifications again. Alarm definitions stay intact.
+--mute-alarms suppresses all alarm notifications for this calendar on this
+device. --clear-mute-alarms or --mute-alarms=false turns notifications on
+again. An alarm that came due during the mute does not fire later. Alarm
+definitions stay intact.
 
 --path names a directory of .ics files that feeds the calendar (issue
 #809). Pass --path "" to remove the directory.`,
@@ -656,11 +658,14 @@ Use --clear-mute-alarms to enable notifications again. Alarm definitions stay in
 				}
 			}
 
-			if muteAlarms || clearMuteAlarms {
-				if err := a.Calendars.SetAlarmsMuted(ctx, c.ID, muteAlarms); err != nil {
+			// An explicit --mute-alarms=false clears the mute, as the user
+			// typed. --clear-mute-alarms=false asks for no change.
+			if cmd.Flags().Changed("mute-alarms") || clearMuteAlarms {
+				muted := muteAlarms // the two flags are mutually exclusive
+				if err := a.Calendars.SetAlarmsMuted(ctx, c.ID, muted); err != nil {
 					return fmt.Errorf("set calendar alarm mute: %w", err)
 				}
-				c.AlarmsMuted = muteAlarms
+				c.AlarmsMuted = muted
 			}
 
 			if disconnectRemote {
@@ -727,7 +732,7 @@ Use --clear-mute-alarms to enable notifications again. Alarm definitions stay in
 	cmd.Flags().BoolVar(&disconnectRemote, "disconnect-remote", false, "Remove the remote CalDAV link from this calendar")
 	cmd.Flags().StringSliceVar(&defaultAlarms, "default-alarm", nil, "default alarm for this calendar, repeatable (e.g. -PT15M, AUDIO:-PT5M); 'none' turns default alarms off")
 	cmd.Flags().BoolVar(&clearDefaultAlarms, "clear-default-alarms", false, "remove the per-calendar default alarms, so the calendar inherits the global [alarms] default")
-	cmd.Flags().BoolVar(&muteAlarms, "mute-alarms", false, "suppress all alarms for this calendar on this device")
+	cmd.Flags().BoolVar(&muteAlarms, "mute-alarms", false, "suppress all alarms for this calendar on this device; --mute-alarms=false turns them on again")
 	cmd.Flags().BoolVar(&clearMuteAlarms, "clear-mute-alarms", false, "remove the calendar alarm mute and enable notifications again")
 	cmd.Flags().StringVar(&localPath, "path", "", "directory of .ics files that feeds this calendar; pass \"\" to remove it")
 	mutuallyExclusive(cmd, "default-alarm", "clear-default-alarms")
