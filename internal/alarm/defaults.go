@@ -184,17 +184,17 @@ func (s *Service) DescribeDefaultAlarms(ctx context.Context, evt event.Event) (D
 	status := DefaultAlarmStatus{Source: "global", Specs: s.defaults.Triggers}
 
 	c, err := s.q.GetCalendar(ctx, evt.CalendarID)
-	if err != nil {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		// An unknown calendar inherits the global default.
+	case err != nil:
 		return DefaultAlarmStatus{}, err
-	}
-	if c.DefaultAlarms != nil {
+	case c.DefaultAlarms != nil:
 		status.Source = "calendar"
 		status.Specs, _ = model.ParseDefaultAlarmList(*c.DefaultAlarms)
 	}
 
 	switch {
-	case c.AlarmsMuted != 0:
-		status.Suppressed = DefaultSuppressedCalendarMuted
 	case len(status.Specs) == 0:
 		status.Suppressed = DefaultSuppressedNoSpecs
 		if status.Source == "calendar" {
@@ -207,9 +207,14 @@ func (s *Service) DescribeDefaultAlarms(ctx context.Context, evt event.Event) (D
 		if err != nil {
 			return DefaultAlarmStatus{}, fmt.Errorf("list events with alarms: %w", err)
 		}
-		if len(rows) > 0 {
+		switch {
+		case len(rows) > 0:
 			status.Suppressed = DefaultSuppressedEventHasAlarms
-		} else {
+		case c.AlarmsMuted != 0:
+			// The mute is the last reason: the other reasons stay after
+			// the unmute.
+			status.Suppressed = DefaultSuppressedCalendarMuted
+		default:
 			status.Applied = true
 		}
 	}
