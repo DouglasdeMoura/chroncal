@@ -367,3 +367,22 @@ func BenchmarkDayGridHourLines(b *testing.B) {
 		_ = DayGrid(opts)
 	}
 }
+
+// The rule under the all-day rows already marks midnight. An hour line
+// at 00:00 would draw a second rule right under it.
+func TestGridsDrawNoHourLineAtMidnight(t *testing.T) {
+	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
+	colWs := calcWeekColWidths(opts.Width)
+	line := gridLine(t, WeekGrid(opts), "  00:00")
+	for col := range 7 {
+		if got, want := ansi.Strip(weekCell(line, colWs, col)), strings.Repeat(" ", colWs[col]); got != want {
+			t.Errorf("week 00:00 column %d = %q, want %q", col, got, want)
+		}
+	}
+
+	day := dayOpts(hourLinesWeek, hourLinesWeek.AddDate(0, 1, 0), nil)
+	w := day.Width - timeLabelWidth - 2
+	if cell, _, _ := dayCell(gridLine(t, DayGrid(day), "  00:00"), w); ansi.Strip(cell) != strings.Repeat(" ", w) {
+		t.Errorf("day 00:00 = %q, want a blank cell", ansi.Strip(cell))
+	}
+}

@@ -159,7 +159,7 @@ func WeekGrid(opts WeekOptions) string {
 		}
 
 		isNowRow := row == nowRow
-		isHourRow := !opts.HideHourLines && row%lph == 0
+		isHourRow := isHourLineRow(row, lph, opts.HideHourLines)
 		out.WriteString(renderTimeLabel(row, lph, isNowRow, nowTimeLabel))
 
 		// The now line joins a border only where it touches the border.
