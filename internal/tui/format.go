@@ -9,6 +9,7 @@ import (
 	"time"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/douglasdemoura/chroncal/internal/tui/oklch"
@@ -280,6 +281,18 @@ func mixHourLineColor(th Theme) color.Color {
 		}
 	}
 	return oklch.Mix(th.Muted, th.Surface, lo)
+}
+
+// hourLineStyle gives the style of the hour lines. With 256 colors or
+// more, the line uses the mixed color of hourLineColor. With fewer colors
+// the mix can map to the background (16 colors) or lose its color and
+// draw at full strength (NO_COLOR). The line then uses the faint
+// attribute, as the day borders do.
+func hourLineStyle() lipgloss.Style {
+	if p := ActiveColorProfile(); p != colorprofile.Unknown && p < colorprofile.ANSI256 {
+		return lipgloss.NewStyle().Faint(true)
+	}
+	return lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme()))
 }
 
 // gridCell holds the three backgrounds of one column of a time grid: an

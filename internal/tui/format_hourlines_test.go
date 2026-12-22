@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/douglasdemoura/chroncal/internal/tui/oklch"
@@ -384,5 +386,52 @@ func TestGridsDrawNoHourLineAtMidnight(t *testing.T) {
 	w := day.Width - timeLabelWidth - 2
 	if cell, _, _ := dayCell(gridLine(t, DayGrid(day), "  00:00"), w); ansi.Strip(cell) != strings.Repeat(" ", w) {
 		t.Errorf("day 00:00 = %q, want a blank cell", ansi.Strip(cell))
+	}
+}
+
+// Below 256 colors, the mixed gray of the hour line can map to the
+// background (16 colors), or lose its color and draw at full strength
+// (NO_COLOR). The line then uses the faint attribute of the day borders.
+func TestHourLineFallsBackToFaintBelow256Colors(t *testing.T) {
+	t.Cleanup(func() { SetActiveColorProfile(colorprofile.Unknown) })
+	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
+	colWs := calcWeekColWidths(opts.Width)
+	line := strings.Repeat("─", colWs[0])
+	faint := lipgloss.NewStyle().Faint(true).Render(line)
+	mixed := lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme())).Render(line)
+
+	for _, c := range []struct {
+		profile colorprofile.Profile
+		want    string
+	}{
+		{colorprofile.ASCII, faint},
+		{colorprofile.ANSI, faint},
+		{colorprofile.ANSI256, mixed},
+		{colorprofile.TrueColor, mixed},
+		{colorprofile.Unknown, mixed},
+	} {
+		SetActiveColorProfile(c.profile)
+		cell := weekCell(gridLine(t, WeekGrid(opts), "  09:00"), colWs, 0)
+		if !strings.Contains(cell, c.want) {
+			t.Errorf("%v: week 09:00 cell = %q, want %q", c.profile, cell, c.want)
+		}
+		day := dayOpts(hourLinesWeek, hourLinesWeek.AddDate(0, 1, 0), nil)
+		w := day.Width - timeLabelWidth - 2
+		dcell, _, _ := dayCell(gridLine(t, DayGrid(day), "  09:00"), w)
+		want := strings.Replace(c.want, line, strings.Repeat("─", w), 1)
+		if !strings.Contains(dcell, want) {
+			t.Errorf("%v: day 09:00 cell = %q, want %q", c.profile, dcell, want)
+		}
+	}
+}
+
+func TestModelRecordsTheColorProfile(t *testing.T) {
+	t.Cleanup(func() { SetActiveColorProfile(colorprofile.Unknown) })
+	m := NewModel(nil, "")
+	if _, cmd := m.Update(tea.ColorProfileMsg{Profile: colorprofile.ANSI}); cmd != nil {
+		t.Errorf("ColorProfileMsg gave a command")
+	}
+	if got := ActiveColorProfile(); got != colorprofile.ANSI {
+		t.Errorf("ActiveColorProfile() = %v, want ANSI", got)
 	}
 }

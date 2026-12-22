@@ -6,6 +6,11 @@ import tea "charm.land/bubbletea/v2"
 // when an overlay is open. The overlay stack must not swallow them.
 func (m Model) dispatchLifecycleMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
+	case tea.ColorProfileMsg:
+		// Each overlay must see the profile too, so the app records it
+		// before the overlays get the message.
+		SetActiveColorProfile(msg.Profile)
+		return m, nil, true
 	case syncFinishedMsg:
 		next, cmd := m.finishSync(msg)
 		return next, cmd, true
