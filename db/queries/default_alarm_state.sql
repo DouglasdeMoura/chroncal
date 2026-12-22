@@ -26,6 +26,7 @@ WHERE EXISTS (
     SELECT 1 FROM events
     JOIN calendars c ON c.id = events.calendar_id
     WHERE c.alarms_muted = 0 AND events.id = sqlc.arg(alarm_event_id)
+      AND (c.alarms_unmuted_at IS NULL OR sqlc.arg(alarm_trigger_at) >= c.alarms_unmuted_at)
       AND NOT EXISTS (
         SELECT 1 FROM event_alarms
         WHERE event_alarms.event_id = events.id
@@ -55,6 +56,11 @@ WHERE fired_at IS NOT NULL
   AND acked_at IS NULL
   AND snoozed_to IS NOT NULL
   AND snoozed_to <= ?
+  AND EXISTS (
+    SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
+    WHERE r.id = default_alarm_state.event_id AND c.alarms_muted = 0
+      AND (c.alarms_unmuted_at IS NULL OR default_alarm_state.snoozed_to >= c.alarms_unmuted_at)
+  )
 ORDER BY snoozed_to;
 
 -- The same atomic refire claim as RefireAlarmState. The NOT EXISTS arm
@@ -68,6 +74,7 @@ WHERE default_alarm_state.id = ? AND snoozed_to IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = default_alarm_state.event_id AND c.alarms_muted = 0
+      AND (c.alarms_unmuted_at IS NULL OR default_alarm_state.snoozed_to >= c.alarms_unmuted_at)
   )
   AND NOT EXISTS (
     SELECT 1 FROM event_alarms

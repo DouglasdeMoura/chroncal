@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/timeutil"
@@ -564,11 +565,19 @@ func (s *Service) SetDefaultAlarms(ctx context.Context, id int64, raw *string) e
 	})
 }
 
-// SetAlarmsMuted sets the local mute flag without changes to alarm definitions.
+// SetAlarmsMuted sets the local mute flag without changes to alarm
+// definitions. An unmute records its time in the same statement. A trigger
+// or a snooze end before that time never notifies, so an unmute does not
+// fire the alarms that came due during the mute (issue #970).
 func (s *Service) SetAlarmsMuted(ctx context.Context, id int64, muted bool) error {
 	var value int64
 	if muted {
 		value = 1
 	}
-	return s.q.UpdateCalendarAlarmsMuted(ctx, storage.UpdateCalendarAlarmsMutedParams{ID: id, AlarmsMuted: value})
+	now := time.Now().UTC().Format(time.RFC3339)
+	return s.q.UpdateCalendarAlarmsMuted(ctx, storage.UpdateCalendarAlarmsMutedParams{
+		ID:          id,
+		AlarmsMuted: value,
+		UnmutedAt:   &now,
+	})
 }

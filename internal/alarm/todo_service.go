@@ -66,6 +66,10 @@ func (s *TodoService) CheckTodos(ctx context.Context, now time.Time) ([]TodoDueA
 	if err != nil {
 		return nil, fmt.Errorf("list todos: %w", err)
 	}
+	_, mute, err := loadCalendarAlarmSettings(ctx, s.q)
+	if err != nil {
+		return nil, err
+	}
 
 	// Build per-UID suppression sets from override rows so the master's RRULE
 	// expansion skips any slot that has been overridden. The override row itself
@@ -144,6 +148,9 @@ func (s *TodoService) CheckTodos(ctx context.Context, now time.Time) ([]TodoDueA
 				for _, tt := range triggers {
 					if tt.After(now) {
 						continue
+					}
+					if mute.silenced(t.CalendarID, tt) {
+						continue // the calendar mute silences it for good
 					}
 					if now.Sub(tt) > StaleThreshold {
 						slog.Debug("skipping stale todo alarm",
@@ -327,7 +334,8 @@ func computeTodoTriggerTimeForInstance(inst recurrence.ExpandedTodo, alarm model
 }
 
 // MarkTodoAlarmFired records that a todo alarm has fired. It returns
-// ErrNotFireable when the action is sync-only or the calendar is muted.
+// ErrNotFireable when the action is sync-only or the calendar mute silences
+// the trigger (calendarMute.silenced).
 // The insert checks both conditions in the same statement.
 func (s *TodoService) MarkTodoAlarmFired(ctx context.Context, alarmID, todoID int64, triggerAt time.Time) (int64, error) {
 	triggerKey := triggerAt.UTC().Format(time.RFC3339)

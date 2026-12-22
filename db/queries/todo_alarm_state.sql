@@ -17,6 +17,7 @@ WHERE EXISTS (
     JOIN calendars c ON c.id = r.calendar_id
     WHERE a.id = sqlc.arg(alarm_id) AND a.action IN ('AUDIO','DISPLAY','EMAIL')
       AND c.alarms_muted = 0
+      AND (c.alarms_unmuted_at IS NULL OR sqlc.arg(trigger_at) >= c.alarms_unmuted_at)
 )
 RETURNING *;
 
@@ -48,6 +49,7 @@ WHERE s.fired_at IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = s.todo_id AND c.alarms_muted = 0
+      AND (c.alarms_unmuted_at IS NULL OR s.snoozed_to >= c.alarms_unmuted_at)
   )
   AND a.action IN ('AUDIO','DISPLAY','EMAIL')
 ORDER BY s.snoozed_to;
@@ -58,6 +60,7 @@ WHERE todo_alarm_state.id = ? AND snoozed_to IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = todo_alarm_state.todo_id AND c.alarms_muted = 0
+      AND (c.alarms_unmuted_at IS NULL OR todo_alarm_state.snoozed_to >= c.alarms_unmuted_at)
   );
 
 -- name: DeleteTodoAlarmState :exec
