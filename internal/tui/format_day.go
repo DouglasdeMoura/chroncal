@@ -110,7 +110,7 @@ func DayGrid(opts DayOptions) string {
 		} else {
 			out.WriteString(faintSep)
 		}
-		out.WriteString(renderOverlappingCells(matches, row, colWidth, cell.background(isNowRow, isHourLineRow(row, lph, opts.HideHourLines))))
+		out.WriteString(renderOverlappingCells(matches, row, colWidth, cell.background(isNowRow, isHourLineRow(row, scrollOffset, lph, opts.HideHourLines))))
 		if nowRight {
 			out.WriteString(nowRightSep)
 		} else {

@@ -435,3 +435,34 @@ func TestModelRecordsTheColorProfile(t *testing.T) {
 		t.Errorf("ActiveColorProfile() = %v, want ANSI", got)
 	}
 }
+
+// After a scroll, the first visible row sits right under the rule of the
+// all-day rows. A full-hour row there draws no hour line either.
+func TestGridsDrawNoHourLineOnFirstVisibleRow(t *testing.T) {
+	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
+	opts.Height = 30
+	opts.ScrollOffset = 4 * opts.LinesPerHour
+	colWs := calcWeekColWidths(opts.Width)
+	out := WeekGrid(opts)
+	first := gridLine(t, out, "  04:00")
+	for col := range 7 {
+		if got, want := ansi.Strip(weekCell(first, colWs, col)), strings.Repeat(" ", colWs[col]); got != want {
+			t.Errorf("week 04:00 column %d = %q, want %q", col, got, want)
+		}
+	}
+	if got := ansi.Strip(weekCell(gridLine(t, out, "  05:00"), colWs, 0)); got != strings.Repeat("─", colWs[0]) {
+		t.Errorf("week 05:00 = %q, want the hour line", got)
+	}
+
+	day := dayOpts(hourLinesWeek, hourLinesWeek.AddDate(0, 1, 0), nil)
+	day.Height = 30
+	day.ScrollOffset = 4 * day.LinesPerHour
+	w := day.Width - timeLabelWidth - 2
+	dout := DayGrid(day)
+	if cell, _, _ := dayCell(gridLine(t, dout, "  04:00"), w); ansi.Strip(cell) != strings.Repeat(" ", w) {
+		t.Errorf("day 04:00 = %q, want a blank cell", ansi.Strip(cell))
+	}
+	if cell, _, _ := dayCell(gridLine(t, dout, "  05:00"), w); ansi.Strip(cell) != strings.Repeat("─", w) {
+		t.Errorf("day 05:00 = %q, want the hour line", ansi.Strip(cell))
+	}
+}
