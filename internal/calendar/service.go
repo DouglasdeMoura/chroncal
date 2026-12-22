@@ -566,18 +566,43 @@ func (s *Service) SetDefaultAlarms(ctx context.Context, id int64, raw *string) e
 }
 
 // SetAlarmsMuted sets the local mute flag without changes to alarm
-// definitions. An unmute records its time in the same statement. A trigger
-// or a snooze end before that time never notifies, so an unmute does not
-// fire the alarms that came due during the mute (issue #970).
+// definitions (issue #970). A mute opens a mute window, and the unmute
+// closes it, in the same transaction as the flag. A trigger or a snooze end
+// in a closed window never notifies, so an unmute does not fire the alarms
+// that came due during the mute. A write that keeps the flag changes
+// nothing.
 func (s *Service) SetAlarmsMuted(ctx context.Context, id int64, muted bool) error {
 	var value int64
 	if muted {
 		value = 1
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	return s.q.UpdateCalendarAlarmsMuted(ctx, storage.UpdateCalendarAlarmsMutedParams{
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	qtx := s.q.WithTx(tx)
+	// The first statement writes, so the transaction takes the write lock
+	// at once and a concurrent toggle waits for it.
+	changed, err := qtx.UpdateCalendarAlarmsMuted(ctx, storage.UpdateCalendarAlarmsMutedParams{
 		ID:          id,
 		AlarmsMuted: value,
-		UnmutedAt:   &now,
 	})
+	if err != nil {
+		return fmt.Errorf("update alarm mute: %w", err)
+	}
+	if changed == 0 {
+		return nil // the flag already holds the value, or no such calendar
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if muted {
+		err = qtx.OpenCalendarAlarmMute(ctx, storage.OpenCalendarAlarmMuteParams{CalendarID: id, MutedAt: now})
+	} else {
+		err = qtx.CloseCalendarAlarmMute(ctx, storage.CloseCalendarAlarmMuteParams{CalendarID: id, UnmutedAt: &now})
+	}
+	if err != nil {
+		return fmt.Errorf("record alarm mute window: %w", err)
+	}
+	return tx.Commit()
 }

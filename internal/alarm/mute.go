@@ -15,21 +15,32 @@ import (
 type calendarMute struct {
 	// muted holds the calendars with the mute on.
 	muted map[int64]bool
-	// unmutedAt holds the time of the last unmute of each calendar.
-	unmutedAt map[int64]time.Time
+	// windows holds the closed mute windows of each calendar.
+	windows map[int64][]muteWindow
+}
+
+// muteWindow is one closed mute: [from, to).
+type muteWindow struct {
+	from, to time.Time
 }
 
 // silenced reports whether the mute of a calendar silences a trigger at t.
 // The mute silences every trigger while it is on. After an unmute, it
-// silences each trigger before the unmute, so an alarm that came due during
-// the mute never notifies later. The check, the missed report, and the
-// claim statements in SQL use the same rule.
+// silences each trigger in a closed mute window, so an alarm that came due
+// during a mute never notifies later. A trigger before the mute, for
+// example of a computer that was asleep, still fires after the unmute. The
+// check, the missed report, and the claim statements in SQL use the same
+// rule.
 func (m calendarMute) silenced(calendarID int64, t time.Time) bool {
 	if m.muted[calendarID] {
 		return true
 	}
-	at, ok := m.unmutedAt[calendarID]
-	return ok && t.Before(at)
+	for _, w := range m.windows[calendarID] {
+		if !t.Before(w.from) && t.Before(w.to) {
+			return true
+		}
+	}
+	return false
 }
 
 // loadCalendarAlarmSettings reads the alarm settings of every calendar. The
@@ -42,15 +53,22 @@ func loadCalendarAlarmSettings(ctx context.Context, q *storage.Queries) (map[int
 		return nil, calendarMute{}, fmt.Errorf("list calendars: %w", err)
 	}
 	overrides := make(map[int64][]model.DefaultAlarm, len(cals))
-	mute := calendarMute{muted: map[int64]bool{}, unmutedAt: map[int64]time.Time{}}
+	mute := calendarMute{muted: map[int64]bool{}, windows: map[int64][]muteWindow{}}
+	windows, err := q.ListClosedCalendarAlarmMutes(ctx)
+	if err != nil {
+		return nil, calendarMute{}, fmt.Errorf("list alarm mute windows: %w", err)
+	}
+	for _, w := range windows {
+		from, errFrom := time.Parse(time.RFC3339, w.MutedAt)
+		to, errTo := time.Parse(time.RFC3339, storage.NullableToString(w.UnmutedAt))
+		if errFrom != nil || errTo != nil {
+			continue
+		}
+		mute.windows[w.CalendarID] = append(mute.windows[w.CalendarID], muteWindow{from: from, to: to})
+	}
 	for _, c := range cals {
 		if c.AlarmsMuted != 0 {
 			mute.muted[c.ID] = true
-		}
-		if c.AlarmsUnmutedAt != nil {
-			if at, err := time.Parse(time.RFC3339, *c.AlarmsUnmutedAt); err == nil {
-				mute.unmutedAt[c.ID] = at
-			}
 		}
 		if c.DefaultAlarms == nil {
 			continue // no explicit setting: the calendar inherits the global default
