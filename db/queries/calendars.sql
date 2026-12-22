@@ -232,18 +232,26 @@ WHERE id = ?;
 -- name: UpdateCalendarDefaultAlarms :exec
 UPDATE calendars SET default_alarms = ? WHERE id = ?;
 
--- An unmute records its time in alarms_unmuted_at. A trigger before that
--- time never notifies (issue #970). A write that keeps the flag keeps the
--- time, so a repeated unmute does not silence a due alarm.
--- name: UpdateCalendarAlarmsMuted :exec
+-- The update changes only a calendar whose flag differs, so the caller
+-- learns whether the mute turned on or off.
+-- name: UpdateCalendarAlarmsMuted :execrows
 UPDATE calendars SET
-    alarms_unmuted_at = CASE
-        WHEN alarms_muted = 1 AND sqlc.arg(alarms_muted) = 0 THEN sqlc.arg(unmuted_at)
-        ELSE alarms_unmuted_at
-    END,
     alarms_muted = sqlc.arg(alarms_muted),
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-WHERE id = sqlc.arg(id);
+WHERE id = sqlc.arg(id) AND alarms_muted != sqlc.arg(alarms_muted);
+
+-- A mute opens a window, and the unmute closes it (issue #970).
+-- name: OpenCalendarAlarmMute :exec
+INSERT INTO calendar_alarm_mutes (calendar_id, muted_at) VALUES (?, ?);
+
+-- name: CloseCalendarAlarmMute :exec
+UPDATE calendar_alarm_mutes SET unmuted_at = ?
+WHERE calendar_id = ? AND unmuted_at IS NULL;
+
+-- name: ListClosedCalendarAlarmMutes :many
+SELECT calendar_id, muted_at, unmuted_at FROM calendar_alarm_mutes
+WHERE unmuted_at IS NOT NULL
+ORDER BY calendar_id, muted_at;
 
 -- name: UpdateCalendarLocalPath :exec
 UPDATE calendars SET

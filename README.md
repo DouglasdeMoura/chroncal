@@ -587,8 +587,10 @@ and snoozes. It does not change alarm definitions or send changes to the server.
 Pending alarms stay available for dismissal.
 
 An alarm that comes due during the mute does not fire later. After you remove
-the mute flag, only an alarm or a snooze that comes due after the unmute fires.
-`alarm missed` does not list the alarms that the mute silenced.
+the mute flag, an alarm or a snooze that comes due after the unmute fires. An
+alarm that came due before the mute and did not fire, for example while the
+computer was asleep, can still fire. `alarm missed` does not list the alarms
+that the mute silenced.
 
 `--path` names a directory of `.ics` files that feeds the calendar. A sync tool such as [vdirsyncer](https://vdirsyncer.pimutils.org/) or [pimsync](https://pimsync.whynothugo.nl/) writes one `.ics` file for each event there. `calendar get` shows the directory on the `path` row, and the TUI shows it on the Location row of the calendar detail. `chroncal ical import` without a path then imports the calendar from that directory. Pass `--path ""` on `update` to remove the directory. The [[calendars]] table in `config.toml` sets the same field declaratively. See [Declared calendars](#declared-calendars).
 

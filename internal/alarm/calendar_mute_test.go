@@ -2,6 +2,7 @@ package alarm
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -161,6 +162,10 @@ func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 	// the unmute silences them: none fires, and none is missed.
 	for i, muted := range []bool{false, true, false} {
 		require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, muted))
+		if i == 2 {
+			// The mute held from before the first trigger until now.
+			setLastMuteWindow(t, db, now.Add(-2*time.Hour), now)
+		}
 		due, dueTodos, err := svc.Check(ctx, now)
 		require.NoError(t, err)
 		missed, missedTodos, missedDefaults, err := svc.CheckMissed(ctx, now.Add(48*time.Hour), 72*time.Hour)
@@ -181,10 +186,20 @@ func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 	}
 }
 
+// setLastMuteWindow moves the newest mute window to [from, to). A test then
+// controls the times of a mute that the calendar service wrote.
+func setLastMuteWindow(t *testing.T, db *sql.DB, from, to time.Time) {
+	t.Helper()
+	_, err := db.ExecContext(context.Background(), `UPDATE calendar_alarm_mutes SET muted_at = ?, unmuted_at = ?
+		WHERE id = (SELECT MAX(id) FROM calendar_alarm_mutes)`,
+		from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339))
+	require.NoError(t, err)
+}
+
 // TestCalendarUnmuteSilencesPastTriggers checks the unmute rule of issue
-// #970. A trigger that came due before the unmute never fires after it:
+// #970. A trigger that came due during the mute never fires after it:
 // stored alarms, repeats, default alarms, todo alarms, and expired snoozes.
-// A trigger after the unmute fires as usual.
+// A trigger before the mute and a trigger after the unmute fire as usual.
 func TestCalendarUnmuteSilencesPastTriggers(t *testing.T) {
 	ctx := context.Background()
 	db, q := testutil.NewTestDB(t)
@@ -229,13 +244,22 @@ func TestCalendarUnmuteSilencesPastTriggers(t *testing.T) {
 	later := running("Later", now.Add(5*time.Minute))
 	require.NoError(t, events.ReplaceAlarms(ctx, later.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
 
+	// Due before the mute, and not fired: the laptop was asleep.
+	before := running("Before", now.Add(-40*time.Minute))
+	require.NoError(t, events.ReplaceAlarms(ctx, before.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+
+	// The mute holds from 25 minutes before now until now.
 	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
 	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
+	setLastMuteWindow(t, db, now.Add(-25*time.Minute), now)
 
 	due, dueTodos, err := svc.Check(ctx, now)
 	require.NoError(t, err)
-	require.Empty(t, due, "a trigger before the unmute must not fire")
-	require.Empty(t, dueTodos, "a todo trigger before the unmute must not fire")
+	require.Len(t, due, 1, "only the trigger before the mute fires")
+	require.Equal(t, before.ID, due[0].Event.ID)
+	require.Empty(t, dueTodos, "a todo trigger during the mute must not fire")
+	_, err = svc.MarkFired(ctx, due[0])
+	require.NoError(t, err, "the mute does not silence a trigger before it")
 
 	// The claims refuse too, so a check result from before the unmute
 	// cannot fire.
@@ -267,6 +291,38 @@ func TestCalendarUnmuteSilencesPastTriggers(t *testing.T) {
 	require.True(t, got[later.ID], "a trigger after the unmute fires")
 	require.True(t, got[snoozed.ID], "a snooze that ends after the unmute fires")
 	require.False(t, got[repeat.ID])
+}
+
+// TestCalendarMuteKeepsEveryWindow checks that a second mute does not open
+// the window of the first mute again. A trigger of the first window stays
+// silenced, and a trigger between the two windows fires.
+func TestCalendarMuteKeepsEveryWindow(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	calendars := calendar.NewService(db, q)
+	events := event.NewService(db, q)
+	svc := NewService(db, q, events, todo.NewService(db, q))
+	now := time.Now().UTC().Truncate(time.Second)
+	ids := map[time.Duration]int64{}
+	for _, at := range []time.Duration{-45 * time.Minute, -30 * time.Minute, -15 * time.Minute} {
+		evt, err := events.Create(ctx, event.CreateParams{
+			CalendarID: 1, Title: "Event", StartTime: now.Add(at), EndTime: now.Add(3 * time.Hour),
+		})
+		require.NoError(t, err)
+		require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+		ids[at] = evt.ID
+	}
+	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
+	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
+	setLastMuteWindow(t, db, now.Add(-50*time.Minute), now.Add(-40*time.Minute))
+	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
+	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
+	setLastMuteWindow(t, db, now.Add(-20*time.Minute), now.Add(-10*time.Minute))
+
+	due, _, err := svc.Check(ctx, now)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, ids[-30*time.Minute], due[0].Event.ID)
 }
 
 func mustAlarmID(t *testing.T, events *event.Service, eventID int64) int64 {

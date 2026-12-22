@@ -25,8 +25,9 @@ SELECT sqlc.arg(alarm_event_id), sqlc.arg(alarm_action), sqlc.arg(alarm_trigger_
 WHERE EXISTS (
     SELECT 1 FROM events
     JOIN calendars c ON c.id = events.calendar_id
-    WHERE c.alarms_muted = 0 AND events.id = sqlc.arg(alarm_event_id)
-      AND (c.alarms_unmuted_at IS NULL OR sqlc.arg(alarm_trigger_at) >= c.alarms_unmuted_at)
+    LEFT JOIN calendar_alarm_mutes w ON w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
+      AND sqlc.arg(alarm_trigger_at) >= w.muted_at AND sqlc.arg(alarm_trigger_at) < w.unmuted_at
+    WHERE c.alarms_muted = 0 AND w.id IS NULL AND events.id = sqlc.arg(alarm_event_id)
       AND NOT EXISTS (
         SELECT 1 FROM event_alarms
         WHERE event_alarms.event_id = events.id
@@ -59,7 +60,11 @@ WHERE fired_at IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = default_alarm_state.event_id AND c.alarms_muted = 0
-      AND (c.alarms_unmuted_at IS NULL OR default_alarm_state.snoozed_to >= c.alarms_unmuted_at)
+      AND NOT EXISTS (
+        SELECT 1 FROM calendar_alarm_mutes w
+        WHERE w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
+          AND default_alarm_state.snoozed_to >= w.muted_at AND default_alarm_state.snoozed_to < w.unmuted_at
+      )
   )
 ORDER BY snoozed_to;
 
@@ -74,7 +79,11 @@ WHERE default_alarm_state.id = ? AND snoozed_to IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM events r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = default_alarm_state.event_id AND c.alarms_muted = 0
-      AND (c.alarms_unmuted_at IS NULL OR default_alarm_state.snoozed_to >= c.alarms_unmuted_at)
+      AND NOT EXISTS (
+        SELECT 1 FROM calendar_alarm_mutes w
+        WHERE w.calendar_id = c.id AND w.unmuted_at IS NOT NULL
+          AND default_alarm_state.snoozed_to >= w.muted_at AND default_alarm_state.snoozed_to < w.unmuted_at
+      )
   )
   AND NOT EXISTS (
     SELECT 1 FROM event_alarms
