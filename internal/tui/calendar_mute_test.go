@@ -222,4 +222,13 @@ BEGIN SELECT RAISE(ABORT, 'mute failed'); END`)
 	after, err := a.Calendars.List(ctx)
 	require.NoError(t, err)
 	require.Len(t, after, len(before), "a failed mute creates nothing")
+
+	// The host keeps the create form open and shows the error there.
+	m.calendarManager = NewCalendarManagerModel(m.calendars, m.hiddenCalendars, newThemedHelp(m.theme)).
+		SetSize(m.width, m.height).OpenCalendar(CalendarDialogParams{Color: "#123456"})
+	m.calendarManagerOpen = true
+	next, _ := m.handleCalendarMutationDone(done)
+	m = next.(Model)
+	require.NotNil(t, m.calendarManager.calendarForm, "the create form stays open")
+	require.NotEqual(t, ToastFailed, m.toast.state, "the error shows in the form, not in a toast")
 }
