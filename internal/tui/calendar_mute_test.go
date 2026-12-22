@@ -149,7 +149,7 @@ func TestCalendarMuteToggleFailureReverts(t *testing.T) {
 func TestCalendarSaveLeavesMuteToToggle(t *testing.T) {
 	m, a := newDBBackedModel(t)
 	ctx := context.Background()
-	require.NoError(t, a.Calendars.SetAlarmsMuted(ctx, 1, true))
+	require.NoError(t, a.Alarms.SetCalendarMuted(ctx, 1, true))
 	cal, err := a.Calendars.Get(ctx, 1)
 	require.NoError(t, err)
 	_, cmd := m.handleCalendarSaved(CalendarSavedMsg{ID: cal.ID, Name: "Renamed", Color: cal.Color})

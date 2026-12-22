@@ -69,6 +69,7 @@ func (s *Service) checkDefaultEventAlarms(
 	now time.Time,
 	overrides map[int64][]model.DefaultAlarm,
 	mute calendarMute,
+	scope checkScope,
 ) ([]DueAlarm, error) {
 	candidates, err := s.defaultAlarmCandidates(ctx, expandedEvents, alarmMap, overrides)
 	if err != nil {
@@ -77,6 +78,9 @@ func (s *Service) checkDefaultEventAlarms(
 
 	var due []DueAlarm
 	for _, cand := range candidates {
+		if !scope.covers(cand.Expanded.CalendarID) || mute.muted[cand.Expanded.CalendarID] {
+			continue // the claim refuses a muted calendar anyway
+		}
 		instanceEvent := cand.InstanceEvent()
 		for _, spec := range cand.Specs {
 			// Default alarms anchor on the event start and do not repeat.
@@ -95,11 +99,8 @@ func (s *Service) checkDefaultEventAlarms(
 			if skipEndedCatchUp(instanceEvent, triggerAt, triggerAt, now) {
 				continue // same ended-occurrence rule as stored alarms
 			}
-			if now.Sub(triggerAt) > StaleThreshold {
+			if triggerAt.Before(scope.since) {
 				continue // same stale rule as stored alarms
-			}
-			if mute.silenced(cand.Expanded.CalendarID, triggerAt) {
-				continue // same mute rule as stored alarms
 			}
 
 			fired, err := s.defaultAlarmFired(ctx, cand.Expanded.ID, spec, triggerAt)
@@ -340,8 +341,8 @@ func (s *Service) checkMissedDefaultAlarms(
 			if now.Sub(triggerAt) <= StaleThreshold && !skipEndedCatchUp(cand.InstanceEvent(), triggerAt, triggerAt, now) {
 				continue // the check can still fire it
 			}
-			if mute.silenced(cand.Expanded.CalendarID, triggerAt) {
-				continue // a silenced trigger is not missed
+			if mute.muted[cand.Expanded.CalendarID] {
+				continue // the unmute delivers a trigger of the mute quietly
 			}
 			fired, err := s.defaultAlarmFired(ctx, cand.Expanded.ID, spec, triggerAt)
 			if err != nil || fired {

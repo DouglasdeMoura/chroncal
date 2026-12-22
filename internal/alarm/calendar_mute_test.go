@@ -23,7 +23,8 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	svc := NewService(db, q, events, todos)
 	svc.SetDefaultConfig(DefaultAlarmConfig{Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}})
 	// The test clock runs one hour after the real clock. Each unmute
-	// then comes before the triggers, so the triggers can fire after it.
+	// then comes before the triggers, so the unmute delivers none of them
+	// quietly, and they fire after it.
 	now := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 	evt := createEventAt(t, events, 1, "Stored alarm", now, false)
 	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
@@ -40,7 +41,7 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, due, 3)
 	require.Len(t, dueTodos, 1)
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
 	mutedDue, mutedTodos, err := svc.Check(ctx, now)
 	require.NoError(t, err)
 	require.Len(t, mutedDue, 1)
@@ -60,7 +61,7 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	}
 	_, err = svc.MarkTodoFired(ctx, dueTodos[0])
 	require.ErrorIs(t, err, ErrNotFireable)
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
 
 	var storedState, defaultState int64
 	for _, da := range due {
@@ -80,7 +81,7 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	todoState, err := svc.MarkTodoFired(ctx, dueTodos[0])
 	require.NoError(t, err)
 	require.NoError(t, svc.SnoozeTodoAlarm(ctx, todoState, now.Add(time.Minute)))
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
 	mutedDue, mutedTodos, err = svc.Check(ctx, now.Add(2*time.Minute))
 	require.NoError(t, err)
 	require.Len(t, mutedDue, 1)
@@ -107,7 +108,7 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	require.True(t, pendingDefaults[0].Eligible, "the mute is not an eligibility rule")
 	require.True(t, pendingDefaults[0].CalendarMuted)
 
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
 	due, dueTodos, err = svc.Check(ctx, now.Add(2*time.Minute))
 	require.NoError(t, err)
 	require.Len(t, due, 3)
@@ -133,7 +134,6 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 	ctx := context.Background()
 	db, q := testutil.NewTestDB(t)
-	calendars := calendar.NewService(db, q)
 	events := event.NewService(db, q)
 	todos := todo.NewService(db, q)
 	svc := NewService(db, q, events, todos)
@@ -158,19 +158,15 @@ func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 	alarms := []model.Alarm{{Action: "EMAIL", TriggerValue: "PT0S", Repeat: 2, Duration: "PT5M"}}
 	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, alarms))
 	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, alarms))
-	// The last step is an unmute. Every trigger came due before it, so
-	// the unmute silences them: none fires, and none is missed.
-	for i, muted := range []bool{false, true, false} {
-		require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, muted))
-		if i == 2 {
-			// The mute held from before the first trigger until now.
-			setLastMuteWindow(t, db, now.Add(-2*time.Hour), now)
-		}
+	// Every trigger came due before the mute, so after the unmute the
+	// triggers fire as on a calendar that was never muted.
+	for _, muted := range []bool{false, true, false} {
+		require.NoError(t, svc.SetCalendarMuted(ctx, 1, muted))
 		due, dueTodos, err := svc.Check(ctx, now)
 		require.NoError(t, err)
 		missed, missedTodos, missedDefaults, err := svc.CheckMissed(ctx, now.Add(48*time.Hour), 72*time.Hour)
 		require.NoError(t, err)
-		if muted || i > 0 {
+		if muted {
 			require.Empty(t, due)
 			require.Empty(t, dueTodos)
 			require.Empty(t, missed)
@@ -186,49 +182,55 @@ func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 	}
 }
 
-// setLastMuteWindow moves the newest mute window to [from, to). A test then
-// controls the times of a mute that the calendar service wrote.
-func setLastMuteWindow(t *testing.T, db *sql.DB, from, to time.Time) {
+// setMuteStart moves the start of the mute of a calendar to from. A test
+// then controls the span that the unmute delivers quietly.
+func setMuteStart(t *testing.T, db *sql.DB, calendarID int64, from time.Time) {
 	t.Helper()
-	_, err := db.ExecContext(context.Background(), `UPDATE calendar_alarm_mutes SET muted_at = ?, unmuted_at = ?
-		WHERE id = (SELECT MAX(id) FROM calendar_alarm_mutes)`,
-		from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339))
+	_, err := db.ExecContext(context.Background(), `UPDATE calendars SET alarms_muted_at = ? WHERE id = ? AND alarms_muted = 1`,
+		from.UTC().Format(time.RFC3339), calendarID)
 	require.NoError(t, err)
 }
 
-// setOpenMuteStart moves the start of the open mute window to from. The
-// unmute then closes the window at the real time and settles it.
-func setOpenMuteStart(t *testing.T, db *sql.DB, from time.Time) {
+// pendingIDs returns the state IDs of the pending stored event alarms.
+func pendingEventIDs(t *testing.T, svc *Service) map[int64]bool {
 	t.Helper()
-	_, err := db.ExecContext(context.Background(), `UPDATE calendar_alarm_mutes SET muted_at = ? WHERE unmuted_at IS NULL`,
-		from.UTC().Format(time.RFC3339))
+	pending, err := svc.ListPending(context.Background())
 	require.NoError(t, err)
+	ids := map[int64]bool{}
+	for _, st := range pending {
+		require.Nil(t, st.SnoozedTo, "a quiet delivery leaves no snooze")
+		ids[st.EventID] = true
+	}
+	return ids
 }
 
-// TestCalendarUnmuteSilencesPastTriggers checks the unmute rule of issue
-// #970. A trigger that came due during the mute never fires after it:
-// stored alarms, repeats, default alarms, todo alarms, and expired snoozes.
-// A trigger before the mute and a trigger after the unmute fire as usual.
-func TestCalendarUnmuteSilencesPastTriggers(t *testing.T) {
+// TestCalendarUnmuteDeliversQuietly checks the Focus model of issue #970.
+// An alarm that comes due during the mute does not notify. The unmute
+// gives it a fired state that is not acknowledged, so alarm list shows it
+// and alarm missed does not. An alarm due before the mute, and an alarm
+// of an event that the user adds after the unmute, fire as usual.
+func TestCalendarUnmuteDeliversQuietly(t *testing.T) {
 	ctx := context.Background()
 	db, q := testutil.NewTestDB(t)
-	calendars := calendar.NewService(db, q)
 	events := event.NewService(db, q)
 	todos := todo.NewService(db, q)
 	svc := NewService(db, q, events, todos)
 	svc.SetDefaultConfig(DefaultAlarmConfig{Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "-PT20M"}}})
 	now := time.Now().UTC().Truncate(time.Second)
-	running := func(title string, start time.Time) event.Event {
+	running := func(title string, start time.Time, alarms ...model.Alarm) event.Event {
 		evt, err := events.Create(ctx, event.CreateParams{
 			CalendarID: 1, Title: title, StartTime: start, EndTime: start.Add(3 * time.Hour),
 		})
 		require.NoError(t, err)
+		if len(alarms) > 0 {
+			require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, alarms))
+		}
 		return evt
 	}
+	atStart := model.Alarm{Action: "DISPLAY", TriggerValue: "PT0S"}
 
-	// Due before the mute: a stored alarm that fires and gets a snooze.
-	snoozed := running("Snoozed", now.Add(-30*time.Minute))
-	require.NoError(t, events.ReplaceAlarms(ctx, snoozed.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	// A snooze that the user set before the mute and that ends during it.
+	snoozed := running("Snoozed", now.Add(-30*time.Minute), atStart)
 	due, _, err := svc.Check(ctx, now.Add(-29*time.Minute))
 	require.NoError(t, err)
 	var snoozeState int64
@@ -241,154 +243,129 @@ func TestCalendarUnmuteSilencesPastTriggers(t *testing.T) {
 	require.NotZero(t, snoozeState)
 	require.NoError(t, svc.Snooze(ctx, snoozeState, now.Add(-time.Minute)))
 
-	// Due while muted: a repeat alarm, a default alarm, and a todo alarm.
-	repeat := running("Repeat", now.Add(-20*time.Minute))
-	require.NoError(t, events.ReplaceAlarms(ctx, repeat.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S", Repeat: 1, Duration: "PT10M"}}))
-	running("Default", now.Add(10*time.Minute))
+	// Due before the mute, and not fired: the computer was asleep.
+	before := running("Before", now.Add(-40*time.Minute), atStart)
+	// Due during the mute: a repeat alarm, a default alarm, a todo alarm.
+	repeat := running("Repeat", now.Add(-20*time.Minute),
+		model.Alarm{Action: "DISPLAY", TriggerValue: "PT0S", Repeat: 1, Duration: "PT10M"})
+	def := running("Default", now.Add(10*time.Minute))
 	td, err := todos.Create(ctx, todo.CreateParams{CalendarID: 1, Summary: "Todo", DueDate: now.Add(-5 * time.Minute).Format(time.RFC3339)})
 	require.NoError(t, err)
-	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
-
-	// Due after the unmute: a stored alarm and a snooze.
-	later := running("Later", now.Add(5*time.Minute))
-	require.NoError(t, events.ReplaceAlarms(ctx, later.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
-
-	// Due before the mute, and not fired: the laptop was asleep.
-	before := running("Before", now.Add(-40*time.Minute))
-	require.NoError(t, events.ReplaceAlarms(ctx, before.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, []model.Alarm{atStart}))
 
 	// The mute holds from 25 minutes before now until now.
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
-	setOpenMuteStart(t, db, now.Add(-25*time.Minute))
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
-
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
+	setMuteStart(t, db, 1, now.Add(-25*time.Minute))
 	due, dueTodos, err := svc.Check(ctx, now)
 	require.NoError(t, err)
-	require.Len(t, due, 1, "only the trigger before the mute fires")
+	require.Empty(t, due, "no alarm of a muted calendar is due")
+	require.Empty(t, dueTodos)
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
+
+	// Only the alarm from before the mute is still due.
+	due, dueTodos, err = svc.Check(ctx, now)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
 	require.Equal(t, before.ID, due[0].Event.ID)
-	require.Empty(t, dueTodos, "a todo trigger during the mute must not fire")
-	beforeState, err := svc.MarkFired(ctx, due[0])
-	require.NoError(t, err, "the mute does not silence a trigger before it")
-
-	// The unmute dismissed the snooze that ended during the mute, so it
-	// never fires later and does not stay in the pending list.
-	pending, err := svc.ListPending(ctx)
+	require.Empty(t, dueTodos)
+	_, err = svc.MarkFired(ctx, due[0])
 	require.NoError(t, err)
-	for _, st := range pending {
-		require.NotEqual(t, snoozeState, st.ID, "a snooze of the mute stays pending")
-	}
 
-	// The claims refuse too, so a check result from before the unmute
-	// cannot fire.
-	claimed, err := svc.MarkRefired(ctx, snoozeState)
+	// The alarms of the mute are pending: fired, not dismissed, no snooze.
+	pending := pendingEventIDs(t, svc)
+	require.True(t, pending[repeat.ID])
+	require.True(t, pending[snoozed.ID], "the snooze of the mute stays listed")
+	repeatStates, err := q.ListAlarmStatesByEventID(ctx, repeat.ID)
 	require.NoError(t, err)
-	require.False(t, claimed)
-	_, err = svc.MarkFired(ctx, DueAlarm{
-		Event: repeat, Alarm: model.Alarm{ID: mustAlarmID(t, events, repeat.ID)}, TriggerAt: now.Add(-20 * time.Minute),
-	})
-	require.ErrorIs(t, err, ErrNotFireable)
+	require.Len(t, repeatStates, 2, "each repeat gets its own state")
+	pendingTodos, err := svc.ListPendingTodoAlarms(ctx)
+	require.NoError(t, err)
+	require.Len(t, pendingTodos, 1)
+	require.Equal(t, td.ID, pendingTodos[0].TodoID)
+	pendingDefaults, err := svc.ListPendingDefaultAlarms(ctx)
+	require.NoError(t, err)
+	require.Len(t, pendingDefaults, 1)
+	require.Equal(t, def.ID, pendingDefaults[0].State.EventID)
+	require.False(t, pendingDefaults[0].CalendarMuted)
 
-	// A silenced trigger is not a missed alarm.
+	// A quiet delivery is not a missed alarm.
 	missed, missedTodos, missedDefaults, err := svc.CheckMissed(ctx, now.Add(48*time.Hour), 72*time.Hour)
 	require.NoError(t, err)
 	for _, m := range missed {
-		require.False(t, m.TriggerAt.Before(now), "silenced trigger %v reported missed", m.TriggerAt)
+		require.False(t, m.TriggerAt.Before(now), "quiet trigger %v reported missed", m.TriggerAt)
 	}
 	require.Empty(t, missedTodos)
 	require.Empty(t, missedDefaults)
 
-	// A snooze that ends after the unmute and a trigger after the unmute fire.
-	require.NoError(t, svc.Snooze(ctx, beforeState, now.Add(2*time.Minute)))
-	due, _, err = svc.Check(ctx, now.Add(6*time.Minute))
+	// An event added after the unmute, with a trigger inside the old mute
+	// span, fires as on a calendar that was never muted.
+	added := running("Added", now.Add(-15*time.Minute), atStart)
+	due, _, err = svc.Check(ctx, now)
 	require.NoError(t, err)
-	got := map[int64]bool{}
-	for _, da := range due {
-		got[da.Event.ID] = true
-	}
-	require.True(t, got[later.ID], "a trigger after the unmute fires")
-	require.True(t, got[before.ID], "a snooze that ends after the unmute fires")
-	require.False(t, got[snoozed.ID], "a dismissed snooze never fires")
-	require.False(t, got[repeat.ID])
+	require.Len(t, due, 1)
+	require.Equal(t, added.ID, due[0].Event.ID)
+
+	cal, err := q.GetCalendar(ctx, 1)
+	require.NoError(t, err)
+	require.Nil(t, cal.AlarmsMutedAt, "the unmute clears the start of the mute")
 }
 
-// TestCalendarMuteKeepsEveryWindow checks that a second mute does not open
-// the window of the first mute again. A trigger of the first window stays
-// silenced, and a trigger between the two windows fires.
-func TestCalendarMuteKeepsEveryWindow(t *testing.T) {
+// TestCalendarMuteCycles checks repeated mutes. Each unmute delivers the
+// alarms of its own mute, once. An alarm between two mutes fires.
+func TestCalendarMuteCycles(t *testing.T) {
 	ctx := context.Background()
 	db, q := testutil.NewTestDB(t)
-	calendars := calendar.NewService(db, q)
 	events := event.NewService(db, q)
 	svc := NewService(db, q, events, todo.NewService(db, q))
 	now := time.Now().UTC().Truncate(time.Second)
-	ids := map[time.Duration]int64{}
-	for _, at := range []time.Duration{-45 * time.Minute, -30 * time.Minute, -15 * time.Minute} {
+	create := func(at time.Duration) int64 {
 		evt, err := events.Create(ctx, event.CreateParams{
 			CalendarID: 1, Title: "Event", StartTime: now.Add(at), EndTime: now.Add(3 * time.Hour),
 		})
 		require.NoError(t, err)
 		require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
-		ids[at] = evt.ID
+		return evt.ID
 	}
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
-	setLastMuteWindow(t, db, now.Add(-50*time.Minute), now.Add(-40*time.Minute))
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
-	setLastMuteWindow(t, db, now.Add(-20*time.Minute), now.Add(-10*time.Minute))
+	first := create(-45 * time.Minute)
 
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
+	setMuteStart(t, db, 1, now.Add(-50*time.Minute))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true), "a second mute keeps the first start")
+	cal, err := q.GetCalendar(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, now.Add(-50*time.Minute).Format(time.RFC3339), *cal.AlarmsMutedAt)
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
+	require.True(t, pendingEventIDs(t, svc)[first])
+
+	between := create(-30 * time.Minute)
 	due, _, err := svc.Check(ctx, now)
 	require.NoError(t, err)
 	require.Len(t, due, 1)
-	require.Equal(t, ids[-30*time.Minute], due[0].Event.ID)
-}
-
-func mustAlarmID(t *testing.T, events *event.Service, eventID int64) int64 {
-	t.Helper()
-	alarms, err := events.ListAlarms(context.Background(), eventID)
+	require.Equal(t, between, due[0].Event.ID)
+	_, err = svc.MarkFired(ctx, due[0])
 	require.NoError(t, err)
-	require.Len(t, alarms, 1)
-	return alarms[0].ID
-}
 
-// A mute and an unmute days later must not bring back the triggers that an
-// old mute silenced. alarm missed reads windows of any age.
-func TestOldMuteWindowStillHidesMissedAlarms(t *testing.T) {
-	ctx := context.Background()
-	db, q := testutil.NewTestDB(t)
-	calendars := calendar.NewService(db, q)
-	events := event.NewService(db, q)
-	svc := NewService(db, q, events, todo.NewService(db, q))
-	now := time.Now().UTC().Truncate(time.Second)
-	old := now.Add(-3 * 24 * time.Hour)
-	evt, err := events.Create(ctx, event.CreateParams{
-		CalendarID: 1, Title: "Old", StartTime: old, EndTime: old.Add(time.Hour),
-	})
-	require.NoError(t, err)
-	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
-	setLastMuteWindow(t, db, old.Add(-time.Hour), old.Add(time.Hour))
-
-	// Days later, a mute of any calendar comes and goes.
-	other := createTestCalendar(t, q, "Other")
-	for _, cal := range []int64{1, other} {
-		require.NoError(t, calendars.SetAlarmsMuted(ctx, cal, true))
-		require.NoError(t, calendars.SetAlarmsMuted(ctx, cal, false))
+	second := create(-15 * time.Minute)
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
+	setMuteStart(t, db, 1, now.Add(-60*time.Minute))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false), "an unmute of an unmuted calendar changes nothing")
+	for _, id := range []int64{first, between, second} {
+		states, err := q.ListAlarmStatesByEventID(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, states, 1, "event %d has one state, with no duplicate", id)
 	}
-
-	missed, _, _, err := svc.CheckMissed(ctx, now, 7*24*time.Hour)
+	due, _, err = svc.Check(ctx, now)
 	require.NoError(t, err)
-	require.Empty(t, missed, "a trigger of an old mute window is not missed")
+	require.Empty(t, due)
 }
 
 // A mute that lands between the expired-snooze list and the refire claim
 // leaves no stuck row. The claim refuses during the mute. The snooze ended
-// before the mute, so the unmute keeps it, and the next check fires it.
+// before the mute, so after the unmute the next check fires it.
 func TestMuteBetweenSnoozeListAndRefire(t *testing.T) {
 	ctx := context.Background()
 	db, q := testutil.NewTestDB(t)
-	calendars := calendar.NewService(db, q)
 	events := event.NewService(db, q)
 	svc := NewService(db, q, events, todo.NewService(db, q))
 	now := time.Now().UTC().Truncate(time.Second)
@@ -407,11 +384,11 @@ func TestMuteBetweenSnoozeListAndRefire(t *testing.T) {
 	expired, err := svc.ListExpiredSnoozed(ctx, now)
 	require.NoError(t, err)
 	require.Len(t, expired, 1)
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
 	claimed, err := svc.MarkRefired(ctx, state)
 	require.NoError(t, err)
 	require.False(t, claimed, "the claim refuses during the mute")
-	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
 
 	expired, err = svc.ListExpiredSnoozed(ctx, now.Add(time.Minute))
 	require.NoError(t, err)
@@ -419,4 +396,28 @@ func TestMuteBetweenSnoozeListAndRefire(t *testing.T) {
 	claimed, err = svc.MarkRefired(ctx, state)
 	require.NoError(t, err)
 	require.True(t, claimed)
+}
+
+// A muted calendar can be deleted, and its alarm state goes with it.
+func TestDeleteMutedCalendar(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	calendars := calendar.NewService(db, q)
+	events := event.NewService(db, q)
+	svc := NewService(db, q, events, todo.NewService(db, q))
+	other := createTestCalendar(t, q, "Muted")
+	now := time.Now().UTC().Truncate(time.Second)
+	evt, err := events.Create(ctx, event.CreateParams{
+		CalendarID: other, Title: "Event", StartTime: now.Add(-10 * time.Minute), EndTime: now.Add(time.Hour),
+	})
+	require.NoError(t, err)
+	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	require.NoError(t, svc.SetCalendarMuted(ctx, other, true))
+	setMuteStart(t, db, other, now.Add(-time.Hour))
+	require.NoError(t, calendars.Delete(ctx, other))
+	_, err = q.GetCalendar(ctx, other)
+	require.Error(t, err)
+	n, err := q.CountCalendars(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
 }

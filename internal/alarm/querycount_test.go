@@ -22,10 +22,9 @@ import (
 // the todo. Both the per-todo ListFireableTodoAlarmsByTodoID and the
 // batched ListFireableTodoAlarmsByTodoIDs match. A count of them measures
 // the N+1 the batch removes. The window-sizing query
-// ListDistinctTodoAlarmTriggers only sizes the window, so exclude it.
+// ListDistinctTodoAlarmTriggers reads no todo_id, so it does not match.
 func isTodoAlarmFetch(query string) bool {
-	return strings.Contains(query, "FROM todo_alarms") && strings.Contains(query, "todo_id") &&
-		!strings.Contains(query, "-- name: ListDistinctTodoAlarmTriggers")
+	return strings.Contains(query, "FROM todo_alarms") && strings.Contains(query, "todo_id")
 }
 
 // countingDriver wraps another driver and counts the todo-alarm queries,

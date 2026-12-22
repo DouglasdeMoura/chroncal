@@ -83,3 +83,46 @@ func TestAlarmListNamesCalendarMute(t *testing.T) {
 	require.Equal(t, true, pending[0]["calendar_muted"])
 	require.Equal(t, true, pending[0]["eligible"])
 }
+
+// An alarm that came due during the mute is delivered quietly. After the
+// unmute, alarm check does not notify it, alarm list shows it, and alarm
+// missed does not list it.
+func TestUnmuteDeliversQuietlyCLI(t *testing.T) {
+	dbPath := setupDefaultAlarmCLIEnv(t)
+	a, err := app.New(dbPath)
+	require.NoError(t, err)
+	start := time.Now().Add(-10 * time.Minute)
+	_, err = a.Events.Create(context.Background(), event.CreateParams{
+		CalendarID: 1, Title: "Quiet meeting", StartTime: start, EndTime: start.Add(time.Hour),
+	})
+	require.NoError(t, err)
+	a.Close()
+
+	_, _, err = runChroncalCommand(t, "calendar", "update", "1", "--mute-alarms")
+	require.NoError(t, err)
+	// The mute started before the -PT15M default trigger of the event.
+	a, err = app.New(dbPath)
+	require.NoError(t, err)
+	_, err = a.DB.ExecContext(context.Background(), `UPDATE calendars SET alarms_muted_at = ? WHERE id = 1`,
+		time.Now().UTC().Add(-time.Hour).Format(time.RFC3339))
+	require.NoError(t, err)
+	a.Close()
+	_, _, err = runChroncalCommand(t, "calendar", "update", "1", "--mute-alarms=false")
+	require.NoError(t, err)
+
+	stdout, _, err := runChroncalCommand(t, "alarm", "check", "-o", "json")
+	require.NoError(t, err)
+	require.JSONEq(t, "[]", strings.TrimSpace(stdout), "a quiet alarm does not notify")
+
+	stdout, _, err = runChroncalCommand(t, "alarm", "list", "-o", "json")
+	require.NoError(t, err)
+	var pending []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(stdout)), &pending))
+	require.Len(t, pending, 1)
+	require.Equal(t, true, pending[0]["default"])
+	require.Equal(t, false, pending[0]["calendar_muted"])
+
+	stdout, _, err = runChroncalCommand(t, "alarm", "missed", "-o", "json")
+	require.NoError(t, err)
+	require.NotContains(t, stdout, "Quiet meeting")
+}

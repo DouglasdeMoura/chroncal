@@ -507,8 +507,9 @@ inherits the global [alarms] default from config.toml again.
 
 --mute-alarms suppresses all alarm notifications for this calendar on this
 device. --clear-mute-alarms or --mute-alarms=false turns notifications on
-again. An alarm that came due during the mute does not fire later. Alarm
-definitions stay intact.
+again. An alarm that came due during the mute is delivered quietly: the
+unmute records it as fired with no notification, and "alarm list" shows it
+until you dismiss it. Alarm definitions stay intact.
 
 --path names a directory of .ics files that feeds the calendar (issue
 #809). Pass --path "" to remove the directory.`,
@@ -662,7 +663,7 @@ definitions stay intact.
 			// typed. --clear-mute-alarms=false asks for no change.
 			if cmd.Flags().Changed("mute-alarms") || clearMuteAlarms {
 				muted := muteAlarms // the two flags are mutually exclusive
-				if err := a.Calendars.SetAlarmsMuted(ctx, c.ID, muted); err != nil {
+				if err := a.Alarms.SetCalendarMuted(ctx, c.ID, muted); err != nil {
 					return fmt.Errorf("set calendar alarm mute: %w", err)
 				}
 				c.AlarmsMuted = muted

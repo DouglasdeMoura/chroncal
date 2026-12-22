@@ -64,11 +64,11 @@ func (m Model) handleCalendarAlarmsMuteToggled(msg CalendarAlarmsMuteToggledMsg)
 	m.pendingMute[msg.ID] = pendingMuteWrite{seq: seq, muted: msg.Muted}
 	m = m.mirrorCalendarAlarmsMuted(msg.ID, msg.Muted)
 
-	gate, calendars := m.muteGate, m.app.Calendars
+	gate, alarms := m.muteGate, m.app.Alarms
 	id, muted := msg.ID, msg.Muted
 	return m, func() tea.Msg {
 		err := gate.write(id, seq, func() error {
-			return calendars.SetAlarmsMuted(context.Background(), id, muted)
+			return alarms.SetCalendarMuted(context.Background(), id, muted)
 		})
 		return calendarMuteSavedMsg{id: id, seq: seq, muted: muted, err: err}
 	}

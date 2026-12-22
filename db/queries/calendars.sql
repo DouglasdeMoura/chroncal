@@ -232,48 +232,60 @@ WHERE id = ?;
 -- name: UpdateCalendarDefaultAlarms :exec
 UPDATE calendars SET default_alarms = ? WHERE id = ?;
 
--- The update changes only a calendar whose flag differs, so the caller
--- learns whether the mute turned on or off.
--- name: UpdateCalendarAlarmsMuted :execrows
+-- A mute records its start. The update changes only an unmuted calendar.
+-- name: MuteCalendarAlarms :execrows
 UPDATE calendars SET
-    alarms_muted = sqlc.arg(alarms_muted),
+    alarms_muted = 1,
+    alarms_muted_at = sqlc.arg(muted_at),
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-WHERE id = sqlc.arg(id) AND alarms_muted != sqlc.arg(alarms_muted);
+WHERE id = sqlc.arg(id) AND alarms_muted = 0;
 
--- A mute opens a window, and the unmute closes it (issue #970).
--- name: OpenCalendarAlarmMute :exec
-INSERT INTO calendar_alarm_mutes (calendar_id, muted_at) VALUES (?, ?);
+-- An unmute clears the mute only when it still has the start the caller
+-- read. A mute and an unmute in between then make this unmute do nothing.
+-- name: UnmuteCalendarAlarms :execrows
+UPDATE calendars SET
+    alarms_muted = 0,
+    alarms_muted_at = NULL,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE id = sqlc.arg(id) AND alarms_muted = 1 AND alarms_muted_at IS sqlc.arg(muted_at);
 
--- name: CloseCalendarAlarmMute :many
-UPDATE calendar_alarm_mutes SET unmuted_at = ?
-WHERE calendar_id = ? AND unmuted_at IS NULL
-RETURNING muted_at;
+-- The quiet delivery of an unmute (issue #970). Each insert records an
+-- alarm that came due during the mute as fired with no notification and
+-- not acknowledged. A row that exists already stays.
+-- name: InsertQuietAlarmState :exec
+INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT DO NOTHING;
 
--- The unmute settles its window: it dismisses each snoozed alarm of the
--- calendar whose snooze ended during the mute. The mute silenced it for
--- good, so it never fires later and no snooze stays stuck.
--- name: DismissEventSnoozesInWindow :exec
-UPDATE alarm_state SET acked_at = sqlc.arg(acked_at)
+-- name: InsertQuietTodoAlarmState :exec
+INSERT INTO todo_alarm_state (alarm_id, todo_id, trigger_at, fired_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT DO NOTHING;
+
+-- name: InsertQuietDefaultAlarmState :exec
+INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT DO NOTHING;
+
+-- A snooze that ended during the mute is delivered quietly too: it
+-- becomes fired with no snooze, and it stays pending.
+-- name: DeliverEventSnoozesQuietly :exec
+UPDATE alarm_state SET fired_at = sqlc.arg(fired_at), snoozed_to = NULL
 WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
   AND snoozed_to >= sqlc.arg(muted_at) AND snoozed_to < sqlc.arg(unmuted_at)
   AND event_id IN (SELECT id FROM events WHERE calendar_id = sqlc.arg(calendar_id));
 
--- name: DismissDefaultSnoozesInWindow :exec
-UPDATE default_alarm_state SET acked_at = sqlc.arg(acked_at)
+-- name: DeliverDefaultSnoozesQuietly :exec
+UPDATE default_alarm_state SET fired_at = sqlc.arg(fired_at), snoozed_to = NULL
 WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
   AND snoozed_to >= sqlc.arg(muted_at) AND snoozed_to < sqlc.arg(unmuted_at)
   AND event_id IN (SELECT id FROM events WHERE calendar_id = sqlc.arg(calendar_id));
 
--- name: DismissTodoSnoozesInWindow :exec
-UPDATE todo_alarm_state SET acked_at = sqlc.arg(acked_at)
+-- name: DeliverTodoSnoozesQuietly :exec
+UPDATE todo_alarm_state SET fired_at = sqlc.arg(fired_at), snoozed_to = NULL
 WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
   AND snoozed_to >= sqlc.arg(muted_at) AND snoozed_to < sqlc.arg(unmuted_at)
   AND todo_id IN (SELECT id FROM todos WHERE calendar_id = sqlc.arg(calendar_id));
-
--- name: ListClosedCalendarAlarmMutes :many
-SELECT calendar_id, muted_at, unmuted_at FROM calendar_alarm_mutes
-WHERE unmuted_at IS NOT NULL
-ORDER BY calendar_id, muted_at;
 
 -- name: UpdateCalendarLocalPath :exec
 UPDATE calendars SET
