@@ -2,24 +2,139 @@ package tui
 
 import (
 	"image/color"
+	"strings"
 	"testing"
 	"time"
+
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
-// benchGridNow is a fixed day for the grid benchmarks. The benchmarks
+// hourLinesWeek is a Sunday. The tests render the week that starts on it.
+var hourLinesWeek = time.Date(2026, 12, 6, 0, 0, 0, 0, time.Local)
+
+// gridLine returns the raw line of a time grid whose time label starts
+// with label, for example "  09:00".
+func gridLine(t *testing.T, out, label string) string {
+	t.Helper()
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(ansi.Strip(line), label) {
+			return line
+		}
+	}
+	t.Fatalf("no grid line has the label %q in:\n%s", label, ansi.Strip(out))
+	return ""
+}
+
+// weekCell returns the raw cell of a day column in a line of the week grid.
+func weekCell(line string, colWs []int, col int) string {
+	start := timeLabelWidth + 1
+	for i := range col {
+		start += colWs[i] + 1
+	}
+	return ansi.Cut(line, start, start+colWs[col])
+}
+
+func weekOpts(now time.Time, events []CalendarEvent) WeekOptions {
+	return WeekOptions{
+		WeekStart:    hourLinesWeek,
+		Events:       events,
+		Today:        now,
+		Width:        120,
+		Height:       200,
+		LinesPerHour: 2,
+		Now:          now,
+	}
+}
+
+func TestWeekGridDrawsHourLinesInEmptyCells(t *testing.T) {
+	// The current time is in another week, so no now line shows.
+	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
+	out := WeekGrid(opts)
+	colWs := calcWeekColWidths(opts.Width)
+
+	hour := gridLine(t, out, "  09:00")
+	for col := range 7 {
+		got := ansi.Strip(weekCell(hour, colWs, col))
+		if want := strings.Repeat("─", colWs[col]); got != want {
+			t.Errorf("09:00 column %d = %q, want %q", col, got, want)
+		}
+	}
+
+	// The row after an hour row is a half-hour row. It has no line.
+	lines := strings.Split(out, "\n")
+	for i, line := range lines {
+		if line != hour {
+			continue
+		}
+		half := lines[i+1]
+		for col := range 7 {
+			got := ansi.Strip(weekCell(half, colWs, col))
+			if want := strings.Repeat(" ", colWs[col]); got != want {
+				t.Errorf("09:30 column %d = %q, want %q", col, got, want)
+			}
+		}
+	}
+}
+
+func TestWeekGridKeepsHourLineBesideOverlappingEvents(t *testing.T) {
+	wed := hourLinesWeek.AddDate(0, 0, 3)
+	at := func(h, m int) time.Time { return wed.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	events := []CalendarEvent{
+		{ID: 1, Title: "Long", Day: wed, StartTime: at(9, 0), EndTime: at(11, 0)},
+		{ID: 2, Title: "Short", Day: wed, StartTime: at(9, 0), EndTime: at(9, 30)},
+	}
+	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), events)
+	out := WeekGrid(opts)
+	colWs := calcWeekColWidths(opts.Width)
+
+	// At 10:00 the long event fills the left sub-column. The right
+	// sub-column is empty, so it shows the hour line.
+	w := colWs[3]
+	longEnd := w/2 + min(1, w%2)
+	got := ansi.Strip(weekCell(gridLine(t, out, "  10:00"), colWs, 3))
+	want := strings.Repeat(" ", longEnd) + strings.Repeat("─", w-longEnd)
+	if got != want {
+		t.Errorf("10:00 Wednesday = %q, want %q", got, want)
+	}
+}
+
+func TestWeekGridNowLineWinsOnTodayColumn(t *testing.T) {
+	// 10:05 rounds to the 10:00 row, so the now row is also an hour row.
+	now := hourLinesWeek.AddDate(0, 0, 3).Add(10*time.Hour + 5*time.Minute)
+	opts := weekOpts(now, nil)
+	out := WeekGrid(opts)
+	colWs := calcWeekColWidths(opts.Width)
+	nowStyle := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true)
+
+	line := gridLine(t, out, "  10:05")
+	for col := range 7 {
+		cell := weekCell(line, colWs, col)
+		nowLine := nowStyle.Render(strings.Repeat("─", colWs[col]))
+		if got := ansi.Strip(cell); got != strings.Repeat("─", colWs[col]) {
+			t.Errorf("column %d = %q, want a full line", col, got)
+		}
+		if isToday := col == 3; strings.Contains(cell, nowLine) != isToday {
+			t.Errorf("column %d: now line = %v, want %v (cell %q)", col, !isToday, isToday, cell)
+		}
+	}
+}
+
+// benchGridNow is a fixed time for the grid benchmarks. The benchmarks
 // render a week and a day with no events at 200x60, the size of a large
 // terminal.
 var benchGridNow = time.Date(2026, 12, 9, 10, 0, 0, 0, time.Local)
 
 func BenchmarkWeekGridHourLines(b *testing.B) {
 	opts := WeekOptions{
-		WeekStart:     benchGridNow.AddDate(0, 0, -int(benchGridNow.Weekday())),
+		WeekStart:     hourLinesWeek,
 		Today:         benchGridNow,
 		Selected:      benchGridNow,
 		Width:         200,
 		Height:        60,
 		SelectedColor: color.RGBA{200, 50, 50, 255},
 		LinesPerHour:  2,
+		Now:           benchGridNow,
 	}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -28,7 +143,7 @@ func BenchmarkWeekGridHourLines(b *testing.B) {
 }
 
 func BenchmarkDayGridHourLines(b *testing.B) {
-	opts := DayOptions{Day: benchGridNow, Today: benchGridNow, Width: 200, Height: 60, LinesPerHour: 2}
+	opts := DayOptions{Day: benchGridNow, Today: benchGridNow, Width: 200, Height: 60, LinesPerHour: 2, Now: benchGridNow}
 	b.ReportAllocs()
 	for b.Loop() {
 		_ = DayGrid(opts)
