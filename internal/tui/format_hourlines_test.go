@@ -120,6 +120,55 @@ func TestWeekGridNowLineWinsOnTodayColumn(t *testing.T) {
 	}
 }
 
+// weekBorder returns the border character left of a day column in a
+// line of the week grid. Column 7 names the right border of the grid.
+func weekBorder(line string, colWs []int, col int) string {
+	pos := timeLabelWidth
+	for i := range col {
+		pos += colWs[i] + 1
+	}
+	return ansi.Strip(ansi.Cut(line, pos, pos+1))
+}
+
+func TestWeekGridNowJunctionsOnlyBesideEmptyEdges(t *testing.T) {
+	wed := hourLinesWeek.AddDate(0, 0, 3)
+	at := func(h, m int) time.Time { return wed.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	now := at(10, 5)
+	tests := []struct {
+		name        string
+		events      []CalendarEvent
+		left, right string
+	}{
+		{name: "empty cell", left: "├", right: "┤"},
+		{
+			name:   "event fills the cell",
+			events: []CalendarEvent{{ID: 1, Title: "Full", Day: wed, StartTime: at(10, 0), EndTime: at(11, 0)}},
+			left:   "│", right: "│",
+		},
+		{
+			name: "event fills the left sub-column",
+			events: []CalendarEvent{
+				{ID: 1, Title: "Long", Day: wed, StartTime: at(9, 0), EndTime: at(11, 0)},
+				{ID: 2, Title: "Short", Day: wed, StartTime: at(9, 0), EndTime: at(9, 30)},
+			},
+			left: "│", right: "┤",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := weekOpts(now, tt.events)
+			colWs := calcWeekColWidths(opts.Width)
+			line := gridLine(t, WeekGrid(opts), "  10:05")
+			if got := weekBorder(line, colWs, 3); got != tt.left {
+				t.Errorf("left border = %q, want %q", got, tt.left)
+			}
+			if got := weekBorder(line, colWs, 4); got != tt.right {
+				t.Errorf("right border = %q, want %q", got, tt.right)
+			}
+		})
+	}
+}
+
 // benchGridNow is a fixed time for the grid benchmarks. The benchmarks
 // render a week and a day with no events at 200x60, the size of a large
 // terminal.

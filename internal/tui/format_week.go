@@ -162,13 +162,19 @@ func WeekGrid(opts WeekOptions) string {
 		isHourRow := row%lph == 0
 		out.WriteString(renderTimeLabel(row, lph, isNowRow, nowTimeLabel))
 
+		// The now line joins a border only where it touches the border.
+		// An event at the edge of the cell of today hides the line there.
+		nowLeft, nowRight := false, false
+		if isNowRow && nowCol >= 0 {
+			nowLeft, nowRight = edgesFree(findPlacedEvents(placed, row, nowCol), colWs[nowCol])
+		}
+
 		for i := 0; i <= 7; i++ {
-			nowBorder := isNowRow && nowCol >= 0 && (i == nowCol || i == nowCol+1)
 			highlighted := hasSel && (i == selectedCol || i == selectedCol+1)
 			switch {
-			case nowBorder && i == nowCol:
+			case nowLeft && i == nowCol:
 				out.WriteString(nowLeftSep)
-			case nowBorder:
+			case nowRight && i == nowCol+1:
 				out.WriteString(nowRightSep)
 			case highlighted:
 				out.WriteString(selSep)
