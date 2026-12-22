@@ -8,6 +8,8 @@ import (
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/douglasdemoura/chroncal/internal/tui/oklch"
 )
 
 // hourLinesWeek is a Sunday. The tests render the week that starts on it.
@@ -208,6 +210,38 @@ func TestWeekGridNowRowKeepsSelectionBorders(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The hour lines must stay visible but read weaker than the day borders,
+// on each built-in theme in light and dark mode.
+func TestHourLineContrastOnBuiltinThemes(t *testing.T) {
+	for _, name := range BuiltinThemeNames() {
+		for _, dark := range []bool{false, true} {
+			th, err := LoadBuiltinTheme(name, dark)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := oklch.ContrastRatio(hourLineColor(th), th.Surface)
+			if got < 1.6 || got > 2.0 {
+				t.Errorf("%s dark=%v: hour line contrast %.2f:1, want 1.6-2.0:1", name, dark, got)
+			}
+			if dim := oklch.ContrastRatio(th.TextDim, th.Surface); got >= dim {
+				t.Errorf("%s dark=%v: hour line contrast %.2f:1 is not below the dim text %.2f:1", name, dark, got, dim)
+			}
+		}
+	}
+}
+
+// A faint attribute on the hour line dims it a second time, by an amount
+// that each terminal picks. The color alone sets its contrast.
+func TestWeekGridHourLineIsNotFaint(t *testing.T) {
+	opts := weekOpts(hourLinesWeek.AddDate(0, 1, 0), nil)
+	colWs := calcWeekColWidths(opts.Width)
+	cell := weekCell(gridLine(t, WeekGrid(opts), "  09:00"), colWs, 0)
+	want := lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme())).Render(strings.Repeat("─", colWs[0]))
+	if !strings.Contains(cell, want) {
+		t.Errorf("09:00 cell = %q, want %q", cell, want)
 	}
 }
 

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"sort"
 	"strings"
 	"time"
@@ -218,6 +219,33 @@ func renderTimeCellContent(p placedEvent, row, width int) string {
 	text = truncateTo(text, width)
 
 	return lipgloss.NewStyle().Background(bg).Foreground(fg).Width(width).Render(text)
+}
+
+// hourLineContrast is the WCAG contrast of an hour line on the surface.
+// At 1.8:1 the line shows on each built-in theme and stays much weaker
+// than the day borders.
+const hourLineContrast = 1.8
+
+// hourLineColor gives the color of the hour lines of the time grids. It
+// mixes the muted color into the surface until the mix has the contrast
+// hourLineContrast, so the line looks the same on light and dark themes
+// and on each terminal palette. A muted color with less contrast stays
+// as it is.
+func hourLineColor(th Theme) color.Color {
+	if oklch.ContrastRatio(th.Muted, th.Surface) <= hourLineContrast {
+		return th.Muted
+	}
+	// The contrast falls as t moves the mix to the surface.
+	lo, hi := 0.0, 1.0
+	for range 20 {
+		mid := (lo + hi) / 2
+		if oklch.ContrastRatio(oklch.Mix(th.Muted, th.Surface, mid), th.Surface) > hourLineContrast {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return oklch.Mix(th.Muted, th.Surface, lo)
 }
 
 // gridCell holds the three backgrounds of one column of a time grid: an

@@ -7,8 +7,6 @@ import (
 	"time"
 
 	lipgloss "charm.land/lipgloss/v2"
-
-	"github.com/douglasdemoura/chroncal/internal/tui/oklch"
 )
 
 type WeekOptions struct {
@@ -103,8 +101,7 @@ func WeekGrid(opts WeekOptions) string {
 	nowCol := findWeekCol(anchor, now)
 
 	faint := lipgloss.NewStyle().Faint(true)
-	hourColor := oklch.Mix(ActiveTheme().Muted, ActiveTheme().Surface, 0.65)
-	hourStyle := lipgloss.NewStyle().Foreground(hourColor).Faint(true)
+	hourStyle := lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme()))
 	nowStyle := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true)
 	cells := newGridCells(colWs, hourStyle, nowStyle)
 	faintSep := faint.Render("│")
