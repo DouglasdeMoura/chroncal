@@ -75,6 +75,12 @@ func newAppKeys(overrides map[string][]string) appKeyMap {
 			panic("tui: the app keymap has no field for the config key action " + a.Name)
 		}
 		list := keys[a.Name]
+		if len(list) == 0 {
+			// An override took each default key (config.KeyAction
+			// YieldDefaults). The action then has no key.
+			*field = key.NewBinding(key.WithDisabled())
+			continue
+		}
 		*field = key.NewBinding(key.WithKeys(expandKeyAliases(list)...), key.WithHelp(config.CanonicalKey(list[0]), a.Help))
 	}
 	return k
