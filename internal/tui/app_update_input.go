@@ -147,6 +147,8 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.toggleSidebar()
 	case key.Matches(msg, m.keys.WeekNumbers):
 		return m.toggleWeekNumbers()
+	case key.Matches(msg, m.keys.HourLines):
+		return m.toggleHourLines()
 	case key.Matches(msg, m.keys.WeekStart):
 		return m.toggleWeekStart()
 	case key.Matches(msg, m.keys.CalendarList):

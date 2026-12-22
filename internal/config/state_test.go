@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -81,5 +82,31 @@ func TestUIStateLoad_OldFileWithoutWeekStart(t *testing.T) {
 	out := LoadUIState()
 	if out.WeekStart != "" {
 		t.Errorf("WeekStart = %q, want empty for old file", out.WeekStart)
+	}
+}
+
+func TestUIStateHourLinesShowByDefault(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+
+	if LoadUIState().HideHourLines {
+		t.Fatal("hour lines must show when no state file exists")
+	}
+	if err := SaveUIState(UIState{ShowSidebar: true}); err != nil {
+		t.Fatalf("SaveUIState: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "chroncal", "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "hide_hour_lines") {
+		t.Errorf("state file %s holds hide_hour_lines for the default", data)
+	}
+
+	if err := SaveUIState(UIState{ShowSidebar: true, HideHourLines: true}); err != nil {
+		t.Fatalf("SaveUIState: %v", err)
+	}
+	if !LoadUIState().HideHourLines {
+		t.Error("HideHourLines did not round-trip")
 	}
 }

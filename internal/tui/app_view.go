@@ -493,6 +493,16 @@ func (m Model) toggleWeekNumbers() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// toggleHourLines turns the hour lines of the week and the day views off
+// or on.
+func (m Model) toggleHourLines() (tea.Model, tea.Cmd) {
+	m.hideHourLines = !m.hideHourLines
+	m.week = m.week.SetHideHourLines(m.hideHourLines)
+	m.day = m.day.SetHideHourLines(m.hideHourLines)
+	m.saveUIState()
+	return m, nil
+}
+
 // toggleWeekStart switches the first day of the week between Sunday and Monday.
 // Month and week query ranges follow the new grid, so events reload.
 func (m Model) toggleWeekStart() (tea.Model, tea.Cmd) {
@@ -576,6 +586,7 @@ func (m Model) saveUIState() {
 		HiddenCalendars:     ids,
 		AgendaShowEmptyDays: m.agenda.ShowEmptyDays(),
 		ShowWeekNumbers:     m.showWeekNumbers,
+		HideHourLines:       m.hideHourLines,
 		WeekStart:           config.FormatWeekStart(m.weekStart),
 	})
 }

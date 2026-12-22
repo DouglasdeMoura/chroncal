@@ -16,6 +16,9 @@ type DayOptions struct {
 	ShowHeader   bool
 	ScrollOffset int
 	LinesPerHour int
+	// HideHourLines turns off the lines at each full hour. The now line
+	// still shows.
+	HideHourLines bool
 	// Now is the current time. A zero value means time.Now().
 	Now time.Time
 }
@@ -107,7 +110,7 @@ func DayGrid(opts DayOptions) string {
 		} else {
 			out.WriteString(faintSep)
 		}
-		out.WriteString(renderOverlappingCells(matches, row, colWidth, cell.background(isNowRow, row%lph == 0)))
+		out.WriteString(renderOverlappingCells(matches, row, colWidth, cell.background(isNowRow, !opts.HideHourLines && row%lph == 0)))
 		if nowRight {
 			out.WriteString(nowRightSep)
 		} else {

@@ -18,6 +18,7 @@ type appKeyMap struct {
 	AgendaView   key.Binding
 	Sidebar      key.Binding
 	WeekNumbers  key.Binding
+	HourLines    key.Binding
 	WeekStart    key.Binding
 	Create       key.Binding
 	SwitchFocus  key.Binding
@@ -45,6 +46,7 @@ func (k *appKeyMap) bindings() map[string]*key.Binding {
 		"agenda_view":  &k.AgendaView,
 		"sidebar":      &k.Sidebar,
 		"week_numbers": &k.WeekNumbers,
+		"hour_lines":   &k.HourLines,
 		"week_start":   &k.WeekStart,
 		"create":       &k.Create,
 		"switch_focus": &k.SwitchFocus,

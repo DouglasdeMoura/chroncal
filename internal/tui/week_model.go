@@ -63,6 +63,7 @@ type WeekModel struct {
 	scrollOffset    int
 	linesPerHour    int
 	showWeekNumbers bool
+	hideHourLines   bool
 }
 
 func NewWeekModel(today time.Time) WeekModel {
@@ -104,6 +105,12 @@ func (m WeekModel) SetSelectedColor(c color.Color) WeekModel {
 
 func (m WeekModel) SetShowWeekNumbers(show bool) WeekModel {
 	m.showWeekNumbers = show
+	return m
+}
+
+// SetHideHourLines turns the hour lines of the grid off or on.
+func (m WeekModel) SetHideHourLines(hide bool) WeekModel {
+	m.hideHourLines = hide
 	return m
 }
 
@@ -288,5 +295,6 @@ func (m WeekModel) View() string {
 		SelectedColor:   m.selectedColor,
 		ScrollOffset:    scrollOffset,
 		LinesPerHour:    m.linesPerHour,
+		HideHourLines:   m.hideHourLines,
 	})
 }

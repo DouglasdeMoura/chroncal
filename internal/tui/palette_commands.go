@@ -31,6 +31,10 @@ type ToggleSidebarMsg struct{}
 // ToggleWeekNumbersMsg toggles the ISO week-number gutter in month/week views.
 type ToggleWeekNumbersMsg struct{}
 
+// ToggleHourLinesMsg turns the hour lines of the week and the day views
+// off or on.
+type ToggleHourLinesMsg struct{}
+
 // ToggleWeekStartMsg switches the first day of the week between Sunday and Monday.
 type ToggleWeekStartMsg struct{}
 
@@ -148,6 +152,13 @@ func buildPaletteCommands(m Model) []PaletteCommand {
 			Action:   func() tea.Msg { return ToggleWeekNumbersMsg{} },
 		},
 		PaletteCommand{
+			ID:       "ui.hour_lines",
+			Title:    hourLinesPaletteTitle(m.hideHourLines),
+			Category: "View",
+			Shortcut: keyLabel(m.keys.HourLines),
+			Action:   func() tea.Msg { return ToggleHourLinesMsg{} },
+		},
+		PaletteCommand{
 			ID:       "ui.week_start",
 			Title:    weekStartPaletteTitle(m.weekStart),
 			Category: "View",
@@ -184,4 +195,13 @@ func weekStartPaletteTitle(weekStart time.Weekday) string {
 		return "Start Week on Sunday"
 	}
 	return "Start Week on Monday"
+}
+
+// hourLinesPaletteTitle names the change that the hour-lines command makes
+// from the current state.
+func hourLinesPaletteTitle(hidden bool) string {
+	if hidden {
+		return "Show Hour Lines"
+	}
+	return "Hide Hour Lines"
 }
