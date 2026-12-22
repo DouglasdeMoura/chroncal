@@ -1148,3 +1148,46 @@ func TestMigration064UpDown(t *testing.T) {
 		t.Errorf("rows from before the migration have %d tokens, want token 0", n)
 	}
 }
+
+// Verifies migration 065 rolls back and re-applies cleanly. Down drops the
+// mute flag and the mute windows. A calendar delete removes its windows.
+func TestMigration065UpDown(t *testing.T) {
+	conn, _, err := Open(t.TempDir() + "/mig.db")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer conn.Close()
+
+	ctx := context.Background()
+	mustExec, count := migHelpers(t, ctx, conn)
+	provider := migProvider(t, conn)
+	mustExec(`INSERT INTO calendars (name, color) VALUES ('Muted', '#123456')`)
+	mustExec(`UPDATE calendars SET alarms_muted = 1 WHERE name = 'Muted'`)
+	mustExec(`INSERT INTO calendar_alarm_mutes (calendar_id, muted_at, unmuted_at)
+		SELECT id, '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z' FROM calendars WHERE name = 'Muted'`)
+	mustExec(`INSERT INTO calendar_alarm_mutes (calendar_id, muted_at) SELECT id, '2026-01-02T00:00:00Z' FROM calendars WHERE name = 'Muted'`)
+	mustExec(`DELETE FROM calendars WHERE name = 'Muted'`)
+	if n := count(`SELECT COUNT(*) FROM calendar_alarm_mutes`); n != 0 {
+		t.Errorf("a calendar delete left %d mute windows, want 0", n)
+	}
+	mustExec(`INSERT INTO calendar_alarm_mutes (calendar_id, muted_at) VALUES (1, '2026-01-03T00:00:00Z')`)
+
+	if _, err := provider.DownTo(ctx, 64); err != nil {
+		t.Fatalf("down to 64: %v", err)
+	}
+	if n := count(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'calendar_alarm_mutes'`); n != 0 {
+		t.Error("Down keeps calendar_alarm_mutes")
+	}
+	if n := count(`SELECT COUNT(*) FROM pragma_table_info('calendars') WHERE name = 'alarms_muted'`); n != 0 {
+		t.Error("Down keeps calendars.alarms_muted")
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if n := count(`SELECT COUNT(*) FROM calendars WHERE alarms_muted != 0`); n != 0 {
+		t.Errorf("%d calendars muted after Up, want 0", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM calendar_alarm_mutes`); n != 0 {
+		t.Errorf("%d mute windows after Up, want 0", n)
+	}
+}

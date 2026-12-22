@@ -311,6 +311,18 @@ func (q *Queries) DeleteCalendar(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteOldCalendarAlarmMutes = `-- name: DeleteOldCalendarAlarmMutes :exec
+DELETE FROM calendar_alarm_mutes
+WHERE unmuted_at IS NOT NULL AND unmuted_at < ?
+`
+
+// Drop the windows that closed before the cutoff. No alarm that old
+// fires anyway, so the table stays small.
+func (q *Queries) DeleteOldCalendarAlarmMutes(ctx context.Context, unmutedAt *string) error {
+	_, err := q.db.ExecContext(ctx, deleteOldCalendarAlarmMutes, unmutedAt)
+	return err
+}
+
 const getCalendar = `-- name: GetCalendar :one
 SELECT id, name, color, description, created_at, updated_at, account_id, remote_url, ctag, sync_token, last_sync_at, last_sync_attempted_at, last_sync_error, remote_color, color_dirty, owner_email, is_default, display_order, remote_name, remote_access, remote_components, remote_missing, default_alarms, local_path, relink_pending, alarms_muted FROM calendars WHERE id = ?
 `

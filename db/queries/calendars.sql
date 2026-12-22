@@ -248,6 +248,12 @@ INSERT INTO calendar_alarm_mutes (calendar_id, muted_at) VALUES (?, ?);
 UPDATE calendar_alarm_mutes SET unmuted_at = ?
 WHERE calendar_id = ? AND unmuted_at IS NULL;
 
+-- Drop the windows that closed before the cutoff. No alarm that old
+-- fires anyway, so the table stays small.
+-- name: DeleteOldCalendarAlarmMutes :exec
+DELETE FROM calendar_alarm_mutes
+WHERE unmuted_at IS NOT NULL AND unmuted_at < ?;
+
 -- name: ListClosedCalendarAlarmMutes :many
 SELECT calendar_id, muted_at, unmuted_at FROM calendar_alarm_mutes
 WHERE unmuted_at IS NOT NULL
