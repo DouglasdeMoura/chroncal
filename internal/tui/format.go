@@ -229,7 +229,7 @@ const hourLineContrast = 1.8
 
 // hourLineColor gives the color of the hour lines of the time grids. It
 // mixes the muted color into the surface until the mix has the contrast
-// hourLineContrast, so the line looks the same on light and dark themes
+// hourLineContrast. The line then looks the same on light and dark themes
 // and on each terminal palette. A muted color with less contrast stays
 // as it is.
 func hourLineColor(th Theme) color.Color {
