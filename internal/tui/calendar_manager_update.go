@@ -221,7 +221,9 @@ func (m CalendarManagerModel) updateCalendar(msg tea.Msg) (CalendarManagerModel,
 	if done, ok := msg.(calendarMutationDoneMsg); ok {
 		// A successful Save pops back to the root list; keepEditor mutations
 		// (Set as Default) leave the form — and any unsaved draft — mounted.
-		if done.err == nil {
+		// A create that committed pops back too when a later step failed:
+		// the create form must not create the calendar a second time.
+		if done.err == nil || done.createdID != 0 {
 			if done.keepEditor {
 				return m, nil
 			}
