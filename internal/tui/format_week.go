@@ -23,6 +23,8 @@ type WeekOptions struct {
 	SelectedColor   color.Color
 	ScrollOffset    int
 	LinesPerHour    int
+	// Now is the current time. A zero value means time.Now().
+	Now time.Time
 }
 
 func calcWeekColWidths(width int) []int {
@@ -91,7 +93,11 @@ func WeekGrid(opts WeekOptions) string {
 		viewportHeight--
 	}
 
-	now := time.Now().Local()
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	now = now.Local()
 	nowRow := nowRowFor(now, lph)
 	nowTimeLabel := now.Format("15:04")
 	nowCol := findWeekCol(anchor, now)

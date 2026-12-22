@@ -16,6 +16,8 @@ type DayOptions struct {
 	ShowHeader   bool
 	ScrollOffset int
 	LinesPerHour int
+	// Now is the current time. A zero value means time.Now().
+	Now time.Time
 }
 
 func DayGrid(opts DayOptions) string {
@@ -52,7 +54,11 @@ func DayGrid(opts DayOptions) string {
 		viewportHeight--
 	}
 
-	now := time.Now().Local()
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	now = now.Local()
 	nowRow := nowRowFor(now, lph)
 	nowTimeLabel := now.Format("15:04")
 	isToday := day.Format("2006-01-02") == now.Format("2006-01-02")
