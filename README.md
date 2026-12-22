@@ -892,8 +892,8 @@ The alarm engine applies these rules:
 A fired default alarm stays in `chroncal alarm list` until you dismiss it,
 even after it stops firing. The text line then says "will not fire again",
 and the JSON field `eligible` is false. When the calendar has the alarm mute
-on, the line says "calendar muted", and the JSON field `calendar_muted` is
-true.
+on, each line of the calendar says "calendar muted", and the JSON field
+`calendar_muted` is true.
 
 ##### Check why a default alarm does not apply
 

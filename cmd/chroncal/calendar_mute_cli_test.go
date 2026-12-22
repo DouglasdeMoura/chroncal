@@ -10,6 +10,8 @@ import (
 
 	"github.com/douglasdemoura/chroncal/internal/app"
 	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/todo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -84,7 +86,7 @@ func TestAlarmListNamesCalendarMute(t *testing.T) {
 	require.Equal(t, true, pending[0]["eligible"])
 }
 
-// An alarm that came due during the mute is delivered quietly. After the
+// The unmute delivers each alarm of the mute quietly. After the
 // unmute, alarm check does not notify it, alarm list shows it, and alarm
 // missed does not list it.
 func TestUnmuteDeliversQuietlyCLI(t *testing.T) {
@@ -125,4 +127,42 @@ func TestUnmuteDeliversQuietlyCLI(t *testing.T) {
 	stdout, _, err = runChroncalCommand(t, "alarm", "missed", "-o", "json")
 	require.NoError(t, err)
 	require.NotContains(t, stdout, "Quiet meeting")
+}
+
+// alarm list names the mute on a stored event alarm and on a todo alarm
+// too. Their snooze does not fire while the mute holds.
+func TestAlarmListNamesMuteOnStoredAlarms(t *testing.T) {
+	dbPath := setupDefaultAlarmCLIEnv(t)
+	a, err := app.New(dbPath)
+	require.NoError(t, err)
+	ctx := context.Background()
+	start := time.Now().Add(-10 * time.Minute)
+	evt, err := a.Events.Create(ctx, event.CreateParams{
+		CalendarID: 1, Title: "Stored meeting", StartTime: start, EndTime: start.Add(time.Hour),
+	})
+	require.NoError(t, err)
+	require.NoError(t, a.Events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	td, err := a.Todos.Create(ctx, todo.CreateParams{CalendarID: 1, Summary: "Muted todo", DueDate: start.UTC().Format(time.RFC3339)})
+	require.NoError(t, err)
+	require.NoError(t, a.Todos.ReplaceAlarms(ctx, td.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	a.Close()
+
+	_, _, err = runChroncalCommand(t, "alarm", "check", "-o", "json")
+	require.NoError(t, err)
+	_, _, err = runChroncalCommand(t, "calendar", "update", "1", "--mute-alarms")
+	require.NoError(t, err)
+
+	stdout, _, err := runChroncalCommand(t, "alarm", "list")
+	require.NoError(t, err)
+	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
+		require.Contains(t, line, "(calendar muted)", "line %q", line)
+	}
+	stdout, _, err = runChroncalCommand(t, "alarm", "list", "-o", "json")
+	require.NoError(t, err)
+	var pending []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(stdout)), &pending))
+	require.Len(t, pending, 2)
+	for _, p := range pending {
+		require.Equal(t, true, p["calendar_muted"], "%v", p["id"])
+	}
 }
