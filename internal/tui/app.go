@@ -496,6 +496,7 @@ type Model struct {
 	ready           bool
 	showSidebar     bool
 	showWeekNumbers bool
+	hideHourLines   bool
 	weekStart       time.Weekday
 	focus           appFocus
 	hiddenCalendars map[int64]bool
@@ -637,11 +638,12 @@ func newModel(a *app.App, themeName string, configWeekStart time.Weekday) Model 
 		keys:               defaultAppKeys(),
 		viewMode:           vm,
 		calendar:           NewCalendarModel(now).SetShowWeekNumbers(ui.ShowWeekNumbers).SetWeekStart(weekStart),
-		week:               NewWeekModel(now).SetShowWeekNumbers(ui.ShowWeekNumbers).SetWeekStart(weekStart),
-		day:                NewDayModel(now),
+		week:               NewWeekModel(now).SetShowWeekNumbers(ui.ShowWeekNumbers).SetWeekStart(weekStart).SetHideHourLines(ui.HideHourLines),
+		day:                NewDayModel(now).SetHideHourLines(ui.HideHourLines),
 		agenda:             newAgendaForStartup(now, vm, ui.AgendaShowEmptyDays),
 		showSidebar:        ui.ShowSidebar,
 		showWeekNumbers:    ui.ShowWeekNumbers,
+		hideHourLines:      ui.HideHourLines,
 		weekStart:          weekStart,
 		hiddenCalendars:    hidden,
 		focus:              focusCalendar,

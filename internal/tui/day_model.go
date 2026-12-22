@@ -61,6 +61,7 @@ type DayModel struct {
 	selectedColor color.Color
 	scrollOffset  int
 	linesPerHour  int
+	hideHourLines bool
 }
 
 func NewDayModel(today time.Time) DayModel {
@@ -86,6 +87,12 @@ func (m DayModel) SetSize(w, h int) DayModel {
 
 func (m DayModel) SetEvents(events []CalendarEvent) DayModel {
 	m.events = events
+	return m
+}
+
+// SetHideHourLines turns the hour lines of the grid off or on.
+func (m DayModel) SetHideHourLines(hide bool) DayModel {
+	m.hideHourLines = hide
 	return m
 }
 
@@ -220,13 +227,14 @@ func (m DayModel) View() string {
 	}
 	scrollOffset := min(max(m.scrollOffset, 0), m.maxScroll())
 	return DayGrid(DayOptions{
-		Day:          m.cursor,
-		Events:       m.events,
-		Today:        m.today,
-		Width:        m.width,
-		Height:       m.height,
-		ShowHeader:   true,
-		ScrollOffset: scrollOffset,
-		LinesPerHour: m.linesPerHour,
+		Day:           m.cursor,
+		Events:        m.events,
+		Today:         m.today,
+		Width:         m.width,
+		Height:        m.height,
+		ShowHeader:    true,
+		ScrollOffset:  scrollOffset,
+		LinesPerHour:  m.linesPerHour,
+		HideHourLines: m.hideHourLines,
 	})
 }

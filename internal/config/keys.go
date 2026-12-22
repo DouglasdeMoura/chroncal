@@ -28,6 +28,7 @@ var keyActions = []KeyAction{
 	{Name: "agenda_view", Help: "agenda", Defaults: []string{"a"}},
 	{Name: "sidebar", Help: "sidebar", Defaults: []string{"\\"}},
 	{Name: "week_numbers", Help: "week numbers", Defaults: []string{"#"}},
+	{Name: "hour_lines", Help: "hour lines", Defaults: []string{"H"}},
 	{Name: "week_start", Help: "week start", Defaults: []string{"W"}},
 	{Name: "create", Help: "new", Defaults: []string{"c"}},
 	{Name: "switch_focus", Help: "switch focus", Defaults: []string{"tab", "shift+tab"}},

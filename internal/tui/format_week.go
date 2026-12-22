@@ -21,6 +21,9 @@ type WeekOptions struct {
 	SelectedColor   color.Color
 	ScrollOffset    int
 	LinesPerHour    int
+	// HideHourLines turns off the lines at each full hour. The now line
+	// still shows.
+	HideHourLines bool
 	// Now is the current time. A zero value means time.Now().
 	Now time.Time
 }
@@ -156,7 +159,7 @@ func WeekGrid(opts WeekOptions) string {
 		}
 
 		isNowRow := row == nowRow
-		isHourRow := row%lph == 0
+		isHourRow := !opts.HideHourLines && row%lph == 0
 		out.WriteString(renderTimeLabel(row, lph, isNowRow, nowTimeLabel))
 
 		// The now line joins a border only where it touches the border.

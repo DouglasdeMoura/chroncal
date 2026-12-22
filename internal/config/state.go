@@ -15,6 +15,10 @@ type UIState struct {
 	HiddenCalendars     []int64 `json:"hidden_calendars,omitempty"`
 	AgendaShowEmptyDays bool    `json:"agenda_show_empty_days,omitempty"`
 	ShowWeekNumbers     bool    `json:"show_week_numbers,omitempty"`
+	// HideHourLines turns off the hour lines of the week and the day
+	// views. The zero value shows them, so a state file from an older
+	// version shows them too.
+	HideHourLines bool `json:"hide_hour_lines,omitempty"`
 	// WeekStart is "sunday" or "monday". Empty means no stored TUI choice
 	// yet, so the ui.week_start config value (or Sunday) applies.
 	WeekStart string `json:"week_start,omitempty"`
