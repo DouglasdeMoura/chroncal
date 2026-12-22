@@ -114,7 +114,7 @@ Default alarms (issue #815) are virtual. The check loop synthesizes them at chec
 
 Three paths share one rule set. `alarm.defaultAlarmCandidates` decides which expanded events receive defaults. `alarm.defaultStateEligible` decides whether an existing `default_alarm_state` row may still notify. `alarm.DescribeDefaultAlarms` reports the decision for one event, so `event get` can name the reason a default alarm does not apply. Keep the three in step. Fix the shared helper, not one caller.
 
-Eligibility filters the notification path only. `alarm.ListPendingDefaultAlarms` returns every unacknowledged row and carries an `Eligible` flag. The `alarm list` output shows an ineligible row as "will not fire again", because a hidden row gives the user no way to find its ID and dismiss it. A row of a muted calendar shows "calendar muted" (`PendingDefaultAlarm.CalendarMuted`).
+Eligibility filters the notification path only. `alarm.ListPendingDefaultAlarms` returns every unacknowledged row and carries an `Eligible` flag. The `alarm list` output shows an ineligible row as "will not fire again", because a hidden row gives the user no way to find its ID and dismiss it. The output shows "calendar muted" on each row of a muted calendar (`PendingDefaultAlarm.CalendarMuted` for a default row).
 
 A calendar can mute its alarms on this device (issue #970, migration 065). Sync, export, and iCal code must not read or send the mute. The mute follows the Focus model: an alert that comes due during the mute is delivered quietly. Two columns hold it:
 

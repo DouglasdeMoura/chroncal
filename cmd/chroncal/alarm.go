@@ -438,17 +438,22 @@ A default alarm stays in this list until you dismiss it, even when it can no
 longer fire. That happens when the event gains an alarm, when the calendar
 turns default alarms off, or when the spec leaves the configuration. The
 line then says "will not fire again", and the JSON field "eligible" is
-false. A default alarm of a calendar with the alarm mute on does not
-notify while the mute holds. The line then says "calendar muted", and the
-JSON field "calendar_muted" is true.
+false.
+
+An alarm of a calendar with the alarm mute on does not notify, and its
+snooze does not fire, while the mute holds. The line then says "calendar
+muted", and the JSON field "calendar_muted" is true. At the unmute, an
+alarm that came due during the mute shows here as fired. It does not
+notify.
 
 Text output columns:
   [ID]  TRIGGER_TIME  ACTION  TITLE  (snoozed to HH:MM)
 
 JSON output fields (-o json):
-  id, type, alarm_id, event_id/todo_id, title, action, trigger_at, fired_at, snoozed_to
-  Default alarm items add "default": true, "trigger", "eligible", and
-  "calendar_muted", and carry a null "alarm_id".
+  id, type, alarm_id, event_id/todo_id, title, action, trigger_at, fired_at,
+  snoozed_to, calendar_muted
+  Default alarm items add "default": true, "trigger", and "eligible", and
+  carry a null "alarm_id".
 
 Dismissed alarms are permanently removed from this list.`,
 		Example: `  # List pending alarms
@@ -494,12 +499,24 @@ Dismissed alarms are permanently removed from this list.`,
 				return nil
 			}
 
+			// A row of a muted calendar does not notify, and its snooze
+			// does not fire, while the mute holds. Each line names it.
+			cals, err := a.Calendars.List(ctx)
+			if err != nil {
+				return fmt.Errorf("list calendars: %w", err)
+			}
+			mutedCals := map[int64]bool{}
+			for _, c := range cals {
+				mutedCals[c.ID] = c.AlarmsMuted
+			}
+
 			// Enrich each event alarm state with title and action.
 			type pendingInfo struct {
-				ID     string // display ID: "3" or "t3"
-				State  storage.AlarmState
-				Title  string
-				Action string
+				ID            string // display ID: "3" or "t3"
+				State         storage.AlarmState
+				Title         string
+				Action        string
+				CalendarMuted bool
 			}
 			var enriched []pendingInfo
 			for _, s := range pending {
@@ -510,6 +527,7 @@ Dismissed alarms are permanently removed from this list.`,
 				}
 				if evt, err := a.Events.Get(ctx, s.EventID); err == nil {
 					info.Title = evt.Title
+					info.CalendarMuted = mutedCals[evt.CalendarID]
 					if alarms, err := a.Events.ListAlarms(ctx, evt.ID); err == nil {
 						for _, al := range alarms {
 							if al.ID == s.AlarmID {
@@ -524,10 +542,11 @@ Dismissed alarms are permanently removed from this list.`,
 
 			// Enrich each todo alarm state.
 			type pendingTodoInfo struct {
-				ID     string // display ID: "t3"
-				State  storage.TodoAlarmState
-				Title  string
-				Action string
+				ID            string // display ID: "t3"
+				State         storage.TodoAlarmState
+				Title         string
+				Action        string
+				CalendarMuted bool
 			}
 			var enrichedTodos []pendingTodoInfo
 			for _, s := range pendingTodos {
@@ -538,6 +557,7 @@ Dismissed alarms are permanently removed from this list.`,
 				}
 				if td, err := a.Todos.Get(ctx, s.TodoID); err == nil {
 					info.Title = td.Summary
+					info.CalendarMuted = mutedCals[td.CalendarID]
 					if alarms, err := a.Todos.ListAlarms(ctx, td.ID); err == nil {
 						for _, al := range alarms {
 							if al.ID == s.AlarmID {
@@ -579,28 +599,30 @@ Dismissed alarms are permanently removed from this list.`,
 				var items []map[string]any
 				for _, p := range enriched {
 					items = append(items, map[string]any{
-						"id":         p.ID,
-						"type":       "event",
-						"alarm_id":   p.State.AlarmID,
-						"event_id":   p.State.EventID,
-						"title":      p.Title,
-						"action":     p.Action,
-						"trigger_at": p.State.TriggerAt,
-						"fired_at":   storage.NullableToString(p.State.FiredAt),
-						"snoozed_to": storage.NullableToString(p.State.SnoozedTo),
+						"id":             p.ID,
+						"type":           "event",
+						"alarm_id":       p.State.AlarmID,
+						"event_id":       p.State.EventID,
+						"title":          p.Title,
+						"action":         p.Action,
+						"trigger_at":     p.State.TriggerAt,
+						"fired_at":       storage.NullableToString(p.State.FiredAt),
+						"snoozed_to":     storage.NullableToString(p.State.SnoozedTo),
+						"calendar_muted": p.CalendarMuted,
 					})
 				}
 				for _, p := range enrichedTodos {
 					items = append(items, map[string]any{
-						"id":         p.ID,
-						"type":       "todo",
-						"alarm_id":   p.State.AlarmID,
-						"todo_id":    p.State.TodoID,
-						"title":      p.Title,
-						"action":     p.Action,
-						"trigger_at": p.State.TriggerAt,
-						"fired_at":   storage.NullableToString(p.State.FiredAt),
-						"snoozed_to": storage.NullableToString(p.State.SnoozedTo),
+						"id":             p.ID,
+						"type":           "todo",
+						"alarm_id":       p.State.AlarmID,
+						"todo_id":        p.State.TodoID,
+						"title":          p.Title,
+						"action":         p.Action,
+						"trigger_at":     p.State.TriggerAt,
+						"fired_at":       storage.NullableToString(p.State.FiredAt),
+						"snoozed_to":     storage.NullableToString(p.State.SnoozedTo),
+						"calendar_muted": p.CalendarMuted,
 					})
 				}
 				for _, p := range enrichedDefaults {
@@ -636,6 +658,9 @@ Dismissed alarms are permanently removed from this list.`,
 					}
 					snoozed = fmt.Sprintf(" (snoozed to %s)", snz)
 				}
+				if p.CalendarMuted {
+					snoozed += " (calendar muted)"
+				}
 				writePendingAlarmLine(w, p.ID, triggerLocal, p.Action, p.Title, false, snoozed)
 			}
 			for _, p := range enrichedTodos {
@@ -650,6 +675,9 @@ Dismissed alarms are permanently removed from this list.`,
 						snz = t.Local().Format("15:04")
 					}
 					snoozed = fmt.Sprintf(" (snoozed to %s)", snz)
+				}
+				if p.CalendarMuted {
+					snoozed += " (calendar muted)"
 				}
 				writePendingAlarmLine(w, p.ID, triggerLocal, p.Action, p.Title, true, snoozed)
 			}
