@@ -114,3 +114,21 @@ func TestHourLinesWithoutKeyWhenOverrideTakesH(t *testing.T) {
 		t.Errorf("palette shortcut = %q, want none", cmd.Shortcut)
 	}
 }
+
+// With H on another action, the help dialog names no key for the hour
+// lines. It shows "none" in the key column, so the row does not look
+// broken.
+func TestHelpDialogShowsNoneForHourLinesWithoutKey(t *testing.T) {
+	m := NewHelpDialogModel(NewTheme(true)).SetKeys(newAppKeys(map[string][]string{"help": {"H"}}))
+	for _, section := range m.sections() {
+		for _, entry := range section.entries {
+			if entry.desc == "toggle hour lines" {
+				if entry.keys != "none" {
+					t.Fatalf("hour lines key = %q, want none", entry.keys)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("no help entry for the hour lines")
+}
