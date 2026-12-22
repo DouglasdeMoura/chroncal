@@ -15,6 +15,19 @@ import (
 type calendarMute struct {
 	// muted holds the calendars with the mute on.
 	muted map[int64]bool
+	// since holds the start of each mute that has a start.
+	since map[int64]time.Time
+}
+
+// hidesMissed reports whether alarm missed leaves out a trigger. The unmute
+// delivers each trigger of the mute quietly, so the trigger is not missed.
+// A trigger before the mute stays a missed alarm.
+func (m calendarMute) hidesMissed(calendarID int64, t time.Time) bool {
+	if !m.muted[calendarID] {
+		return false
+	}
+	start, ok := m.since[calendarID]
+	return !ok || !t.Before(start)
 }
 
 // checkScope narrows a due computation. The check loop covers every
@@ -27,6 +40,9 @@ type checkScope struct {
 	// calendarID limits the computation to one calendar. Zero means every
 	// calendar.
 	calendarID int64
+	// quiet marks the quiet delivery. It also returns the alarms of an
+	// occurrence that ended, with DueAlarm.ended set.
+	quiet bool
 }
 
 // checkScopeAt returns the scope of the check loop at now.
@@ -49,10 +65,15 @@ func loadCalendarAlarmSettings(ctx context.Context, q *storage.Queries) (map[int
 		return nil, calendarMute{}, fmt.Errorf("list calendars: %w", err)
 	}
 	overrides := make(map[int64][]model.DefaultAlarm, len(cals))
-	mute := calendarMute{muted: map[int64]bool{}}
+	mute := calendarMute{muted: map[int64]bool{}, since: map[int64]time.Time{}}
 	for _, c := range cals {
 		if c.AlarmsMuted != 0 {
 			mute.muted[c.ID] = true
+			if c.AlarmsMutedAt != nil {
+				if at, err := time.Parse(time.RFC3339, *c.AlarmsMutedAt); err == nil {
+					mute.since[c.ID] = at
+				}
+			}
 		}
 		if c.DefaultAlarms == nil {
 			continue // no explicit setting: the calendar inherits the global default
@@ -78,23 +99,25 @@ func (m calendarMute) forScope(scope checkScope) calendarMute {
 		muted[id] = on
 	}
 	delete(muted, scope.calendarID)
-	return calendarMute{muted: muted}
+	return calendarMute{muted: muted, since: m.since}
 }
 
 // SetCalendarMuted turns the local alarm mute of a calendar on or off
 // (issue #970). No alarm of a muted calendar notifies: the claim statements
-// refuse. The model is a Focus mode. An alert that comes due during the
-// mute is delivered quietly. The unmute gives each such alarm a fired
-// state with no notification, in the same transaction that clears the
-// mute:
+// refuse. The model is a Focus mode: the unmute delivers each alert of the
+// mute quietly. It gives each such alarm a fired state with no
+// notification, in the same transaction that clears the mute:
 //
 //   - each stored event alarm, todo alarm, default alarm, and repeat whose
 //     trigger is in the mute and that has no state row yet,
 //   - each snooze that ended in the mute.
 //
-// The rows are not acknowledged, so alarm list shows them until the user
-// dismisses them, and alarm missed does not list them. The check rules of
-// the check loop apply, except the stale rule. After the unmute the
+// The unmute does not acknowledge the rows, so alarm list shows them until
+// the user dismisses them, and alarm missed does not show them. The check rules of
+// the check loop apply, except the stale rule. The alarm of an occurrence
+// that ended gets an acknowledged state, so it is neither pending nor
+// missed. The inserts read the alarm and the event again: an alarm that a
+// sync pull removed in between gets no row. After the unmute the
 // calendar acts as one that was never muted. A write that keeps the flag
 // changes nothing.
 func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted bool) error {
@@ -123,7 +146,7 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 	}
 	// The computation reads outside the transaction. The mute holds until
 	// the commit, so no alarm of the calendar notifies in between.
-	scope := checkScope{since: from, calendarID: calendarID}
+	scope := checkScope{since: from, calendarID: calendarID, quiet: true}
 	due, err := s.dueEventAlarms(ctx, now, scope)
 	if err != nil {
 		return fmt.Errorf("quiet delivery: %w", err)
@@ -151,14 +174,21 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 	}
 	for _, da := range due {
 		key := da.TriggerAt.UTC().Format(time.RFC3339)
+		// The alarm of an occurrence that ended is acknowledged too, as
+		// the check loop does not notify it either.
+		var acked *string
+		if da.ended {
+			acked = &nowStr
+		}
 		if da.IsDefault {
 			err = qtx.InsertQuietDefaultAlarmState(ctx, storage.InsertQuietDefaultAlarmStateParams{
 				EventID: da.Event.ID, Action: da.Alarm.Action, TriggerValue: da.Alarm.TriggerValue,
-				TriggerAt: key, FiredAt: &nowStr,
+				TriggerAt: key, FiredAt: &nowStr, AckedAt: acked, CalendarID: calendarID,
 			})
 		} else {
 			err = qtx.InsertQuietAlarmState(ctx, storage.InsertQuietAlarmStateParams{
 				AlarmID: da.Alarm.ID, EventID: da.Event.ID, TriggerAt: key, FiredAt: &nowStr,
+				AckedAt: acked, CalendarID: calendarID,
 			})
 		}
 		if err != nil {
@@ -168,6 +198,7 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 	for _, td := range dueTodos {
 		if err := qtx.InsertQuietTodoAlarmState(ctx, storage.InsertQuietTodoAlarmStateParams{
 			AlarmID: td.Alarm.ID, TodoID: td.Todo.ID, TriggerAt: td.TriggerAt.UTC().Format(time.RFC3339), FiredAt: &nowStr,
+			CalendarID: calendarID,
 		}); err != nil {
 			return fmt.Errorf("deliver todo alarm quietly: %w", err)
 		}

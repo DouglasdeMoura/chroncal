@@ -63,6 +63,11 @@ type DueAlarm struct {
 	// event_alarms row: Alarm.ID is 0, and the firing state lives in
 	// default_alarm_state.
 	IsDefault bool
+	// ended marks an alarm of an occurrence that ended (skipEndedCatchUp).
+	// Only the quiet delivery of an unmute returns one: it records the
+	// alarm as fired and acknowledged, so the alarm neither shows in the
+	// pending list nor counts as missed.
+	ended bool
 }
 
 type Service struct {
@@ -188,7 +193,7 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 			}
 			s.collectMissedTriggers(ctx, triggerAt, a, now, ended, s.eventAlarmStateExists, func(t time.Time) {
 				key := alarmTriggerKey{a.ID, t.UTC().Format(time.RFC3339)}
-				if reported[key] || mute.muted[expEvt.CalendarID] {
+				if reported[key] || mute.hidesMissed(expEvt.CalendarID, t) {
 					return // the unmute delivers a trigger of the mute quietly
 				}
 				reported[key] = true
@@ -260,7 +265,7 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 						continue
 					}
 					s.collectMissedTriggers(ctx, triggerAt, a, now, nil, s.todoAlarmStateExists, func(t time.Time) {
-						if mute.muted[td.CalendarID] {
+						if mute.hidesMissed(td.CalendarID, t) {
 							return // the unmute delivers a trigger of the mute quietly
 						}
 						missedTodos = append(missedTodos, MissedTodoAlarm{
@@ -457,7 +462,8 @@ func (s *Service) dueEventAlarms(ctx context.Context, now time.Time, scope check
 				if t.After(now) {
 					continue
 				}
-				if skipEndedCatchUp(instanceEvent, triggerAt, t, now) {
+				ended := skipEndedCatchUp(instanceEvent, triggerAt, t, now)
+				if ended && !scope.quiet {
 					continue // CheckMissed reports it
 				}
 				if t.Before(scope.since) {
@@ -489,6 +495,7 @@ func (s *Service) dueEventAlarms(ctx context.Context, now time.Time, scope check
 					Event:     instanceEvent,
 					Alarm:     a,
 					TriggerAt: t,
+					ended:     ended,
 				})
 			}
 		}

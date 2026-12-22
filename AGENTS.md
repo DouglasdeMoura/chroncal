@@ -116,12 +116,20 @@ Three paths share one rule set. `alarm.defaultAlarmCandidates` decides which exp
 
 Eligibility filters the notification path only. `alarm.ListPendingDefaultAlarms` returns every unacknowledged row and carries an `Eligible` flag. The `alarm list` output shows an ineligible row as "will not fire again", because a hidden row gives the user no way to find its ID and dismiss it. The output shows "calendar muted" on each row of a muted calendar (`PendingDefaultAlarm.CalendarMuted` for a default row).
 
-A calendar can mute its alarms on this device (issue #970, migration 065). Sync, export, and iCal code must not read or send the mute. The mute follows the Focus model: an alert that comes due during the mute is delivered quietly. Two columns hold it:
+A calendar can mute its alarms on this device (issue #970, migration 065). Sync, export, and iCal code must not read or send the mute. The mute follows the Focus model: the unmute delivers each alert of the mute quietly. Two columns hold it:
 
 - `calendars.alarms_muted` stops every notification of the calendar. The claim statements (`CreateAlarmState`, `InsertTodoAlarmState`, `CreateDefaultAlarmState`) and the refire statements refuse, and the check skips the calendar.
 - `calendars.alarms_muted_at` is the start of the mute.
 
-`alarm.Service.SetCalendarMuted` writes the mute. The unmute delivers quietly, in the transaction that clears the flag. Each alarm occurrence of the calendar that came due in `[alarms_muted_at, unmute)` and has no state row gets a fired state with no notification. This includes stored event alarms, todo alarms, default alarms, and repeats. Each snooze that ended in that span becomes fired with no snooze. The rows are not acknowledged, so `alarm list` shows them and `alarm missed` does not. The delivery reuses the check computation (`dueEventAlarms`, `dueTodoAlarms`) with a `checkScope` that starts at the mute and ignores the stale rule. The other check rules apply. After the unmute, the calendar acts as one that was never muted. The mute is not an eligibility rule. `PendingDefaultAlarm.CalendarMuted` carries it.
+`alarm.Service.SetCalendarMuted` writes the mute. The unmute delivers quietly, in the transaction that clears the flag:
+
+- Each alarm occurrence of the calendar that came due in `[alarms_muted_at, unmute)` and has no state row gets a fired state with no notification. This includes stored event alarms, todo alarms, default alarms, and repeats.
+- Each snooze that ended in that span becomes fired with no snooze.
+- The unmute does not acknowledge these rows, so `alarm list` shows them. `alarm missed` does not show them.
+- The alarm of an occurrence that ended (`skipEndedCatchUp`) gets an acknowledged state. The check loop does not notify such an alarm either.
+- Each insert reads the alarm and the event again, because the computation runs before the transaction.
+
+The delivery uses the check computation (`dueEventAlarms`, `dueTodoAlarms`) with a quiet `checkScope`. The scope starts at the mute and has no stale rule. While the mute holds, `alarm missed` hides only the triggers at or after `alarms_muted_at` (`calendarMute.hidesMissed`). After the unmute, the calendar acts as one that was never muted. The mute is not an eligibility rule. `PendingDefaultAlarm.CalendarMuted` carries it.
 
 An alarm UID is unique in its event or its todo (migration 063, issue #922). Two items can hold the same alarm UID, as RFC 9074 permits. The store refuses a second use of one UID in one item. `model.WithoutRefusedAlarmUIDs` clears such a UID before the alarm write of the event and the todo services, and before the import comparison in `internal/icaltransfer/unchanged.go` (issue #915). The same callers pair the incoming alarms with the stored rows through `model.PairAlarms`:
 
