@@ -582,8 +582,11 @@ chroncal calendar update Work --clear-mute-alarms
 
 The mute flag suppresses stored event alarms, todo alarms, default alarms, repeats,
 and snoozes. It does not change alarm definitions or send changes to the server.
-Pending alarms stay available for dismissal. After you remove the mute flag,
-alarms that are still due can fire, and expired snoozes can fire again.
+Pending alarms stay available for dismissal.
+
+An alarm that comes due during the mute does not fire later. After you remove
+the mute flag, only an alarm or a snooze that comes due after the unmute fires.
+`alarm missed` does not list the alarms that the mute silenced.
 
 `--path` names a directory of `.ics` files that feeds the calendar. A sync tool such as [vdirsyncer](https://vdirsyncer.pimutils.org/) or [pimsync](https://pimsync.whynothugo.nl/) writes one `.ics` file for each event there. `calendar get` shows the directory on the `path` row, and the TUI shows it on the Location row of the calendar detail. `chroncal ical import` without a path then imports the calendar from that directory. Pass `--path ""` on `update` to remove the directory. The [[calendars]] table in `config.toml` sets the same field declaratively. See [Declared calendars](#declared-calendars).
 

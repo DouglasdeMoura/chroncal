@@ -20,7 +20,8 @@ import (
 const StaleThreshold = 24 * time.Hour
 
 // ErrNotFireable reports that an alarm cannot notify. Its action can be
-// sync-only, its calendar can be muted, or a default can lose eligibility.
+// sync-only, the calendar mute can silence it, or a default can lose
+// eligibility.
 var ErrNotFireable = errors.New("alarm cannot notify")
 
 // baseForwardWindow is the minimum distance past `now` that the expansion
@@ -134,7 +135,7 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 	// The configured default triggers take part in the sizing (issue #815).
 	// Without them a -P3D default on an event three days out never enters the
 	// window, and "alarm missed" reports nothing.
-	defaultOverrides, err := s.loadCalendarDefaultOverrides(ctx)
+	defaultOverrides, mute, err := loadCalendarAlarmSettings(ctx, s.q)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -188,8 +189,8 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 			}
 			s.collectMissedTriggers(ctx, triggerAt, a, now, ended, s.eventAlarmStateExists, func(t time.Time) {
 				key := alarmTriggerKey{a.ID, t.UTC().Format(time.RFC3339)}
-				if reported[key] {
-					return
+				if reported[key] || mute.silenced(expEvt.CalendarID, t) {
+					return // a silenced trigger is not missed
 				}
 				reported[key] = true
 				missed = append(missed, MissedAlarm{
@@ -260,6 +261,9 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 						continue
 					}
 					s.collectMissedTriggers(ctx, triggerAt, a, now, nil, s.todoAlarmStateExists, func(t time.Time) {
+						if mute.silenced(td.CalendarID, t) {
+							return // a silenced trigger is not missed
+						}
 						missedTodos = append(missedTodos, MissedTodoAlarm{
 							TodoSummary: td.Summary,
 							AlarmID:     a.ID,
@@ -273,7 +277,7 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 	}
 
 	// --- Default alarms ---
-	missedDefaults, err := s.checkMissedDefaultAlarms(ctx, expanded, alarmMap, now, defaultOverrides)
+	missedDefaults, err := s.checkMissedDefaultAlarms(ctx, expanded, alarmMap, now, defaultOverrides, mute)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -387,7 +391,7 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 	if err != nil {
 		return nil, fmt.Errorf("list alarm triggers: %w", err)
 	}
-	calendarDefaults, err := s.loadCalendarDefaultOverrides(ctx)
+	calendarDefaults, mute, err := loadCalendarAlarmSettings(ctx, s.q)
 	if err != nil {
 		return nil, err
 	}
@@ -445,6 +449,9 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 				if skipEndedCatchUp(instanceEvent, triggerAt, t, now) {
 					continue // CheckMissed reports it
 				}
+				if mute.silenced(instanceEvent.CalendarID, t) {
+					continue // the calendar mute silences it for good
+				}
 				if now.Sub(t) > StaleThreshold {
 					slog.Debug("skipping stale alarm",
 						"alarm_id", a.ID,
@@ -488,7 +495,7 @@ func (s *Service) checkEventAlarms(ctx context.Context, now time.Time) ([]DueAla
 
 	// 3. Default alarms synthesized at check time for events without
 	// alarms (issue #815), plus their expired snoozes.
-	defaultDue, err := s.checkDefaultEventAlarms(ctx, expandedEvents, alarmMap, now, calendarDefaults)
+	defaultDue, err := s.checkDefaultEventAlarms(ctx, expandedEvents, alarmMap, now, calendarDefaults, mute)
 	if err != nil {
 		return nil, err
 	}
@@ -799,7 +806,8 @@ func (s *Service) ListExpiredSnoozed(ctx context.Context, now time.Time) ([]DueA
 }
 
 // MarkFired records that an alarm has been fired and returns the new state ID.
-// It returns ErrNotFireable when the action is sync-only or the calendar is muted.
+// It returns ErrNotFireable when the action is sync-only or the calendar mute
+// silences the trigger (calendarMute.silenced).
 // The insert checks both conditions in the same statement.
 // A default alarm (DueAlarm.IsDefault) has no event_alarms row; its claim is
 // the INSERT into default_alarm_state, guarded by the
@@ -815,7 +823,7 @@ func (s *Service) MarkFired(ctx context.Context, da DueAlarm) (int64, error) {
 			AlarmFiredAt:      &now,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
-			// The event gained an alarm or its calendar is now muted.
+			// The event gained an alarm, or the calendar mute silences it.
 			return 0, ErrNotFireable
 		}
 		if err != nil {

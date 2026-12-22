@@ -97,6 +97,7 @@ WHERE EXISTS (
     JOIN calendars c ON c.id = r.calendar_id
     WHERE a.id = ?1 AND a.action IN ('AUDIO','DISPLAY','EMAIL')
       AND c.alarms_muted = 0
+      AND (c.alarms_unmuted_at IS NULL OR ?3 >= c.alarms_unmuted_at)
 )
 RETURNING id, alarm_id, todo_id, trigger_at, fired_at, acked_at, snoozed_to
 `
@@ -147,6 +148,7 @@ WHERE s.fired_at IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = s.todo_id AND c.alarms_muted = 0
+      AND (c.alarms_unmuted_at IS NULL OR s.snoozed_to >= c.alarms_unmuted_at)
   )
   AND a.action IN ('AUDIO','DISPLAY','EMAIL')
 ORDER BY s.snoozed_to
@@ -335,6 +337,7 @@ WHERE todo_alarm_state.id = ? AND snoozed_to IS NOT NULL
   AND EXISTS (
     SELECT 1 FROM todos r JOIN calendars c ON c.id = r.calendar_id
     WHERE r.id = todo_alarm_state.todo_id AND c.alarms_muted = 0
+      AND (c.alarms_unmuted_at IS NULL OR todo_alarm_state.snoozed_to >= c.alarms_unmuted_at)
   )
 `
 

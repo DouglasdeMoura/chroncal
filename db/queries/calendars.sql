@@ -232,8 +232,18 @@ WHERE id = ?;
 -- name: UpdateCalendarDefaultAlarms :exec
 UPDATE calendars SET default_alarms = ? WHERE id = ?;
 
+-- An unmute records its time in alarms_unmuted_at. A trigger before that
+-- time never notifies (issue #970). A write that keeps the flag keeps the
+-- time, so a repeated unmute does not silence a due alarm.
 -- name: UpdateCalendarAlarmsMuted :exec
-UPDATE calendars SET alarms_muted = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?;
+UPDATE calendars SET
+    alarms_unmuted_at = CASE
+        WHEN alarms_muted = 1 AND sqlc.arg(alarms_muted) = 0 THEN sqlc.arg(unmuted_at)
+        ELSE alarms_unmuted_at
+    END,
+    alarms_muted = sqlc.arg(alarms_muted),
+    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE id = sqlc.arg(id);
 
 -- name: UpdateCalendarLocalPath :exec
 UPDATE calendars SET

@@ -21,7 +21,9 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	todos := todo.NewService(db, q)
 	svc := NewService(db, q, events, todos)
 	svc.SetDefaultConfig(DefaultAlarmConfig{Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}})
-	now := time.Now().UTC().Truncate(time.Second)
+	// The test clock runs one hour after the real clock. Each unmute
+	// then comes before the triggers, so the triggers can fire after it.
+	now := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 	evt := createEventAt(t, events, 1, "Stored alarm", now, false)
 	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
 	virtual := createEventAt(t, events, 1, "Default alarm", now, false)
@@ -101,7 +103,8 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	pendingDefaults, err := svc.ListPendingDefaultAlarms(ctx)
 	require.NoError(t, err)
 	require.Len(t, pendingDefaults, 1)
-	require.False(t, pendingDefaults[0].Eligible)
+	require.True(t, pendingDefaults[0].Eligible, "the mute is not an eligibility rule")
+	require.True(t, pendingDefaults[0].CalendarMuted)
 
 	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
 	due, dueTodos, err = svc.Check(ctx, now.Add(2*time.Minute))
@@ -154,13 +157,15 @@ func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 	alarms := []model.Alarm{{Action: "EMAIL", TriggerValue: "PT0S", Repeat: 2, Duration: "PT5M"}}
 	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, alarms))
 	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, alarms))
-	for _, muted := range []bool{false, true, false} {
+	// The last step is an unmute. Every trigger came due before it, so
+	// the unmute silences them: none fires, and none is missed.
+	for i, muted := range []bool{false, true, false} {
 		require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, muted))
 		due, dueTodos, err := svc.Check(ctx, now)
 		require.NoError(t, err)
 		missed, missedTodos, missedDefaults, err := svc.CheckMissed(ctx, now.Add(48*time.Hour), 72*time.Hour)
 		require.NoError(t, err)
-		if muted {
+		if muted || i > 0 {
 			require.Empty(t, due)
 			require.Empty(t, dueTodos)
 			require.Empty(t, missed)
@@ -174,4 +179,100 @@ func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 			require.Len(t, missedDefaults, 1)
 		}
 	}
+}
+
+// TestCalendarUnmuteSilencesPastTriggers checks the unmute rule of issue
+// #970. A trigger that came due before the unmute never fires after it:
+// stored alarms, repeats, default alarms, todo alarms, and expired snoozes.
+// A trigger after the unmute fires as usual.
+func TestCalendarUnmuteSilencesPastTriggers(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	calendars := calendar.NewService(db, q)
+	events := event.NewService(db, q)
+	todos := todo.NewService(db, q)
+	svc := NewService(db, q, events, todos)
+	svc.SetDefaultConfig(DefaultAlarmConfig{Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "-PT20M"}}})
+	now := time.Now().UTC().Truncate(time.Second)
+	running := func(title string, start time.Time) event.Event {
+		evt, err := events.Create(ctx, event.CreateParams{
+			CalendarID: 1, Title: title, StartTime: start, EndTime: start.Add(3 * time.Hour),
+		})
+		require.NoError(t, err)
+		return evt
+	}
+
+	// Due before the mute: a stored alarm that fires and gets a snooze.
+	snoozed := running("Snoozed", now.Add(-30*time.Minute))
+	require.NoError(t, events.ReplaceAlarms(ctx, snoozed.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	due, _, err := svc.Check(ctx, now.Add(-29*time.Minute))
+	require.NoError(t, err)
+	var snoozeState int64
+	for _, da := range due {
+		if da.Event.ID == snoozed.ID {
+			snoozeState, err = svc.MarkFired(ctx, da)
+			require.NoError(t, err)
+		}
+	}
+	require.NotZero(t, snoozeState)
+	require.NoError(t, svc.Snooze(ctx, snoozeState, now.Add(-time.Minute)))
+
+	// Due while muted: a repeat alarm, a default alarm, and a todo alarm.
+	repeat := running("Repeat", now.Add(-20*time.Minute))
+	require.NoError(t, events.ReplaceAlarms(ctx, repeat.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S", Repeat: 1, Duration: "PT10M"}}))
+	running("Default", now.Add(10*time.Minute))
+	td, err := todos.Create(ctx, todo.CreateParams{CalendarID: 1, Summary: "Todo", DueDate: now.Add(-5 * time.Minute).Format(time.RFC3339)})
+	require.NoError(t, err)
+	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+
+	// Due after the unmute: a stored alarm and a snooze.
+	later := running("Later", now.Add(5*time.Minute))
+	require.NoError(t, events.ReplaceAlarms(ctx, later.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+
+	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, true))
+	require.NoError(t, calendars.SetAlarmsMuted(ctx, 1, false))
+
+	due, dueTodos, err := svc.Check(ctx, now)
+	require.NoError(t, err)
+	require.Empty(t, due, "a trigger before the unmute must not fire")
+	require.Empty(t, dueTodos, "a todo trigger before the unmute must not fire")
+
+	// The claims refuse too, so a check result from before the unmute
+	// cannot fire.
+	claimed, err := svc.MarkRefired(ctx, snoozeState)
+	require.NoError(t, err)
+	require.False(t, claimed)
+	_, err = svc.MarkFired(ctx, DueAlarm{
+		Event: repeat, Alarm: model.Alarm{ID: mustAlarmID(t, events, repeat.ID)}, TriggerAt: now.Add(-20 * time.Minute),
+	})
+	require.ErrorIs(t, err, ErrNotFireable)
+
+	// A silenced trigger is not a missed alarm.
+	missed, missedTodos, missedDefaults, err := svc.CheckMissed(ctx, now.Add(48*time.Hour), 72*time.Hour)
+	require.NoError(t, err)
+	for _, m := range missed {
+		require.False(t, m.TriggerAt.Before(now), "silenced trigger %v reported missed", m.TriggerAt)
+	}
+	require.Empty(t, missedTodos)
+	require.Empty(t, missedDefaults)
+
+	// A snooze that ends after the unmute and a trigger after the unmute fire.
+	require.NoError(t, svc.Snooze(ctx, snoozeState, now.Add(2*time.Minute)))
+	due, _, err = svc.Check(ctx, now.Add(6*time.Minute))
+	require.NoError(t, err)
+	got := map[int64]bool{}
+	for _, da := range due {
+		got[da.Event.ID] = true
+	}
+	require.True(t, got[later.ID], "a trigger after the unmute fires")
+	require.True(t, got[snoozed.ID], "a snooze that ends after the unmute fires")
+	require.False(t, got[repeat.ID])
+}
+
+func mustAlarmID(t *testing.T, events *event.Service, eventID int64) int64 {
+	t.Helper()
+	alarms, err := events.ListAlarms(context.Background(), eventID)
+	require.NoError(t, err)
+	require.Len(t, alarms, 1)
+	return alarms[0].ID
 }

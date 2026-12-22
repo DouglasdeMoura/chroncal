@@ -57,34 +57,6 @@ func (s *Service) defaultAlarmsFor(calendarID int64, overrides map[int64][]model
 	return s.defaults.Triggers
 }
 
-// loadCalendarDefaultOverrides reads the per-calendar default-alarm setting
-// of every calendar. It returns a map that holds an entry only for a
-// calendar with an explicit setting or a mute flag. An empty list
-// suppresses default alarms without changes to the stored setting.
-func (s *Service) loadCalendarDefaultOverrides(ctx context.Context) (map[int64][]model.DefaultAlarm, error) {
-	cals, err := s.q.ListCalendars(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list calendars: %w", err)
-	}
-	overrides := make(map[int64][]model.DefaultAlarm, len(cals))
-	for _, c := range cals {
-		if c.AlarmsMuted != 0 {
-			overrides[c.ID] = nil
-			continue
-		}
-		if c.DefaultAlarms == nil {
-			continue // no explicit setting: the calendar inherits the global default
-		}
-		specs, invalid := model.ParseDefaultAlarmList(*c.DefaultAlarms)
-		for _, bad := range invalid {
-			slog.Debug("skipping invalid per-calendar default alarm",
-				"calendar_id", c.ID, "spec", bad)
-		}
-		overrides[c.ID] = specs
-	}
-	return overrides, nil
-}
-
 // checkDefaultEventAlarms finds due default alarms for the expanded events.
 // alarmMap holds the stored fireable alarms per parent event ID. A default
 // alarm applies only when the event carries no alarm row at all: the event's
@@ -96,6 +68,7 @@ func (s *Service) checkDefaultEventAlarms(
 	alarmMap map[int64][]model.Alarm,
 	now time.Time,
 	overrides map[int64][]model.DefaultAlarm,
+	mute calendarMute,
 ) ([]DueAlarm, error) {
 	candidates, err := s.defaultAlarmCandidates(ctx, expandedEvents, alarmMap, overrides)
 	if err != nil {
@@ -124,6 +97,9 @@ func (s *Service) checkDefaultEventAlarms(
 			}
 			if now.Sub(triggerAt) > StaleThreshold {
 				continue // same stale rule as stored alarms
+			}
+			if mute.silenced(cand.Expanded.CalendarID, triggerAt) {
+				continue // same mute rule as stored alarms
 			}
 
 			fired, err := s.defaultAlarmFired(ctx, cand.Expanded.ID, spec, triggerAt)
@@ -339,6 +315,7 @@ func (s *Service) checkMissedDefaultAlarms(
 	alarmMap map[int64][]model.Alarm,
 	now time.Time,
 	overrides map[int64][]model.DefaultAlarm,
+	mute calendarMute,
 ) ([]MissedDefaultAlarm, error) {
 	candidates, err := s.defaultAlarmCandidates(ctx, expandedEvents, alarmMap, overrides)
 	if err != nil {
@@ -362,6 +339,9 @@ func (s *Service) checkMissedDefaultAlarms(
 			}
 			if now.Sub(triggerAt) <= StaleThreshold && !skipEndedCatchUp(cand.InstanceEvent(), triggerAt, triggerAt, now) {
 				continue // the check can still fire it
+			}
+			if mute.silenced(cand.Expanded.CalendarID, triggerAt) {
+				continue // a silenced trigger is not missed
 			}
 			fired, err := s.defaultAlarmFired(ctx, cand.Expanded.ID, spec, triggerAt)
 			if err != nil || fired {
@@ -493,6 +473,10 @@ type PendingDefaultAlarm struct {
 	// alarm row, or when the row's spec left the configuration. Such a row
 	// never notifies again.
 	Eligible bool
+	// CalendarMuted is true when the calendar of the event has the local
+	// alarm mute on (issue #970). The row does not notify during the mute.
+	// Eligible does not read the mute, so a caller can name each reason.
+	CalendarMuted bool
 }
 
 // ListPendingDefaultAlarms returns every fired default alarm that is not
@@ -508,7 +492,7 @@ func (s *Service) ListPendingDefaultAlarms(ctx context.Context) ([]PendingDefaul
 	if len(states) == 0 {
 		return nil, nil
 	}
-	overrides, err := s.loadCalendarDefaultOverrides(ctx)
+	overrides, mute, err := loadCalendarAlarmSettings(ctx, s.q)
 	if err != nil {
 		return nil, err
 	}
@@ -525,6 +509,7 @@ func (s *Service) ListPendingDefaultAlarms(ctx context.Context) ([]PendingDefaul
 		}
 		p.Event = evt
 		p.Eligible = s.defaultStateEligible(ctx, st, evt, overrides)
+		p.CalendarMuted = mute.muted[evt.CalendarID]
 		pending = append(pending, p)
 	}
 	return pending, nil

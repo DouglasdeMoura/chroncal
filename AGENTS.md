@@ -116,6 +116,13 @@ Three paths share one rule set. `alarm.defaultAlarmCandidates` decides which exp
 
 Eligibility filters the notification path only. `alarm.ListPendingDefaultAlarms` returns every unacknowledged row and carries an `Eligible` flag. The `alarm list` output shows an ineligible row as "will not fire again", because a hidden row gives the user no way to find its ID and dismiss it.
 
+A calendar can mute its alarms on this device (issue #970, migration 065). Sync, export, and iCal code must not read or send the mute. Two columns hold it:
+
+- `calendars.alarms_muted` silences every trigger and every snooze of the calendar.
+- `calendars.alarms_unmuted_at` holds the time of the last unmute. A trigger or a snooze end before that time never notifies. Thus an unmute fires no burst of the alarms that came due during the mute.
+
+`calendarMute.silenced` in `internal/alarm/mute.go` holds the rule for the check and for `CheckMissed`. A silenced trigger is not a missed alarm. The claim statements (`CreateAlarmState`, `InsertTodoAlarmState`, `CreateDefaultAlarmState`, and the three refire statements) and the expired-snooze lists hold the same rule in SQL. Keep the Go form and the SQL form in step. The mute is not an eligibility rule. `PendingDefaultAlarm.CalendarMuted` carries it.
+
 An alarm UID is unique in its event or its todo (migration 063, issue #922). Two items can hold the same alarm UID, as RFC 9074 permits. The store refuses a second use of one UID in one item. `model.WithoutRefusedAlarmUIDs` clears such a UID before the alarm write of the event and the todo services, and before the import comparison in `internal/icaltransfer/unchanged.go` (issue #915). The same callers pair the incoming alarms with the stored rows through `model.PairAlarms`:
 
 - The first pass pairs by content. Two different non-empty UIDs do not pair. An alarm with no UID skips a row whose UID another incoming alarm has. An alarm whose UID a stored row has skips the rows with no UID.
