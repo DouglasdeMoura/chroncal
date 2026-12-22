@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/timeutil"
@@ -107,6 +108,17 @@ func (s *Service) Create(ctx context.Context, name, color, description string) (
 // leaves no half-made row behind. An empty path creates a calendar without
 // a directory.
 func (s *Service) CreateWithPath(ctx context.Context, name, color, description, localPath string) (Calendar, error) {
+	return s.create(ctx, name, color, description, localPath, false)
+}
+
+// CreateMuted creates a local calendar with the local alarm mute on
+// (issue #970). The insert and the mute share one transaction, so a failure
+// leaves no calendar behind.
+func (s *Service) CreateMuted(ctx context.Context, name, color, description string) (Calendar, error) {
+	return s.create(ctx, name, color, description, "", true)
+}
+
+func (s *Service) create(ctx context.Context, name, color, description, localPath string, muted bool) (Calendar, error) {
 	cache, err := s.resolveBeforeTx(ctx, localPath)
 	if err != nil {
 		return Calendar{}, err
@@ -137,6 +149,16 @@ func (s *Service) CreateWithPath(ctx context.Context, name, color, description, 
 		if err := s.checkPathFreeTx(ctx, qtx, r.ID, localPath, cache); err != nil {
 			return Calendar{}, err
 		}
+	}
+	if muted {
+		// A new calendar has no alarm yet, so the mute has nothing to
+		// deliver quietly. The start of the mute is the create.
+		mutedAt := time.Now().UTC().Format(time.RFC3339)
+		if _, err := qtx.MuteCalendarAlarms(ctx, storage.MuteCalendarAlarmsParams{ID: r.ID, MutedAt: &mutedAt}); err != nil {
+			return Calendar{}, fmt.Errorf("mute calendar alarms: %w", err)
+		}
+		r.AlarmsMuted = 1
+		r.AlarmsMutedAt = &mutedAt
 	}
 
 	// If no other calendar holds the default, promote this one. This is

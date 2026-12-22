@@ -202,3 +202,24 @@ func TestCalendarCreateStepFailureLeavesCreateForm(t *testing.T) {
 	require.Equal(t, CalendarManagerScreenList, m.calendarManager.Screen())
 	require.Equal(t, ToastFailed, m.toast.state)
 }
+
+// A create with Mute all alarms checked writes the calendar and the mute in
+// one transaction. When the mute fails, no calendar exists, and the create
+// form stays open for a second Save.
+func TestCalendarCreateMutedFailureCreatesNothing(t *testing.T) {
+	m, a := newDBBackedModel(t)
+	ctx := context.Background()
+	_, err := a.DB.ExecContext(ctx, `CREATE TRIGGER fail_mute BEFORE UPDATE OF alarms_muted ON calendars
+BEGIN SELECT RAISE(ABORT, 'mute failed'); END`)
+	require.NoError(t, err)
+	before, err := a.Calendars.List(ctx)
+	require.NoError(t, err)
+
+	_, cmd := m.handleCalendarSaved(CalendarSavedMsg{Name: "Muted new", Color: "#123456", AlarmsMuted: true})
+	done := cmd().(calendarMutationDoneMsg)
+	require.ErrorContains(t, done.err, "mute failed")
+	require.Zero(t, done.createdID)
+	after, err := a.Calendars.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, after, len(before), "a failed mute creates nothing")
+}
