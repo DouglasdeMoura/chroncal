@@ -61,9 +61,9 @@ type CalendarDialogParams struct {
 	ManagerEmbedded bool
 }
 
-// CalendarAlarmsMuteToggledMsg is emitted when the user toggles Mute all
-// alarms in the edit dialog of a calendar (issue #970). The host writes the
-// mute at once, as Display calendar applies at once.
+// The edit dialog of a calendar sends CalendarAlarmsMuteToggledMsg when the
+// user toggles Mute all alarms (issue #970). The host writes the mute at
+// once, as Display calendar applies at once.
 type CalendarAlarmsMuteToggledMsg struct {
 	ID    int64
 	Muted bool
