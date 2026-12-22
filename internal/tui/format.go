@@ -251,6 +251,25 @@ func newGridCells(widths []int, hourStyle, nowStyle lipgloss.Style) []gridCell {
 	return cells
 }
 
+// edgesFree reports whether the first and the last column of a cell of
+// totalWidth hold no event. matches are the events of the cell on one row.
+func edgesFree(matches []placedEvent, totalWidth int) (left, right bool) {
+	left, right = true, true
+	for _, p := range matches {
+		start, end := p.cellBounds(totalWidth)
+		if start == end {
+			continue
+		}
+		if start == 0 {
+			left = false
+		}
+		if end == totalWidth {
+			right = false
+		}
+	}
+	return left, right
+}
+
 func renderOverlappingCells(matches []placedEvent, row, totalWidth int, background string) string {
 	if len(matches) == 0 {
 		return background
