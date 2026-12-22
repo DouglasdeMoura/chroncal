@@ -63,11 +63,6 @@ type DueAlarm struct {
 	// event_alarms row: Alarm.ID is 0, and the firing state lives in
 	// default_alarm_state.
 	IsDefault bool
-	// ended marks an alarm of an occurrence that ended (skipEndedCatchUp).
-	// Only the quiet delivery of an unmute returns one: it records the
-	// alarm as fired and acknowledged, so the alarm neither shows in the
-	// pending list nor counts as missed.
-	ended bool
 }
 
 type Service struct {
@@ -79,6 +74,9 @@ type Service struct {
 	// through SetDefaultConfig after construction; app.New has no config
 	// access at construction time.
 	defaults DefaultAlarmConfig
+	// afterQuietCompute runs between the computation and the transaction
+	// of a quiet delivery. Only a test sets it, to write in between.
+	afterQuietCompute func()
 }
 
 func NewService(db *sql.DB, q *storage.Queries, events *event.Service, todos TodoAlarmLister) *Service {
@@ -495,7 +493,6 @@ func (s *Service) dueEventAlarms(ctx context.Context, now time.Time, scope check
 					Event:     instanceEvent,
 					Alarm:     a,
 					TriggerAt: t,
-					ended:     ended,
 				})
 			}
 		}

@@ -455,12 +455,12 @@ func (q *Queries) GetDefaultCalendar(ctx context.Context) (Calendar, error) {
 }
 
 const insertQuietAlarmState = `-- name: InsertQuietAlarmState :exec
-INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at, acked_at)
-SELECT ?1, ?2, ?3, ?4, ?5
+INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at)
+SELECT ?1, ?2, ?3, ?4
 WHERE EXISTS (
     SELECT 1 FROM event_alarms a JOIN events r ON r.id = a.event_id
     WHERE a.id = ?1 AND r.id = ?2
-      AND r.calendar_id = ?6
+      AND r.calendar_id = ?5 AND r.deleted_at IS NULL
 )
 ON CONFLICT DO NOTHING
 `
@@ -470,32 +470,32 @@ type InsertQuietAlarmStateParams struct {
 	EventID    int64
 	TriggerAt  string
 	FiredAt    *string
-	AckedAt    *string
 	CalendarID int64
 }
 
 // The quiet delivery of an unmute (issue #970). Each insert records an
 // alarm that came due during the mute as fired with no notification. A
-// row that exists already stays. Each insert reads the alarm and the event
-// again, so an alarm that a write removed or moved in between gets no row.
+// row that exists already stays. Each insert reads the alarm and its live
+// event or todo again, so an alarm that a write removed, moved to another
+// calendar, or deleted in between gets no row.
 func (q *Queries) InsertQuietAlarmState(ctx context.Context, arg InsertQuietAlarmStateParams) error {
 	_, err := q.db.ExecContext(ctx, insertQuietAlarmState,
 		arg.AlarmID,
 		arg.EventID,
 		arg.TriggerAt,
 		arg.FiredAt,
-		arg.AckedAt,
 		arg.CalendarID,
 	)
 	return err
 }
 
 const insertQuietDefaultAlarmState = `-- name: InsertQuietDefaultAlarmState :exec
-INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at, acked_at)
-SELECT ?1, ?2, ?3, ?4, ?5, ?6
+INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at)
+SELECT ?1, ?2, ?3, ?4, ?5
 WHERE EXISTS (
     SELECT 1 FROM events r
-    WHERE r.id = ?1 AND r.calendar_id = ?7
+    WHERE r.id = ?1 AND r.calendar_id = ?6
+      AND r.deleted_at IS NULL
 )
 ON CONFLICT DO NOTHING
 `
@@ -506,7 +506,6 @@ type InsertQuietDefaultAlarmStateParams struct {
 	TriggerValue string
 	TriggerAt    string
 	FiredAt      *string
-	AckedAt      *string
 	CalendarID   int64
 }
 
@@ -517,7 +516,6 @@ func (q *Queries) InsertQuietDefaultAlarmState(ctx context.Context, arg InsertQu
 		arg.TriggerValue,
 		arg.TriggerAt,
 		arg.FiredAt,
-		arg.AckedAt,
 		arg.CalendarID,
 	)
 	return err
@@ -529,7 +527,7 @@ SELECT ?1, ?2, ?3, ?4
 WHERE EXISTS (
     SELECT 1 FROM todo_alarms a JOIN todos r ON r.id = a.todo_id
     WHERE a.id = ?1 AND r.id = ?2
-      AND r.calendar_id = ?5
+      AND r.calendar_id = ?5 AND r.deleted_at IS NULL
 )
 ON CONFLICT DO NOTHING
 `

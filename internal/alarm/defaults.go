@@ -119,7 +119,6 @@ func (s *Service) checkDefaultEventAlarms(
 				Alarm:     synthetic,
 				TriggerAt: triggerAt,
 				IsDefault: true,
-				ended:     ended,
 			})
 		}
 	}
