@@ -120,7 +120,7 @@ A calendar can mute its alarms on this device (issue #970, migration 065). Sync,
 
 - `calendars.alarms_muted` silences every trigger and every snooze of the calendar while the mute holds.
 - Each row of `calendar_alarm_mutes` is one mute window, `[muted_at, unmuted_at)`. A trigger or a snooze end in a closed window never notifies. Thus an unmute fires no burst of the alarms that came due during the mute. A trigger before the mute still fires, for example after the computer wakes. The table keeps every window, so a second mute does not open the first window again.
-- `calendar.Service.SetAlarmsMuted` writes the flag and the window in one transaction. A write that keeps the flag changes nothing.
+- `calendar.Service.SetAlarmsMuted` writes the flag and the window in one transaction. A write that keeps the flag changes nothing. An unmute drops each window that closed more than `calendar.MuteWindowRetention` ago. The value must not be less than `alarm.StaleThreshold`, because the check fires no older trigger. A calendar delete removes the windows of the calendar (`ON DELETE CASCADE`).
 
 `calendarMute.silenced` in `internal/alarm/mute.go` holds the rule for the check and for `CheckMissed`. A silenced trigger is not a missed alarm. The claim statements (`CreateAlarmState`, `InsertTodoAlarmState`, `CreateDefaultAlarmState`, and the three refire statements) and the expired-snooze lists hold the same rule in SQL. Keep the Go form and the SQL form in step. The mute is not an eligibility rule. `PendingDefaultAlarm.CalendarMuted` carries it.
 

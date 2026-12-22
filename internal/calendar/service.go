@@ -595,14 +595,26 @@ func (s *Service) SetAlarmsMuted(ctx context.Context, id int64, muted bool) erro
 	if changed == 0 {
 		return nil // the flag already holds the value, or no such calendar
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC()
 	if muted {
-		err = qtx.OpenCalendarAlarmMute(ctx, storage.OpenCalendarAlarmMuteParams{CalendarID: id, MutedAt: now})
+		err = qtx.OpenCalendarAlarmMute(ctx, storage.OpenCalendarAlarmMuteParams{CalendarID: id, MutedAt: now.Format(time.RFC3339)})
 	} else {
-		err = qtx.CloseCalendarAlarmMute(ctx, storage.CloseCalendarAlarmMuteParams{CalendarID: id, UnmutedAt: &now})
+		unmuted := now.Format(time.RFC3339)
+		err = qtx.CloseCalendarAlarmMute(ctx, storage.CloseCalendarAlarmMuteParams{CalendarID: id, UnmutedAt: &unmuted})
+		if err == nil {
+			cutoff := now.Add(-MuteWindowRetention).Format(time.RFC3339)
+			err = qtx.DeleteOldCalendarAlarmMutes(ctx, &cutoff)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("record alarm mute window: %w", err)
 	}
 	return tx.Commit()
 }
+
+// MuteWindowRetention is the age at which an unmute drops a closed mute
+// window. It equals alarm.StaleThreshold: the check fires no trigger that
+// old, so the window has no effect on a notification. The calendar package
+// cannot import the alarm package, so a test in the alarm package keeps the
+// two values in step.
+const MuteWindowRetention = 24 * time.Hour

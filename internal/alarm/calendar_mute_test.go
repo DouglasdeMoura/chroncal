@@ -332,3 +332,10 @@ func mustAlarmID(t *testing.T, events *event.Service, eventID int64) int64 {
 	require.Len(t, alarms, 1)
 	return alarms[0].ID
 }
+
+// The calendar package drops a closed mute window after
+// MuteWindowRetention. A shorter time would drop a window that can still
+// silence a trigger the check fires.
+func TestMuteWindowRetentionCoversStaleThreshold(t *testing.T) {
+	require.GreaterOrEqual(t, calendar.MuteWindowRetention, StaleThreshold)
+}
