@@ -61,9 +61,19 @@ type CalendarDialogParams struct {
 	ManagerEmbedded bool
 }
 
+// CalendarAlarmsMuteToggledMsg is emitted when the user toggles Mute all
+// alarms in the edit dialog of a calendar (issue #970). The host writes the
+// mute at once, as Display calendar applies at once.
+type CalendarAlarmsMuteToggledMsg struct {
+	ID    int64
+	Muted bool
+}
+
 // CalendarSavedMsg is emitted when the user saves the dialog. ID == 0 means
 // "create a new calendar"; otherwise it's an update.
 type CalendarSavedMsg struct {
+	// AlarmsMuted is the Mute all alarms checkbox. Only a create applies
+	// it. An edit applies the mute at once (CalendarAlarmsMuteToggledMsg).
 	AlarmsMuted bool
 	ID          int64
 	Name        string
@@ -290,6 +300,8 @@ type CalendarDialogModel struct {
 	hidden bool
 	// visibilityCb is the Display Calendar checkbox, nil in create mode.
 	visibilityCb *CheckboxField
+	// muteAlarmsCb is the Mute all alarms checkbox. In edit mode a toggle
+	// applies at once (applyMuteToggle). In create mode the create applies it.
 	muteAlarmsCb *CheckboxField
 	// accountOpener is the actionable "Account: <name> ›" field for remote
 	// calendars, nil for local calendars and create mode. Enter on it emits
@@ -495,6 +507,9 @@ func (m CalendarDialogModel) Draft() CalendarDialogParams {
 		draft.OwnerEmail = strings.TrimSpace(m.form.Field(cdIdxEmail).(*TextField).Value())
 	}
 	draft.Hidden = m.hidden
+	if m.muteAlarmsCb != nil {
+		draft.AlarmsMuted = m.muteAlarmsCb.Checked()
+	}
 	return draft
 }
 
@@ -516,9 +531,9 @@ func (m CalendarDialogModel) SetHidden(h bool) CalendarDialogModel {
 // then leave Left for the field while the user edits. Buttons
 // and non-edit fields (checkbox, opener) leave Left free to pop.
 // dirtyMetadata reports whether any editable metadata field differs from the
-// values the detail opened with, i.e. whether an unsaved draft exists. The
-// Display checkbox is excluded. Visibility commits immediately and is never
-// part of the draft. Hosts use this so navigation gestures do not
+// values the detail opened with, i.e. whether an unsaved draft exists. In
+// edit mode the Display and Mute checkboxes commit immediately, so the
+// draft follows them and they never make the form dirty. Hosts use this so navigation gestures do not
 // discard typed edits in silence.
 func (m CalendarDialogModel) dirtyMetadata() bool {
 	// The account-connection layout has different fields at these indices;

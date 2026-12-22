@@ -35,6 +35,12 @@ func (m Model) handleCalendarsLoaded(msg calendarsLoadedMsg) (tea.Model, tea.Cmd
 				delete(m.pendingOrder, id)
 			}
 		}
+		for id, p := range m.pendingMute {
+			if c, ok := m.calendars[id]; ok {
+				c.AlarmsMuted = p.muted
+				m.calendars[id] = c
+			}
+		}
 		for accountID, pos := range m.pendingAccountOrder {
 			found := false
 			for id, c := range m.calendars {
@@ -381,8 +387,12 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 			return calendarMutationDoneMsg{err: err}
 		}
 
-		if err := m.app.Calendars.SetAlarmsMuted(ctx, cal.ID, saved.AlarmsMuted); err != nil {
-			return calendarMutationDoneMsg{err: err}
+		// An edit applies the mute at once (CalendarAlarmsMuteToggledMsg),
+		// so only a create writes the checkbox.
+		if saved.ID == 0 && saved.AlarmsMuted {
+			if err := m.app.Calendars.SetAlarmsMuted(ctx, cal.ID, true); err != nil {
+				return calendarMutationDoneMsg{err: err}
+			}
 		}
 
 		if err := m.app.Calendars.SetOwnerEmail(ctx, cal.ID, saved.OwnerEmail); err != nil {

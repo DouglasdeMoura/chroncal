@@ -113,6 +113,7 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 		CalendarSavedMsg, CalendarDiscoveryRequestedMsg,
 		CalendarDeleteRequestedMsg, CalendarKeepLocalRequestedMsg, CalendarMoveToAccountRequestedMsg, CalendarTestRequestedMsg,
 		CalendarVisibilityToggledMsg, CalendarReorderedMsg, AccountReorderedMsg,
+		CalendarAlarmsMuteToggledMsg, calendarMuteSavedMsg,
 		calendarOrderSavedMsg, accountOrderSavedMsg,
 		CalendarExportRequestedMsg, CalendarImportPreviewRequestedMsg,
 		CalendarImportRequestedMsg, CalendarExportWriteRequestedMsg,
