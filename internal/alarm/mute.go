@@ -40,8 +40,9 @@ type checkScope struct {
 	// calendarID limits the computation to one calendar. Zero means every
 	// calendar.
 	calendarID int64
-	// quiet marks the quiet delivery. It also returns the alarms of an
-	// occurrence that ended, with DueAlarm.ended set.
+	// quiet marks the quiet delivery. It has no ended-occurrence rule
+	// either: an alarm of an occurrence that ended during the mute is an
+	// alert of the mute too.
 	quiet bool
 }
 
@@ -113,11 +114,11 @@ func (m calendarMute) forScope(scope checkScope) calendarMute {
 //   - each snooze that ended in the mute.
 //
 // The unmute does not acknowledge the rows, so alarm list shows them until
-// the user dismisses them, and alarm missed does not show them. The check rules of
-// the check loop apply, except the stale rule. The alarm of an occurrence
-// that ended gets an acknowledged state, so it is neither pending nor
-// missed. The inserts read the alarm and the event again: an alarm that a
-// sync pull removed in between gets no row. After the unmute the
+// the user dismisses them, and alarm missed does not show them. The rules
+// of the check loop apply, except the stale rule and the ended-occurrence
+// rule. The inserts read the alarm and its live event or todo again, in
+// this calendar: an alarm that a write removed or moved in between gets no
+// row, and the unmute still commits. After the unmute the
 // calendar acts as one that was never muted. A write that keeps the flag
 // changes nothing.
 func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted bool) error {
@@ -159,6 +160,10 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 		}
 	}
 
+	if s.afterQuietCompute != nil {
+		s.afterQuietCompute()
+	}
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
@@ -174,21 +179,15 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 	}
 	for _, da := range due {
 		key := da.TriggerAt.UTC().Format(time.RFC3339)
-		// The alarm of an occurrence that ended is acknowledged too, as
-		// the check loop does not notify it either.
-		var acked *string
-		if da.ended {
-			acked = &nowStr
-		}
 		if da.IsDefault {
 			err = qtx.InsertQuietDefaultAlarmState(ctx, storage.InsertQuietDefaultAlarmStateParams{
 				EventID: da.Event.ID, Action: da.Alarm.Action, TriggerValue: da.Alarm.TriggerValue,
-				TriggerAt: key, FiredAt: &nowStr, AckedAt: acked, CalendarID: calendarID,
+				TriggerAt: key, FiredAt: &nowStr, CalendarID: calendarID,
 			})
 		} else {
 			err = qtx.InsertQuietAlarmState(ctx, storage.InsertQuietAlarmStateParams{
 				AlarmID: da.Alarm.ID, EventID: da.Event.ID, TriggerAt: key, FiredAt: &nowStr,
-				AckedAt: acked, CalendarID: calendarID,
+				CalendarID: calendarID,
 			})
 		}
 		if err != nil {
