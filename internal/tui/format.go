@@ -343,9 +343,10 @@ func renderHLine(style lipgloss.Style, n int) string {
 }
 
 // isHourLineRow reports whether a row of a time grid shows the hour line.
-// Row 0 has none, because the rule under the all-day rows marks midnight.
-func isHourLineRow(row, lph int, hide bool) bool {
-	return !hide && row > 0 && row%lph == 0
+// The first visible row (firstRow) has none, because the rule under the
+// all-day rows already draws a line right above it.
+func isHourLineRow(row, firstRow, lph int, hide bool) bool {
+	return !hide && row > firstRow && row%lph == 0
 }
 
 // background picks the background of a cell. The now line wins over the
