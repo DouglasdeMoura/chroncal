@@ -250,30 +250,48 @@ UPDATE calendars SET
 WHERE id = sqlc.arg(id) AND alarms_muted = 1 AND alarms_muted_at IS sqlc.arg(muted_at);
 
 -- The quiet delivery of an unmute (issue #970). Each insert records an
--- alarm that came due during the mute as fired with no notification and
--- not acknowledged. A row that exists already stays.
+-- alarm that came due during the mute as fired with no notification. A
+-- row that exists already stays. Each insert reads the alarm and the event
+-- again, so an alarm that a write removed or moved in between gets no row.
 -- name: InsertQuietAlarmState :exec
-INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at)
-VALUES (?, ?, ?, ?)
+INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at, acked_at)
+SELECT sqlc.arg(alarm_id), sqlc.arg(event_id), sqlc.arg(trigger_at), sqlc.arg(fired_at), sqlc.arg(acked_at)
+WHERE EXISTS (
+    SELECT 1 FROM event_alarms a JOIN events r ON r.id = a.event_id
+    WHERE a.id = sqlc.arg(alarm_id) AND r.id = sqlc.arg(event_id)
+      AND r.calendar_id = sqlc.arg(calendar_id)
+)
 ON CONFLICT DO NOTHING;
 
 -- name: InsertQuietTodoAlarmState :exec
 INSERT INTO todo_alarm_state (alarm_id, todo_id, trigger_at, fired_at)
-VALUES (?, ?, ?, ?)
+SELECT sqlc.arg(alarm_id), sqlc.arg(todo_id), sqlc.arg(trigger_at), sqlc.arg(fired_at)
+WHERE EXISTS (
+    SELECT 1 FROM todo_alarms a JOIN todos r ON r.id = a.todo_id
+    WHERE a.id = sqlc.arg(alarm_id) AND r.id = sqlc.arg(todo_id)
+      AND r.calendar_id = sqlc.arg(calendar_id)
+)
 ON CONFLICT DO NOTHING;
 
 -- name: InsertQuietDefaultAlarmState :exec
-INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at, acked_at)
+SELECT sqlc.arg(event_id), sqlc.arg(action), sqlc.arg(trigger_value), sqlc.arg(trigger_at), sqlc.arg(fired_at), sqlc.arg(acked_at)
+WHERE EXISTS (
+    SELECT 1 FROM events r
+    WHERE r.id = sqlc.arg(event_id) AND r.calendar_id = sqlc.arg(calendar_id)
+)
 ON CONFLICT DO NOTHING;
 
--- A snooze that ended during the mute is delivered quietly too: it
--- becomes fired with no snooze, and it stays pending.
+-- The unmute also delivers a snooze that ended during the mute: the row
+-- becomes fired with no snooze, and it stays pending. The action filter
+-- is the filter of the expired-snooze lists. Keep the action list in
+-- lockstep with model.FireableAlarmAction.
 -- name: DeliverEventSnoozesQuietly :exec
 UPDATE alarm_state SET fired_at = sqlc.arg(fired_at), snoozed_to = NULL
 WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
   AND snoozed_to >= sqlc.arg(muted_at) AND snoozed_to < sqlc.arg(unmuted_at)
-  AND event_id IN (SELECT id FROM events WHERE calendar_id = sqlc.arg(calendar_id));
+  AND event_id IN (SELECT id FROM events WHERE calendar_id = sqlc.arg(calendar_id))
+  AND alarm_id IN (SELECT id FROM event_alarms WHERE action IN ('AUDIO','DISPLAY','EMAIL'));
 
 -- name: DeliverDefaultSnoozesQuietly :exec
 UPDATE default_alarm_state SET fired_at = sqlc.arg(fired_at), snoozed_to = NULL
@@ -285,7 +303,8 @@ WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
 UPDATE todo_alarm_state SET fired_at = sqlc.arg(fired_at), snoozed_to = NULL
 WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
   AND snoozed_to >= sqlc.arg(muted_at) AND snoozed_to < sqlc.arg(unmuted_at)
-  AND todo_id IN (SELECT id FROM todos WHERE calendar_id = sqlc.arg(calendar_id));
+  AND todo_id IN (SELECT id FROM todos WHERE calendar_id = sqlc.arg(calendar_id))
+  AND alarm_id IN (SELECT id FROM todo_alarms WHERE action IN ('AUDIO','DISPLAY','EMAIL'));
 
 -- name: UpdateCalendarLocalPath :exec
 UPDATE calendars SET

@@ -9,6 +9,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/calendar"
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/testutil"
 	"github.com/douglasdemoura/chroncal/internal/todo"
 	"github.com/stretchr/testify/require"
@@ -51,11 +52,11 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, status.Applied)
 	require.Equal(t, DefaultSuppressedCalendarMuted, status.Suppressed)
-
 	// A reason that stays after the unmute comes before the mute.
 	status, err = svc.DescribeDefaultAlarms(ctx, evt)
 	require.NoError(t, err)
 	require.Equal(t, DefaultSuppressedEventHasAlarms, status.Suppressed)
+
 	// A mute after Check must also prevent the notification claim.
 	for _, da := range due {
 		if da.Event.CalendarID == 1 {
@@ -163,25 +164,25 @@ func TestCalendarMuteRepeatsAndMissedAlarms(t *testing.T) {
 	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, alarms))
 	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, alarms))
 	// Every trigger came due before the mute, so after the unmute the
-	// triggers fire as on a calendar that was never muted.
+	// triggers fire as on a calendar that was never muted. The test calls
+	// CheckMissed at a later clock, so the mute starts after the triggers.
 	for _, muted := range []bool{false, true, false} {
 		require.NoError(t, svc.SetCalendarMuted(ctx, 1, muted))
 		due, dueTodos, err := svc.Check(ctx, now)
 		require.NoError(t, err)
 		missed, missedTodos, missedDefaults, err := svc.CheckMissed(ctx, now.Add(48*time.Hour), 72*time.Hour)
 		require.NoError(t, err)
+		// The triggers came due before the mute, so they stay missed
+		// alarms while the mute holds.
+		require.Len(t, missed, 3)
+		require.Len(t, missedTodos, 3)
+		require.Len(t, missedDefaults, 1)
 		if muted {
 			require.Empty(t, due)
 			require.Empty(t, dueTodos)
-			require.Empty(t, missed)
-			require.Empty(t, missedTodos)
-			require.Empty(t, missedDefaults)
 		} else {
 			require.Len(t, due, 4)
 			require.Len(t, dueTodos, 3)
-			require.Len(t, missed, 3)
-			require.Len(t, missedTodos, 3)
-			require.Len(t, missedDefaults, 1)
 		}
 	}
 }
@@ -424,4 +425,98 @@ func TestDeleteMutedCalendar(t *testing.T) {
 	n, err := q.CountCalendars(ctx)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
+}
+
+// An occurrence that ended during the mute gets an acknowledged state at
+// the unmute. The check loop does not notify such an alarm either, so it
+// is neither pending nor missed.
+func TestUnmuteSettlesEndedOccurrences(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	events := event.NewService(db, q)
+	svc := NewService(db, q, events, todo.NewService(db, q))
+	svc.SetDefaultConfig(DefaultAlarmConfig{Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "-PT15M"}}})
+	now := time.Now().UTC().Truncate(time.Second)
+	stored, err := events.Create(ctx, event.CreateParams{
+		CalendarID: 1, Title: "Ended stored", StartTime: now.Add(-3 * time.Hour), EndTime: now.Add(-2 * time.Hour),
+	})
+	require.NoError(t, err)
+	require.NoError(t, events.ReplaceAlarms(ctx, stored.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	_, err = events.Create(ctx, event.CreateParams{
+		CalendarID: 1, Title: "Ended default", StartTime: now.Add(-3 * time.Hour), EndTime: now.Add(-2 * time.Hour),
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
+	setMuteStart(t, db, 1, now.Add(-4*time.Hour))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
+
+	pending, err := svc.ListPending(ctx)
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	pendingDefaults, err := svc.ListPendingDefaultAlarms(ctx)
+	require.NoError(t, err)
+	require.Empty(t, pendingDefaults)
+	missed, _, missedDefaults, err := svc.CheckMissed(ctx, now, 24*time.Hour)
+	require.NoError(t, err)
+	require.Empty(t, missed, "an alarm of the mute is not missed")
+	require.Empty(t, missedDefaults)
+}
+
+// While the mute holds, alarm missed still lists an alarm that came due
+// before the mute. The unmute does not deliver it.
+func TestMissedBeforeMuteStaysListed(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	events := event.NewService(db, q)
+	svc := NewService(db, q, events, todo.NewService(db, q))
+	now := time.Now().UTC().Truncate(time.Second)
+	evt, err := events.Create(ctx, event.CreateParams{
+		CalendarID: 1, Title: "Before", StartTime: now.Add(-30 * time.Hour), EndTime: now.Add(-29 * time.Hour),
+	})
+	require.NoError(t, err)
+	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
+	setMuteStart(t, db, 1, now.Add(-time.Hour))
+
+	missed, _, _, err := svc.CheckMissed(ctx, now, 48*time.Hour)
+	require.NoError(t, err)
+	require.Len(t, missed, 1)
+	require.Equal(t, "Before", missed[0].EventTitle)
+}
+
+// A quiet insert reads the alarm and the event again. An alarm that a
+// write removed, or an event that moved to another calendar, gets no row
+// and no error, so the unmute still commits.
+func TestQuietInsertSkipsGoneAlarms(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	events := event.NewService(db, q)
+	now := time.Now().UTC().Truncate(time.Second)
+	evt, err := events.Create(ctx, event.CreateParams{
+		CalendarID: 1, Title: "Event", StartTime: now, EndTime: now.Add(time.Hour),
+	})
+	require.NoError(t, err)
+	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	alarms, err := events.ListAlarms(ctx, evt.ID)
+	require.NoError(t, err)
+	at := now.Format(time.RFC3339)
+	// The wrong calendar: the event is not in calendar 99.
+	require.NoError(t, q.InsertQuietAlarmState(ctx, storage.InsertQuietAlarmStateParams{
+		AlarmID: alarms[0].ID, EventID: evt.ID, TriggerAt: at, FiredAt: &at, CalendarID: 99,
+	}))
+	require.NoError(t, q.InsertQuietDefaultAlarmState(ctx, storage.InsertQuietDefaultAlarmStateParams{
+		EventID: evt.ID, Action: "DISPLAY", TriggerValue: "PT0S", TriggerAt: at, FiredAt: &at, CalendarID: 99,
+	}))
+	// A removed alarm.
+	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, nil))
+	require.NoError(t, q.InsertQuietAlarmState(ctx, storage.InsertQuietAlarmStateParams{
+		AlarmID: alarms[0].ID, EventID: evt.ID, TriggerAt: at, FiredAt: &at, CalendarID: 1,
+	}))
+	states, err := q.ListAlarmStatesByEventID(ctx, evt.ID)
+	require.NoError(t, err)
+	require.Empty(t, states)
+	defaults, err := q.ListPendingDefaultAlarmStates(ctx)
+	require.NoError(t, err)
+	require.Empty(t, defaults)
 }

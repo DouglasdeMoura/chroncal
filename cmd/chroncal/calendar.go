@@ -507,9 +507,9 @@ inherits the global [alarms] default from config.toml again.
 
 --mute-alarms suppresses all alarm notifications for this calendar on this
 device. --clear-mute-alarms or --mute-alarms=false turns notifications on
-again. An alarm that came due during the mute is delivered quietly: the
-unmute records it as fired with no notification, and "alarm list" shows it
-until you dismiss it. Alarm definitions stay intact.
+again. The unmute delivers each alarm of the mute quietly: it records the
+alarm as fired with no notification, and "alarm list" shows it until you
+dismiss it. Alarm definitions stay intact.
 
 --path names a directory of .ics files that feeds the calendar (issue
 #809). Pass --path "" to remove the directory.`,

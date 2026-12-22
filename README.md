@@ -584,15 +584,17 @@ chroncal calendar update Work --clear-mute-alarms   # or --mute-alarms=false
 
 The mute flag suppresses stored event alarms, todo alarms, default alarms, repeats,
 and snoozes. It does not change alarm definitions or send changes to the server.
-Pending alarms stay available for dismissal.
+Pending alarms stay available for dismissal, and `chroncal alarm list` marks
+them "calendar muted".
 
-An alarm that comes due during the mute is delivered quietly, as in a Focus
-mode. When you remove the mute flag, chroncal records each such alarm as fired
-with no notification. `chroncal alarm list` shows it until you dismiss it, and
-`alarm missed` does not list it. A snooze that ended during the mute shows in
-the list the same way. After the unmute, the calendar acts as one that was
-never muted. An alarm that came due before the mute and did not fire, for
-example while the computer was asleep, can still fire.
+The mute works like a Focus mode. When you remove the mute flag, chroncal
+delivers each alarm of the mute quietly: it records the alarm as fired with
+no notification. `chroncal alarm list` shows the alarm until you dismiss it,
+and `alarm missed` does not show it. A snooze that ended during the mute
+shows in the list the same way. chroncal does not list the alarm of an event
+that ended during the mute. After the unmute, the calendar acts as one that
+was never muted. An alarm that came due before the mute and did not fire,
+for example while the computer was asleep, can still fire.
 
 `--path` names a directory of `.ics` files that feeds the calendar. A sync tool such as [vdirsyncer](https://vdirsyncer.pimutils.org/) or [pimsync](https://pimsync.whynothugo.nl/) writes one `.ics` file for each event there. `calendar get` shows the directory on the `path` row, and the TUI shows it on the Location row of the calendar detail. `chroncal ical import` without a path then imports the calendar from that directory. Pass `--path ""` on `update` to remove the directory. The [[calendars]] table in `config.toml` sets the same field declaratively. See [Declared calendars](#declared-calendars).
 

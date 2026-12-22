@@ -96,7 +96,8 @@ func (s *Service) checkDefaultEventAlarms(
 			if triggerAt.After(now) {
 				continue
 			}
-			if skipEndedCatchUp(instanceEvent, triggerAt, triggerAt, now) {
+			ended := skipEndedCatchUp(instanceEvent, triggerAt, triggerAt, now)
+			if ended && !scope.quiet {
 				continue // same ended-occurrence rule as stored alarms
 			}
 			if triggerAt.Before(scope.since) {
@@ -118,6 +119,7 @@ func (s *Service) checkDefaultEventAlarms(
 				Alarm:     synthetic,
 				TriggerAt: triggerAt,
 				IsDefault: true,
+				ended:     ended,
 			})
 		}
 	}
@@ -346,7 +348,7 @@ func (s *Service) checkMissedDefaultAlarms(
 			if now.Sub(triggerAt) <= StaleThreshold && !skipEndedCatchUp(cand.InstanceEvent(), triggerAt, triggerAt, now) {
 				continue // the check can still fire it
 			}
-			if mute.muted[cand.Expanded.CalendarID] {
+			if mute.hidesMissed(cand.Expanded.CalendarID, triggerAt) {
 				continue // the unmute delivers a trigger of the mute quietly
 			}
 			fired, err := s.defaultAlarmFired(ctx, cand.Expanded.ID, spec, triggerAt)
