@@ -250,15 +250,16 @@ UPDATE calendars SET
 WHERE id = sqlc.arg(id) AND alarms_muted = 1 AND alarms_muted_at IS sqlc.arg(muted_at);
 
 -- The quiet delivery of an unmute (issue #970). Each insert records an
--- alarm that came due during the mute as fired with no notification. A
+-- alarm that came due during the mute as fired with no notification. The
+-- caller acknowledges each occurrence but the newest of one alarm. A
 -- row that exists already stays. Each insert checks again what the claim
 -- statement checks, except the mute: the live event or todo, in this
 -- calendar, a fireable action, and for a default alarm an event with no
 -- alarm row. An alarm that a write changed in between gets no row. Keep
 -- the action list in lockstep with model.FireableAlarmAction.
 -- name: InsertQuietAlarmState :exec
-INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at)
-SELECT sqlc.arg(alarm_id), sqlc.arg(event_id), sqlc.arg(trigger_at), sqlc.arg(fired_at)
+INSERT INTO alarm_state (alarm_id, event_id, trigger_at, fired_at, acked_at)
+SELECT sqlc.arg(alarm_id), sqlc.arg(event_id), sqlc.arg(trigger_at), sqlc.arg(fired_at), sqlc.arg(acked_at)
 WHERE EXISTS (
     SELECT 1 FROM event_alarms a JOIN events r ON r.id = a.event_id
     WHERE a.id = sqlc.arg(alarm_id) AND r.id = sqlc.arg(event_id)
@@ -268,8 +269,8 @@ WHERE EXISTS (
 ON CONFLICT DO NOTHING;
 
 -- name: InsertQuietTodoAlarmState :exec
-INSERT INTO todo_alarm_state (alarm_id, todo_id, trigger_at, fired_at)
-SELECT sqlc.arg(alarm_id), sqlc.arg(todo_id), sqlc.arg(trigger_at), sqlc.arg(fired_at)
+INSERT INTO todo_alarm_state (alarm_id, todo_id, trigger_at, fired_at, acked_at)
+SELECT sqlc.arg(alarm_id), sqlc.arg(todo_id), sqlc.arg(trigger_at), sqlc.arg(fired_at), sqlc.arg(acked_at)
 WHERE EXISTS (
     SELECT 1 FROM todo_alarms a JOIN todos r ON r.id = a.todo_id
     WHERE a.id = sqlc.arg(alarm_id) AND r.id = sqlc.arg(todo_id)
@@ -279,8 +280,8 @@ WHERE EXISTS (
 ON CONFLICT DO NOTHING;
 
 -- name: InsertQuietDefaultAlarmState :exec
-INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at)
-SELECT sqlc.arg(event_id), sqlc.arg(action), sqlc.arg(trigger_value), sqlc.arg(trigger_at), sqlc.arg(fired_at)
+INSERT INTO default_alarm_state (event_id, action, trigger_value, trigger_at, fired_at, acked_at)
+SELECT sqlc.arg(event_id), sqlc.arg(action), sqlc.arg(trigger_value), sqlc.arg(trigger_at), sqlc.arg(fired_at), sqlc.arg(acked_at)
 WHERE EXISTS (
     SELECT 1 FROM events r
     WHERE r.id = sqlc.arg(event_id) AND r.calendar_id = sqlc.arg(calendar_id)

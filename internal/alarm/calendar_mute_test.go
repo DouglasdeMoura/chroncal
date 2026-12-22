@@ -566,6 +566,42 @@ func TestMissedBeforeMuteStaysListed(t *testing.T) {
 	require.Equal(t, "Before", missed[0].EventTitle)
 }
 
+// A trigger shortly before the mute is not stale, but the check skips the
+// muted calendar. alarm missed lists it while the mute holds, for a stored,
+// a todo, and a default alarm. After the unmute, the check fires it.
+func TestMissedListsRecentPreMuteTriggers(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	events := event.NewService(db, q)
+	todos := todo.NewService(db, q)
+	svc := NewService(db, q, events, todos)
+	svc.SetDefaultConfig(DefaultAlarmConfig{Triggers: []model.DefaultAlarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}})
+	now := time.Now().UTC().Truncate(time.Second)
+	start := now.Add(-10 * time.Minute)
+	stored, err := events.Create(ctx, event.CreateParams{CalendarID: 1, Title: "Stored", StartTime: start, EndTime: now.Add(time.Hour)})
+	require.NoError(t, err)
+	require.NoError(t, events.ReplaceAlarms(ctx, stored.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	_, err = events.Create(ctx, event.CreateParams{CalendarID: 1, Title: "Default", StartTime: start, EndTime: now.Add(time.Hour)})
+	require.NoError(t, err)
+	td, err := todos.Create(ctx, todo.CreateParams{CalendarID: 1, Summary: "Todo", DueDate: start.Format(time.RFC3339)})
+	require.NoError(t, err)
+	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
+	setMuteStart(t, db, 1, now.Add(-5*time.Minute))
+	missed, missedTodos, missedDefaults, err := svc.CheckMissed(ctx, now, 24*time.Hour)
+	require.NoError(t, err)
+	require.Len(t, missed, 1)
+	require.Len(t, missedTodos, 1)
+	require.Len(t, missedDefaults, 1)
+
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
+	due, dueTodos, err := svc.Check(ctx, now)
+	require.NoError(t, err)
+	require.Len(t, due, 2, "the stored and the default alarm fire as a catch-up")
+	require.Len(t, dueTodos, 1)
+}
+
 // A quiet insert reads the alarm and the event again. An alarm that a
 // write removed, or an event that moved to another calendar, gets no row
 // and no error, so the unmute still commits.
@@ -619,4 +655,48 @@ func TestUnmuteWritesNoLog(t *testing.T) {
 	setMuteStart(t, db, 1, time.Now().Add(-time.Hour))
 	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
 	require.Empty(t, buf.String())
+}
+
+// A long mute lists only the newest occurrence of each alarm. A daily todo
+// muted for 90 days gives one undismissed row. Each older occurrence gets
+// a fired and acknowledged state, so alarm missed shows none of them.
+func TestLongMuteListsNewestOccurrenceOnly(t *testing.T) {
+	ctx := context.Background()
+	db, q := testutil.NewTestDB(t)
+	events := event.NewService(db, q)
+	todos := todo.NewService(db, q)
+	svc := NewService(db, q, events, todos)
+	now := time.Now().UTC().Truncate(time.Second)
+	td, err := todos.Create(ctx, todo.CreateParams{
+		CalendarID: 1, Summary: "Daily chore", DueDate: now.Add(-100 * 24 * time.Hour).Add(time.Hour).Format(time.RFC3339),
+		RecurrenceRule: "FREQ=DAILY",
+	})
+	require.NoError(t, err)
+	require.NoError(t, todos.ReplaceAlarms(ctx, td.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+	evt, err := events.Create(ctx, event.CreateParams{
+		CalendarID: 1, Title: "Daily standup", StartTime: now.Add(-100 * 24 * time.Hour).Add(time.Hour),
+		EndTime: now.Add(-100 * 24 * time.Hour).Add(90 * time.Minute), RecurrenceRule: "FREQ=DAILY",
+	})
+	require.NoError(t, err)
+	require.NoError(t, events.ReplaceAlarms(ctx, evt.ID, []model.Alarm{{Action: "DISPLAY", TriggerValue: "PT0S"}}))
+
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, true))
+	setMuteStart(t, db, 1, now.Add(-90*24*time.Hour))
+	require.NoError(t, svc.SetCalendarMuted(ctx, 1, false))
+
+	pendingTodos, err := svc.ListPendingTodoAlarms(ctx)
+	require.NoError(t, err)
+	require.Len(t, pendingTodos, 1, "one undismissed row for the daily todo")
+	pending, err := svc.ListPending(ctx)
+	require.NoError(t, err)
+	require.Len(t, pending, 1, "one undismissed row for the daily event")
+	var acked int
+	require.NoError(t, db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM todo_alarm_state WHERE todo_id = ? AND acked_at IS NOT NULL`, td.ID).Scan(&acked))
+	require.Greater(t, acked, 80, "each older occurrence has an acknowledged state")
+
+	missed, missedTodos, _, err := svc.CheckMissed(ctx, now, 89*24*time.Hour)
+	require.NoError(t, err)
+	require.Empty(t, missed)
+	require.Empty(t, missedTodos)
 }

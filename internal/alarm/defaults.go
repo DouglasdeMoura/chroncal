@@ -344,7 +344,8 @@ func (s *Service) checkMissedDefaultAlarms(
 			if triggerAt.After(now) {
 				continue // not due yet
 			}
-			if now.Sub(triggerAt) <= StaleThreshold && !skipEndedCatchUp(cand.InstanceEvent(), triggerAt, triggerAt, now) {
+			if now.Sub(triggerAt) <= StaleThreshold && !skipEndedCatchUp(cand.InstanceEvent(), triggerAt, triggerAt, now) &&
+				!mute.blocksCheck(cand.Expanded.CalendarID, triggerAt) {
 				continue // the check can still fire it
 			}
 			if mute.hidesMissed(cand.Expanded.CalendarID, triggerAt) {
