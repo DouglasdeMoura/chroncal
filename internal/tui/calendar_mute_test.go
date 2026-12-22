@@ -184,3 +184,21 @@ func TestCalendarMuteSavedPassesEveryOverlay(t *testing.T) {
 		require.True(t, pass(msg), "the %s overlay keeps calendarMuteSavedMsg", name)
 	}
 }
+
+// A create commits before the mute write. When the mute write fails, the
+// host leaves the create form and selects the new calendar, so a second
+// Save does not create the calendar again. A toast names the failure.
+func TestCalendarCreateStepFailureLeavesCreateForm(t *testing.T) {
+	m, _ := newDBBackedModel(t)
+	m.calendarManager = NewCalendarManagerModel(m.calendars, m.hiddenCalendars, newThemedHelp(m.theme)).
+		SetSize(m.width, m.height).OpenCalendar(CalendarDialogParams{Color: "#123456"})
+	m.calendarManagerOpen = true
+	require.NotNil(t, m.calendarManager.calendarForm)
+
+	next, cmd := m.handleCalendarMutationDone(calendarMutationDoneMsg{err: errors.New("database is locked"), createdID: 1})
+	m = next.(Model)
+	require.NotNil(t, cmd, "the host reloads the calendars")
+	require.Nil(t, m.calendarManager.calendarForm, "the create form closes")
+	require.Equal(t, CalendarManagerScreenList, m.calendarManager.Screen())
+	require.Equal(t, ToastFailed, m.toast.state)
+}

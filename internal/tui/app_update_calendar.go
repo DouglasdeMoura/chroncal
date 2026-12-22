@@ -387,16 +387,24 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 			return calendarMutationDoneMsg{err: err}
 		}
 
+		// A create commits before the steps below. When a step fails, the
+		// host still selects the new calendar, so a second Save does not
+		// create the calendar again.
+		var createdID int64
+		if saved.ID == 0 {
+			createdID = cal.ID
+		}
+
 		// An edit applies the mute at once (CalendarAlarmsMuteToggledMsg),
 		// so only a create writes the checkbox.
 		if saved.ID == 0 && saved.AlarmsMuted {
 			if err := m.app.Alarms.SetCalendarMuted(ctx, cal.ID, true); err != nil {
-				return calendarMutationDoneMsg{err: err}
+				return calendarMutationDoneMsg{err: err, createdID: createdID}
 			}
 		}
 
 		if err := m.app.Calendars.SetOwnerEmail(ctx, cal.ID, saved.OwnerEmail); err != nil {
-			return calendarMutationDoneMsg{err: err}
+			return calendarMutationDoneMsg{err: err, createdID: createdID}
 		}
 
 		// MakeDefault only matters on create; edit-mode default moves
@@ -404,14 +412,10 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 		// the rule stays in one place.
 		if saved.ID == 0 && saved.MakeDefault {
 			if derr := m.app.Calendars.SetDefault(ctx, cal.ID); derr != nil {
-				return calendarMutationDoneMsg{err: derr}
+				return calendarMutationDoneMsg{err: derr, createdID: createdID}
 			}
 		}
 
-		var createdID int64
-		if saved.ID == 0 {
-			createdID = cal.ID
-		}
 		return calendarMutationDoneMsg{err: nil, createdID: createdID}
 	}
 }
@@ -578,6 +582,15 @@ func (m Model) handleCalendarManagerClosed(msg CalendarManagerClosedMsg) (tea.Mo
 func (m Model) handleCalendarMutationDone(msg calendarMutationDoneMsg) (tea.Model, tea.Cmd) {
 	if m.calendarManagerOpen {
 		m.calendarManager, _ = m.calendarManager.Update(msg)
+	}
+	if msg.err != nil && msg.createdID != 0 {
+		// The create committed and a later step failed. Show the new
+		// calendar, so the user can fix the step in its edit form.
+		failed := m.toast.Failed("Create calendar", msg.err.Error())
+		if m.calendarManagerOpen {
+			m.calendarManager = m.calendarManager.SelectAfterReload(msg.createdID)
+		}
+		return m, tea.Batch(failed, m.loadCalendars(), m.loadEvents())
 	}
 	if msg.err != nil {
 		if m.calendarManagerOpen {
