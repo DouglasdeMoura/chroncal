@@ -30,6 +30,14 @@ func (m calendarMute) hidesMissed(calendarID int64, t time.Time) bool {
 	return !ok || !t.Before(start)
 }
 
+// blocksCheck reports whether the mute keeps the check from a trigger that
+// came due before the mute. The check skips a muted calendar, so such a
+// trigger is a missed alarm while the mute holds, also when it is not
+// stale. After the unmute, the check fires it as a catch-up.
+func (m calendarMute) blocksCheck(calendarID int64, t time.Time) bool {
+	return m.muted[calendarID] && !m.hidesMissed(calendarID, t)
+}
+
 // checkScope narrows a due computation. The check loop covers every
 // calendar from StaleThreshold before now. The quiet delivery of an unmute
 // covers one calendar from the start of its mute, and it ignores the mute
@@ -116,8 +124,9 @@ func (m calendarMute) forScope(scope checkScope) calendarMute {
 //     trigger is in the mute and that has no state row yet,
 //   - each snooze that ended in the mute.
 //
-// The unmute does not acknowledge the rows, so alarm list shows them until
-// the user dismisses them, and alarm missed does not show them. The rules
+// The unmute does not acknowledge the newest occurrence of each alarm, so
+// alarm list shows it until the user dismisses it. It acknowledges each
+// older occurrence, so the list stays short. alarm missed shows none. The rules
 // of the check loop apply, except the stale rule and the ended-occurrence
 // rule. The inserts read the alarm and its live event or todo again, in
 // this calendar: an alarm that a write removed or moved in between gets no
@@ -180,17 +189,40 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 	if cleared == 0 {
 		return nil // another writer changed the mute in between
 	}
+	// The list shows only the newest occurrence of each alarm, as Apple
+	// groups the repeats of one alert. Each older occurrence gets a fired
+	// and acknowledged state, so it is neither pending nor missed.
+	newest := map[quietAlarmKey]time.Time{}
+	for _, da := range due {
+		k := eventQuietKey(da)
+		if da.TriggerAt.After(newest[k]) {
+			newest[k] = da.TriggerAt
+		}
+	}
+	for _, td := range dueTodos {
+		k := quietAlarmKey{todo: true, alarmID: td.Alarm.ID}
+		if td.TriggerAt.After(newest[k]) {
+			newest[k] = td.TriggerAt
+		}
+	}
+	ackOlder := func(k quietAlarmKey, t time.Time) *string {
+		if t.Before(newest[k]) {
+			return &nowStr
+		}
+		return nil
+	}
 	for _, da := range due {
 		key := da.TriggerAt.UTC().Format(time.RFC3339)
+		acked := ackOlder(eventQuietKey(da), da.TriggerAt)
 		if da.IsDefault {
 			err = qtx.InsertQuietDefaultAlarmState(ctx, storage.InsertQuietDefaultAlarmStateParams{
 				EventID: da.Event.ID, Action: da.Alarm.Action, TriggerValue: da.Alarm.TriggerValue,
-				TriggerAt: key, FiredAt: &nowStr, CalendarID: calendarID,
+				TriggerAt: key, FiredAt: &nowStr, AckedAt: acked, CalendarID: calendarID,
 			})
 		} else {
 			err = qtx.InsertQuietAlarmState(ctx, storage.InsertQuietAlarmStateParams{
 				AlarmID: da.Alarm.ID, EventID: da.Event.ID, TriggerAt: key, FiredAt: &nowStr,
-				CalendarID: calendarID,
+				AckedAt: acked, CalendarID: calendarID,
 			})
 		}
 		if err != nil {
@@ -200,7 +232,7 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 	for _, td := range dueTodos {
 		if err := qtx.InsertQuietTodoAlarmState(ctx, storage.InsertQuietTodoAlarmStateParams{
 			AlarmID: td.Alarm.ID, TodoID: td.Todo.ID, TriggerAt: td.TriggerAt.UTC().Format(time.RFC3339), FiredAt: &nowStr,
-			CalendarID: calendarID,
+			AckedAt: ackOlder(quietAlarmKey{todo: true, alarmID: td.Alarm.ID}, td.TriggerAt), CalendarID: calendarID,
 		}); err != nil {
 			return fmt.Errorf("deliver todo alarm quietly: %w", err)
 		}
@@ -222,4 +254,22 @@ func (s *Service) SetCalendarMuted(ctx context.Context, calendarID int64, muted 
 		return fmt.Errorf("deliver todo snoozes quietly: %w", err)
 	}
 	return tx.Commit()
+}
+
+// quietAlarmKey names one alarm for the quiet delivery. A stored event or
+// todo alarm is its row. A default alarm is its spec on one event: the
+// occurrences of a series share the event ID.
+type quietAlarmKey struct {
+	todo         bool
+	alarmID      int64
+	eventID      int64
+	action       string
+	triggerValue string
+}
+
+func eventQuietKey(da DueAlarm) quietAlarmKey {
+	if da.IsDefault {
+		return quietAlarmKey{eventID: da.Event.ID, action: da.Alarm.Action, triggerValue: da.Alarm.TriggerValue}
+	}
+	return quietAlarmKey{alarmID: da.Alarm.ID}
 }

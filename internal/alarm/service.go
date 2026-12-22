@@ -187,6 +187,9 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 			}
 			inst := occurrenceEvent(expEvt)
 			ended := func(t time.Time) bool {
+				if mute.blocksCheck(expEvt.CalendarID, t) {
+					return true
+				}
 				return skipEndedCatchUp(inst, triggerAt, t, now) && !fireable[alarmTriggerKey{a.ID, t.UTC().Format(time.RFC3339)}]
 			}
 			s.collectMissedTriggers(ctx, triggerAt, a, now, ended, s.eventAlarmStateExists, func(t time.Time) {
@@ -262,7 +265,8 @@ func (s *Service) CheckMissed(ctx context.Context, now time.Time, lookback time.
 					if err != nil {
 						continue
 					}
-					s.collectMissedTriggers(ctx, triggerAt, a, now, nil, s.todoAlarmStateExists, func(t time.Time) {
+					blocked := func(t time.Time) bool { return mute.blocksCheck(td.CalendarID, t) }
+					s.collectMissedTriggers(ctx, triggerAt, a, now, blocked, s.todoAlarmStateExists, func(t time.Time) {
 						if mute.hidesMissed(td.CalendarID, t) {
 							return // the unmute delivers a trigger of the mute quietly
 						}
@@ -321,8 +325,9 @@ func fireableTriggerKeys(expanded []recurrence.ExpandedEvent, alarmMap map[int64
 // state row per stateExists, when one of these conditions is true:
 //
 //   - The trigger is stale (past StaleThreshold).
-//   - ended(t) is true. The check skips such a trigger of an ended
-//     occurrence (skipEndedCatchUp). A nil ended applies the stale rule only.
+//   - ended(t) is true. The check cannot fire such a trigger now: its
+//     occurrence ended (skipEndedCatchUp), or the calendar mute blocks it
+//     (calendarMute.blocksCheck). A nil ended applies the stale rule only.
 //
 // stateExists reports whether a state row exists for the (alarm, triggerKey)
 // pair. A real DB error there counts as "skip", not as a false miss.
