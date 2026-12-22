@@ -126,7 +126,8 @@ A calendar can mute its alarms on this device (issue #970, migration 065). Sync,
 - Each alarm occurrence of the calendar that came due in `[alarms_muted_at, unmute)` and has no state row gets a fired state with no notification. This includes stored event alarms, todo alarms, default alarms, and repeats.
 - Each snooze that ended in that span becomes fired with no snooze.
 - The unmute does not acknowledge these rows, so `alarm list` shows them. `alarm missed` does not show them.
-- Each insert reads the alarm and its live event or todo again, in the muted calendar, because the computation runs before the transaction. An alarm that a write removed, moved, or deleted in between gets no row, and the unmute still commits. The test seam `Service.afterQuietCompute` writes in between.
+- The computation runs before the transaction. Each insert checks again what the claim statement checks, except the mute: the live event or todo in the muted calendar, a fireable action, and for a default alarm an event with no alarm row. An alarm that a write changed in between gets no row, and the unmute still commits. The test seam `Service.afterQuietCompute` writes in between.
+- The TUI can run the unmute, so the quiet scope logs to a discard handler (`checkScope.log`), not to `slog.Default()`.
 
 The delivery uses the check computation (`dueEventAlarms`, `dueTodoAlarms`) with a quiet `checkScope`. The scope starts at the mute. It has no stale rule and no ended-occurrence rule (`skipEndedCatchUp`), because an alarm of an occurrence that ended during the mute is an alert of the mute too. While the mute holds, `alarm missed` hides only the triggers at or after `alarms_muted_at` (`calendarMute.hidesMissed`). After the unmute, the calendar acts as one that was never muted. The mute is not an eligibility rule. `PendingDefaultAlarm.CalendarMuted` carries it.
 

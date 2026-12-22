@@ -460,6 +460,7 @@ SELECT ?1, ?2, ?3, ?4
 WHERE EXISTS (
     SELECT 1 FROM event_alarms a JOIN events r ON r.id = a.event_id
     WHERE a.id = ?1 AND r.id = ?2
+      AND a.action IN ('AUDIO','DISPLAY','EMAIL')
       AND r.calendar_id = ?5 AND r.deleted_at IS NULL
 )
 ON CONFLICT DO NOTHING
@@ -475,9 +476,11 @@ type InsertQuietAlarmStateParams struct {
 
 // The quiet delivery of an unmute (issue #970). Each insert records an
 // alarm that came due during the mute as fired with no notification. A
-// row that exists already stays. Each insert reads the alarm and its live
-// event or todo again, so an alarm that a write removed, moved to another
-// calendar, or deleted in between gets no row.
+// row that exists already stays. Each insert checks again what the claim
+// statement checks, except the mute: the live event or todo, in this
+// calendar, a fireable action, and for a default alarm an event with no
+// alarm row. An alarm that a write changed in between gets no row. Keep
+// the action list in lockstep with model.FireableAlarmAction.
 func (q *Queries) InsertQuietAlarmState(ctx context.Context, arg InsertQuietAlarmStateParams) error {
 	_, err := q.db.ExecContext(ctx, insertQuietAlarmState,
 		arg.AlarmID,
@@ -496,6 +499,7 @@ WHERE EXISTS (
     SELECT 1 FROM events r
     WHERE r.id = ?1 AND r.calendar_id = ?6
       AND r.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM event_alarms ea WHERE ea.event_id = r.id)
 )
 ON CONFLICT DO NOTHING
 `
@@ -527,6 +531,7 @@ SELECT ?1, ?2, ?3, ?4
 WHERE EXISTS (
     SELECT 1 FROM todo_alarms a JOIN todos r ON r.id = a.todo_id
     WHERE a.id = ?1 AND r.id = ?2
+      AND a.action IN ('AUDIO','DISPLAY','EMAIL')
       AND r.calendar_id = ?5 AND r.deleted_at IS NULL
 )
 ON CONFLICT DO NOTHING
