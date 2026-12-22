@@ -1,9 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/douglasdemoura/chroncal/internal/app"
+	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,4 +38,43 @@ func TestCalendarMuteCLI(t *testing.T) {
 	}
 	_, _, err := runChroncalCommand(t, "calendar", "update", "1", "--mute-alarms", "--clear-mute-alarms")
 	require.ErrorContains(t, err, "mute-alarms")
+}
+
+// A pending default alarm of a muted calendar names the mute as the reason
+// it does not notify. The row stays listed, so the user can dismiss it.
+func TestAlarmListNamesCalendarMute(t *testing.T) {
+	dbPath := setupDefaultAlarmCLIEnv(t)
+	a, err := app.New(dbPath)
+	require.NoError(t, err)
+	start := time.Now().Add(-10 * time.Minute)
+	_, err = a.Events.Create(context.Background(), event.CreateParams{
+		CalendarID: 1, Title: "Muted meeting", StartTime: start, EndTime: start.Add(30 * time.Minute),
+	})
+	require.NoError(t, err)
+	a.Close()
+
+	stdout, _, err := runChroncalCommand(t, "alarm", "check", "-o", "json")
+	require.NoError(t, err)
+	var fired []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(stdout)), &fired))
+	require.Len(t, fired, 1)
+	wantID := "d" + strconv.FormatInt(int64(fired[0]["state_id"].(float64)), 10)
+
+	_, _, err = runChroncalCommand(t, "calendar", "update", "1", "--mute-alarms")
+	require.NoError(t, err)
+
+	stdout, _, err = runChroncalCommand(t, "alarm", "list")
+	require.NoError(t, err)
+	require.Contains(t, stdout, wantID)
+	require.Contains(t, stdout, "(calendar muted)")
+	require.NotContains(t, stdout, "will not fire again")
+
+	stdout, _, err = runChroncalCommand(t, "alarm", "list", "-o", "json")
+	require.NoError(t, err)
+	var pending []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(stdout)), &pending))
+	require.Len(t, pending, 1)
+	require.Equal(t, wantID, pending[0]["id"])
+	require.Equal(t, true, pending[0]["calendar_muted"])
+	require.Equal(t, true, pending[0]["eligible"])
 }

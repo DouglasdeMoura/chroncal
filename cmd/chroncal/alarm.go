@@ -438,15 +438,17 @@ A default alarm stays in this list until you dismiss it, even when it can no
 longer fire. That happens when the event gains an alarm, when the calendar
 turns default alarms off, or when the spec leaves the configuration. The
 line then says "will not fire again", and the JSON field "eligible" is
-false.
+false. A default alarm of a calendar with the alarm mute on does not
+notify while the mute holds. The line then says "calendar muted", and the
+JSON field "calendar_muted" is true.
 
 Text output columns:
   [ID]  TRIGGER_TIME  ACTION  TITLE  (snoozed to HH:MM)
 
 JSON output fields (-o json):
   id, type, alarm_id, event_id/todo_id, title, action, trigger_at, fired_at, snoozed_to
-  Default alarm items add "default": true, "trigger", and "eligible", and
-  carry a null "alarm_id".
+  Default alarm items add "default": true, "trigger", "eligible", and
+  "calendar_muted", and carry a null "alarm_id".
 
 Dismissed alarms are permanently removed from this list.`,
 		Example: `  # List pending alarms
@@ -552,10 +554,11 @@ Dismissed alarms are permanently removed from this list.`,
 			// trigger live on the state row, because a config edit between
 			// fire and list must not change what the row displays.
 			type pendingDefaultInfo struct {
-				ID       string // display ID: "d3"
-				State    storage.DefaultAlarmState
-				Title    string
-				Eligible bool
+				ID            string // display ID: "d3"
+				State         storage.DefaultAlarmState
+				Title         string
+				Eligible      bool
+				CalendarMuted bool
 			}
 			enrichedDefaults := make([]pendingDefaultInfo, 0, len(pendingDefaults))
 			for _, p := range pendingDefaults {
@@ -564,10 +567,11 @@ Dismissed alarms are permanently removed from this list.`,
 					title = fmt.Sprintf("event#%d", p.State.EventID)
 				}
 				enrichedDefaults = append(enrichedDefaults, pendingDefaultInfo{
-					ID:       fmt.Sprintf("d%d", p.State.ID),
-					State:    p.State,
-					Title:    title,
-					Eligible: p.Eligible,
+					ID:            fmt.Sprintf("d%d", p.State.ID),
+					State:         p.State,
+					Title:         title,
+					Eligible:      p.Eligible,
+					CalendarMuted: p.CalendarMuted,
 				})
 			}
 
@@ -601,18 +605,19 @@ Dismissed alarms are permanently removed from this list.`,
 				}
 				for _, p := range enrichedDefaults {
 					items = append(items, map[string]any{
-						"id":         p.ID,
-						"type":       "event",
-						"default":    true,
-						"alarm_id":   nil,
-						"trigger":    p.State.TriggerValue,
-						"event_id":   p.State.EventID,
-						"title":      p.Title,
-						"action":     p.State.Action,
-						"trigger_at": p.State.TriggerAt,
-						"fired_at":   storage.NullableToString(p.State.FiredAt),
-						"snoozed_to": storage.NullableToString(p.State.SnoozedTo),
-						"eligible":   p.Eligible,
+						"id":             p.ID,
+						"type":           "event",
+						"default":        true,
+						"alarm_id":       nil,
+						"trigger":        p.State.TriggerValue,
+						"event_id":       p.State.EventID,
+						"title":          p.Title,
+						"action":         p.State.Action,
+						"trigger_at":     p.State.TriggerAt,
+						"fired_at":       storage.NullableToString(p.State.FiredAt),
+						"snoozed_to":     storage.NullableToString(p.State.SnoozedTo),
+						"eligible":       p.Eligible,
+						"calendar_muted": p.CalendarMuted,
 					})
 				}
 				return printOutput(w, items)
@@ -663,8 +668,13 @@ Dismissed alarms are permanently removed from this list.`,
 					}
 					suffix += fmt.Sprintf(" (snoozed to %s)", snz)
 				}
-				if !p.Eligible {
+				// Name the true reason. A row that can never fire again
+				// says so. A row of a muted calendar names the mute.
+				switch {
+				case !p.Eligible:
 					suffix += " (will not fire again)"
+				case p.CalendarMuted:
+					suffix += " (calendar muted)"
 				}
 				writePendingAlarmLine(w, p.ID, triggerLocal, p.State.Action, p.Title, false, suffix)
 			}
