@@ -52,6 +52,10 @@ func TestCalendarMuteNotificationPaths(t *testing.T) {
 	require.False(t, status.Applied)
 	require.Equal(t, DefaultSuppressedCalendarMuted, status.Suppressed)
 
+	// A reason that stays after the unmute comes before the mute.
+	status, err = svc.DescribeDefaultAlarms(ctx, evt)
+	require.NoError(t, err)
+	require.Equal(t, DefaultSuppressedEventHasAlarms, status.Suppressed)
 	// A mute after Check must also prevent the notification claim.
 	for _, da := range due {
 		if da.Event.CalendarID == 1 {
