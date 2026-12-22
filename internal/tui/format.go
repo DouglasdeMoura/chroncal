@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	lipgloss "charm.land/lipgloss/v2"
@@ -232,6 +233,39 @@ const hourLineContrast = 1.8
 // and on each terminal palette. A muted color with less contrast stays
 // as it is.
 func hourLineColor(th Theme) color.Color {
+	key := [2]colorKey{keyOf(th.Muted), keyOf(th.Surface)}
+	hourLineMemo.Lock()
+	defer hourLineMemo.Unlock()
+	if hourLineMemo.ok && hourLineMemo.key == key {
+		return hourLineMemo.color
+	}
+	c := mixHourLineColor(th)
+	hourLineMemo.key, hourLineMemo.color, hourLineMemo.ok = key, c, true
+	return c
+}
+
+// colorKey holds the RGBA value of a color. A nil color gives the zero key.
+type colorKey [4]uint32
+
+func keyOf(c color.Color) colorKey {
+	if c == nil {
+		return colorKey{}
+	}
+	r, g, b, a := c.RGBA()
+	return colorKey{r, g, b, a}
+}
+
+// hourLineMemo keeps the last hour line color. The search of
+// mixHourLineColor costs more than the rest of a day grid frame, and the
+// theme changes rarely.
+var hourLineMemo struct {
+	sync.Mutex
+	key   [2]colorKey
+	color color.Color
+	ok    bool
+}
+
+func mixHourLineColor(th Theme) color.Color {
 	if oklch.ContrastRatio(th.Muted, th.Surface) <= hourLineContrast {
 		return th.Muted
 	}
@@ -266,17 +300,33 @@ func newGridCells(widths []int, hourStyle, nowStyle lipgloss.Style) []gridCell {
 	for i, w := range widths {
 		c, ok := byWidth[w]
 		if !ok {
-			line := strings.Repeat("─", w)
 			c = gridCell{
 				blank: strings.Repeat(" ", w),
-				hour:  hourStyle.Render(line),
-				now:   nowStyle.Render(line),
+				hour:  renderHLine(hourStyle, w),
+				now:   renderHLine(nowStyle, w),
 			}
 			byWidth[w] = c
 		}
 		cells[i] = c
 	}
 	return cells
+}
+
+// renderHLine renders a run of n "─" in a style that sets only colors
+// and text attributes. The result is the same as style.Render on the
+// whole run, but the style measures one "─", not n. Render measures each
+// grapheme of its text, and a wide grid line has hundreds.
+func renderHLine(style lipgloss.Style, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	const line = "─"
+	one := style.Render(line)
+	i := strings.Index(one, line)
+	if i < 0 {
+		return style.Render(strings.Repeat(line, n))
+	}
+	return one[:i] + strings.Repeat(line, n) + one[i+len(line):]
 }
 
 // background picks the background of a cell. The now line wins over the
