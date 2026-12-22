@@ -8,7 +8,7 @@ import (
 )
 
 // pendingMuteWrite is the newest Mute all alarms toggle of one calendar
-// whose write has not landed yet.
+// whose write did not land yet.
 type pendingMuteWrite struct {
 	seq   uint64
 	muted bool

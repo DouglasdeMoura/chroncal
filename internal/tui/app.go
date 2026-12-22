@@ -461,9 +461,9 @@ type Model struct {
 	// once calendarOrderSavedMsg confirms the write.
 	pendingOrder map[int64]int64
 	// pendingMute holds the newest Mute all alarms toggle of each calendar
-	// whose write has not landed (issue #970). It is overlaid onto reloads
-	// like pendingOrder. muteSeq numbers the toggles, and muteGate puts
-	// their writes in order.
+	// whose write did not land yet (issue #970). A reload overlays it, like
+	// pendingOrder. muteSeq numbers the toggles, and muteGate puts their
+	// writes in order.
 	pendingMute map[int64]pendingMuteWrite
 	muteSeq     uint64
 	muteGate    *muteWriteGate
