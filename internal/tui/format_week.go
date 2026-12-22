@@ -100,11 +100,15 @@ func WeekGrid(opts WeekOptions) string {
 	hourColor := oklch.Mix(ActiveTheme().Muted, ActiveTheme().Surface, 0.65)
 	hourStyle := lipgloss.NewStyle().Foreground(hourColor).Faint(true)
 	nowStyle := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true)
+	cells := newGridCells(colWs, hourStyle, nowStyle)
+	faintSep := faint.Render("│")
+	nowLeftSep := nowStyle.Render("├")
+	nowRightSep := nowStyle.Render("┤")
 
-	var selStyle lipgloss.Style
+	var selSep string
 	hasSel := opts.SelectedColor != nil && selectedCol >= 0
 	if hasSel {
-		selStyle = lipgloss.NewStyle().Foreground(opts.SelectedColor).Bold(true).Faint(false)
+		selSep = lipgloss.NewStyle().Foreground(opts.SelectedColor).Bold(true).Faint(false).Render("│")
 	}
 
 	var out strings.Builder
@@ -153,31 +157,26 @@ func WeekGrid(opts WeekOptions) string {
 		out.WriteString(renderTimeLabel(row, lph, isNowRow, nowTimeLabel))
 
 		for i := 0; i <= 7; i++ {
-			sep := "│"
 			nowBorder := isNowRow && nowCol >= 0 && (i == nowCol || i == nowCol+1)
-			if nowBorder {
-				if i == nowCol {
-					sep = "├"
-				} else {
-					sep = "┤"
-				}
-			}
 			highlighted := hasSel && (i == selectedCol || i == selectedCol+1)
-			if nowBorder {
-				out.WriteString(nowStyle.Render(sep))
-			} else if highlighted {
-				out.WriteString(selStyle.Render(sep))
-			} else {
-				out.WriteString(faint.Render(sep))
+			switch {
+			case nowBorder && i == nowCol:
+				out.WriteString(nowLeftSep)
+			case nowBorder:
+				out.WriteString(nowRightSep)
+			case highlighted:
+				out.WriteString(selSep)
+			default:
+				out.WriteString(faintSep)
 			}
 
 			if i < 7 {
 				matches := findPlacedEvents(placed, row, i)
-				background := strings.Repeat(" ", colWs[i])
+				background := cells[i].blank
 				if isNowRow && i == nowCol {
-					background = nowStyle.Render(strings.Repeat("─", colWs[i]))
+					background = cells[i].now
 				} else if isHourRow {
-					background = hourStyle.Render(strings.Repeat("─", colWs[i]))
+					background = cells[i].hour
 				}
 				out.WriteString(renderOverlappingCells(matches, row, colWs[i], background))
 			}

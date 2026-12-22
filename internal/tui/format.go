@@ -220,6 +220,37 @@ func renderTimeCellContent(p placedEvent, row, width int) string {
 	return lipgloss.NewStyle().Background(bg).Foreground(fg).Width(width).Render(text)
 }
 
+// gridCell holds the three backgrounds of one column of a time grid: an
+// empty row, a full-hour row, and the row of the current time. The week
+// and the day grids render them once for each frame. A lipgloss Render
+// for each cell of each row makes a frame several times slower.
+type gridCell struct {
+	blank string
+	hour  string
+	now   string
+}
+
+// newGridCells renders the backgrounds of each column width. Columns of
+// the same width share one gridCell.
+func newGridCells(widths []int, hourStyle, nowStyle lipgloss.Style) []gridCell {
+	byWidth := make(map[int]gridCell, 2)
+	cells := make([]gridCell, len(widths))
+	for i, w := range widths {
+		c, ok := byWidth[w]
+		if !ok {
+			line := strings.Repeat("─", w)
+			c = gridCell{
+				blank: strings.Repeat(" ", w),
+				hour:  hourStyle.Render(line),
+				now:   nowStyle.Render(line),
+			}
+			byWidth[w] = c
+		}
+		cells[i] = c
+	}
+	return cells
+}
+
 func renderOverlappingCells(matches []placedEvent, row, totalWidth int, background string) string {
 	if len(matches) == 0 {
 		return background
