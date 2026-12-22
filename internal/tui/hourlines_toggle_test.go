@@ -95,3 +95,22 @@ func TestHelpDialog_WindowsSectionDocumentsHourLines(t *testing.T) {
 		t.Fatalf("hour-lines key = %q, want H", got)
 	}
 }
+
+// With H on another action, the hour_lines action has no key. The help
+// key then opens the help, the palette command still toggles the lines,
+// and no shortcut shows for it.
+func TestHourLinesWithoutKeyWhenOverrideTakesH(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := remappedKeysModel()
+	if keys := m.keys.HourLines.Keys(); len(keys) != 0 {
+		t.Fatalf("hour_lines keys = %v, want none", keys)
+	}
+	m = pressKey(t, m, "H")
+	if m.hideHourLines {
+		t.Fatal("H toggled the hour lines, want the help key")
+	}
+	cmd := paletteCommandByID(t, buildPaletteCommands(m), "ui.hour_lines")
+	if cmd.Shortcut != "" {
+		t.Errorf("palette shortcut = %q, want none", cmd.Shortcut)
+	}
+}

@@ -215,3 +215,27 @@ func TestLoad_KeysWithWrongTypeLoads(t *testing.T) {
 		})
 	}
 }
+
+// The hour_lines action came after the [keys] table (issue #968). A
+// table that already binds its default key H to another action must still
+// load. The override keeps the key, and hour_lines has no key.
+func TestValidateKeys_OverrideTakesTheHourLinesDefault(t *testing.T) {
+	for _, override := range [][]string{{"H"}, {"shift+h"}, {"shift+H"}} {
+		keys := map[string][]string{"help": override}
+		if err := ValidateKeys(keys); err != nil {
+			t.Fatalf("help=%v: ValidateKeys() = %v, want no error", override, err)
+		}
+		resolved := ResolveKeys(keys)
+		if got := resolved["hour_lines"]; len(got) != 0 {
+			t.Errorf("help=%v: hour_lines = %v, want no key", override, got)
+		}
+		if got := strings.Join(resolved["help"], ","); got != strings.Join(override, ",") {
+			t.Errorf("help=%v: help = %q", override, got)
+		}
+	}
+
+	// A default of an older action still refuses a clash.
+	if err := ValidateKeys(map[string][]string{"quit": {"m"}}); err == nil {
+		t.Error("quit=m: ValidateKeys() = nil, want the clash with month_view")
+	}
+}

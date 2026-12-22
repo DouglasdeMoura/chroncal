@@ -10,10 +10,16 @@ import (
 // KeyAction names one TUI action that the [keys] table can remap. Defaults
 // holds the built-in keys. The TUI uses them when the table does not name
 // the action. Help is the short description that the TUI help text shows.
+//
+// YieldDefaults marks an action that came after users began to remap
+// keys. A default key of such an action steps back when an override of
+// another action uses the key. A config.toml that worked before then still
+// loads. With each default taken, the action has no key.
 type KeyAction struct {
-	Name     string
-	Help     string
-	Defaults []string
+	Name          string
+	Help          string
+	Defaults      []string
+	YieldDefaults bool
 }
 
 // keyActions lists the remappable actions of the TUI app keymap in the
@@ -28,7 +34,7 @@ var keyActions = []KeyAction{
 	{Name: "agenda_view", Help: "agenda", Defaults: []string{"a"}},
 	{Name: "sidebar", Help: "sidebar", Defaults: []string{"\\"}},
 	{Name: "week_numbers", Help: "week numbers", Defaults: []string{"#"}},
-	{Name: "hour_lines", Help: "hour lines", Defaults: []string{"H"}},
+	{Name: "hour_lines", Help: "hour lines", Defaults: []string{"H"}, YieldDefaults: true},
 	{Name: "week_start", Help: "week start", Defaults: []string{"W"}},
 	{Name: "create", Help: "new", Defaults: []string{"c"}},
 	{Name: "switch_focus", Help: "switch focus", Defaults: []string{"tab", "shift+tab"}},
@@ -177,7 +183,7 @@ func reservedKeyUse(action, k string) string {
 func KeyActions() []KeyAction {
 	out := make([]KeyAction, len(keyActions))
 	for i, a := range keyActions {
-		out[i] = KeyAction{Name: a.Name, Help: a.Help, Defaults: slices.Clone(a.Defaults)}
+		out[i] = KeyAction{Name: a.Name, Help: a.Help, Defaults: slices.Clone(a.Defaults), YieldDefaults: a.YieldDefaults}
 	}
 	return out
 }
@@ -188,13 +194,38 @@ func KeyActions() []KeyAction {
 func ResolveKeys(overrides map[string][]string) map[string][]string {
 	out := make(map[string][]string, len(keyActions))
 	for _, a := range keyActions {
-		// A list with no usable key keeps the defaults. The TUI reads the
-		// first key of each list, so an empty list must not reach it.
+		// A list with no usable key keeps the defaults. Only an action
+		// with YieldDefaults can get an empty list.
 		if keys := normalizeKeyList(overrides[a.Name]); len(keys) > 0 {
 			out[a.Name] = keys
 			continue
 		}
+		if a.YieldDefaults {
+			out[a.Name] = freeDefaults(a, overrides)
+			continue
+		}
 		out[a.Name] = slices.Clone(a.Defaults)
+	}
+	return out
+}
+
+// freeDefaults returns the default keys of a that no override of another
+// action uses. The result can be empty.
+func freeDefaults(a KeyAction, overrides map[string][]string) []string {
+	taken := make(map[string]bool)
+	for name, keys := range overrides {
+		if name == a.Name {
+			continue
+		}
+		for _, k := range normalizeKeyList(keys) {
+			taken[CanonicalKey(k)] = true
+		}
+	}
+	out := make([]string, 0, len(a.Defaults))
+	for _, k := range a.Defaults {
+		if !taken[CanonicalKey(k)] {
+			out = append(out, k)
+		}
 	}
 	return out
 }
