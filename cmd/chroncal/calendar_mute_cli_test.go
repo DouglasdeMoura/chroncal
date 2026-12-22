@@ -21,7 +21,12 @@ func TestCalendarMuteCLI(t *testing.T) {
 	}{
 		{[]string{"--mute-alarms"}, true},
 		{[]string{"--description", "Keep mute"}, true},
-		{[]string{"--mute-alarms=false"}, true},
+		// An explicit false clears the mute: the command does what the
+		// user typed.
+		{[]string{"--mute-alarms=false"}, false},
+		{[]string{"--mute-alarms=true"}, true},
+		// --clear-mute-alarms=false asks for no clear, so the mute stays.
+		{[]string{"--clear-mute-alarms=false"}, true},
 		{[]string{"--clear-mute-alarms"}, false},
 	} {
 		args := append([]string{"calendar", "update", "1"}, step.args...)

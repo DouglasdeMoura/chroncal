@@ -577,7 +577,7 @@ in the calendar editor and save. You can also use the CLI:
 
 ```bash
 chroncal calendar update Work --mute-alarms
-chroncal calendar update Work --clear-mute-alarms
+chroncal calendar update Work --clear-mute-alarms   # or --mute-alarms=false
 ```
 
 The mute flag suppresses stored event alarms, todo alarms, default alarms, repeats,
