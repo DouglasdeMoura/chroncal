@@ -378,29 +378,28 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 			cal calendar.Calendar
 			err error
 		)
-		if saved.ID == 0 {
+		switch {
+		case saved.ID == 0 && saved.AlarmsMuted:
+			// The create and the mute share one transaction, so a failed
+			// mute creates nothing.
+			cal, err = m.app.Calendars.CreateMuted(ctx, saved.Name, color, saved.Description)
+		case saved.ID == 0:
 			cal, err = m.app.Calendars.Create(ctx, saved.Name, color, saved.Description)
-		} else {
+		default:
 			cal, err = m.app.Calendars.Update(ctx, saved.ID, saved.Name, color, saved.Description)
 		}
 		if err != nil {
 			return calendarMutationDoneMsg{err: err}
 		}
 
+		// An edit applies the mute at once (CalendarAlarmsMuteToggledMsg),
+		// so only a create writes the checkbox, above.
 		// A create commits before the steps below. When a step fails, the
 		// host still selects the new calendar, so a second Save does not
 		// create the calendar again.
 		var createdID int64
 		if saved.ID == 0 {
 			createdID = cal.ID
-		}
-
-		// An edit applies the mute at once (CalendarAlarmsMuteToggledMsg),
-		// so only a create writes the checkbox.
-		if saved.ID == 0 && saved.AlarmsMuted {
-			if err := m.app.Alarms.SetCalendarMuted(ctx, cal.ID, true); err != nil {
-				return calendarMutationDoneMsg{err: err, createdID: createdID}
-			}
 		}
 
 		if err := m.app.Calendars.SetOwnerEmail(ctx, cal.ID, saved.OwnerEmail); err != nil {
