@@ -302,6 +302,42 @@ func TestDayGridNowJunctionsOnlyBesideEmptyEdges(t *testing.T) {
 	}
 }
 
+func TestRenderHLineMatchesRender(t *testing.T) {
+	styles := []lipgloss.Style{
+		lipgloss.NewStyle(),
+		lipgloss.NewStyle().Faint(true),
+		lipgloss.NewStyle().Foreground(color.RGBA{R: 90, G: 90, B: 90, A: 255}),
+		lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true),
+	}
+	for i, st := range styles {
+		for _, n := range []int{1, 7, 190} {
+			if got, want := renderHLine(st, n), st.Render(strings.Repeat("─", n)); got != want {
+				t.Errorf("style %d, n=%d: renderHLine = %q, want %q", i, n, got, want)
+			}
+		}
+	}
+	if got := renderHLine(lipgloss.NewStyle(), 0); got != "" {
+		t.Errorf("n=0: renderHLine = %q, want empty", got)
+	}
+}
+
+// The memo of hourLineColor must follow a change of theme.
+func TestHourLineColorFollowsTheme(t *testing.T) {
+	light, err := LoadBuiltinTheme(DefaultThemeName, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dark, err := LoadBuiltinTheme(DefaultThemeName, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, th := range []Theme{light, dark, light} {
+		if got, want := keyOf(hourLineColor(th)), keyOf(mixHourLineColor(th)); got != want {
+			t.Errorf("hourLineColor = %v, want %v", got, want)
+		}
+	}
+}
+
 // benchGridNow is a fixed time for the grid benchmarks. The benchmarks
 // render a week and a day with no events at 200x60, the size of a large
 // terminal.
