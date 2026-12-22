@@ -65,8 +65,11 @@ func DayGrid(opts DayOptions) string {
 
 	faint := lipgloss.NewStyle().Faint(true)
 	faintSep := faint.Render("│")
+	hourStyle := lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme()))
 	nowStyle := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true)
-	nowSep := nowStyle.Render("│")
+	cell := newGridCells([]int{colWidth}, hourStyle, nowStyle)[0]
+	nowLeftSep := nowStyle.Render("├")
+	nowRightSep := nowStyle.Render("┤")
 
 	var out strings.Builder
 
@@ -92,23 +95,21 @@ func DayGrid(opts DayOptions) string {
 		isNowRow := isToday && row == nowRow
 		out.WriteString(renderTimeLabel(row, lph, isNowRow, nowTimeLabel))
 
+		matches := findPlacedEvents(placed, row, 0)
+		// The now line joins a border only where it touches the border.
+		nowLeft, nowRight := false, false
 		if isNowRow {
-			out.WriteString(nowSep)
+			nowLeft, nowRight = edgesFree(matches, colWidth)
+		}
+
+		if nowLeft {
+			out.WriteString(nowLeftSep)
 		} else {
 			out.WriteString(faintSep)
 		}
-
-		matches := findPlacedEvents(placed, row, 0)
-		if len(matches) > 0 {
-			out.WriteString(renderOverlappingCells(matches, row, colWidth, strings.Repeat(" ", colWidth)))
-		} else if isNowRow {
-			out.WriteString(nowStyle.Render(strings.Repeat("─", colWidth)))
-		} else {
-			out.WriteString(strings.Repeat(" ", colWidth))
-		}
-
-		if isNowRow {
-			out.WriteString(nowSep)
+		out.WriteString(renderOverlappingCells(matches, row, colWidth, cell.background(isNowRow, row%lph == 0)))
+		if nowRight {
+			out.WriteString(nowRightSep)
 		} else {
 			out.WriteString(faintSep)
 		}

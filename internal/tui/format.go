@@ -279,6 +279,19 @@ func newGridCells(widths []int, hourStyle, nowStyle lipgloss.Style) []gridCell {
 	return cells
 }
 
+// background picks the background of a cell. The now line wins over the
+// hour line.
+func (c gridCell) background(isNow, isHour bool) string {
+	switch {
+	case isNow:
+		return c.now
+	case isHour:
+		return c.hour
+	default:
+		return c.blank
+	}
+}
+
 // edgesFree reports whether the first and the last column of a cell of
 // totalWidth hold no event. matches are the events of the cell on one row.
 func edgesFree(matches []placedEvent, totalWidth int) (left, right bool) {

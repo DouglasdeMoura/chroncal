@@ -245,6 +245,63 @@ func TestWeekGridHourLineIsNotFaint(t *testing.T) {
 	}
 }
 
+func dayOpts(day, now time.Time, events []CalendarEvent) DayOptions {
+	return DayOptions{Day: day, Events: events, Today: now, Width: 60, Height: 200, LinesPerHour: 2, Now: now}
+}
+
+// dayCell returns the raw cell of a line of the day grid and the two
+// border characters beside it.
+func dayCell(line string, width int) (cell, left, right string) {
+	start := timeLabelWidth + 1
+	return ansi.Cut(line, start, start+width),
+		ansi.Strip(ansi.Cut(line, start-1, start)),
+		ansi.Strip(ansi.Cut(line, start+width, start+width+1))
+}
+
+func TestDayGridHourLines(t *testing.T) {
+	wed := hourLinesWeek.AddDate(0, 0, 3)
+	at := func(h, m int) time.Time { return wed.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	events := []CalendarEvent{
+		{ID: 1, Title: "Long", Day: wed, StartTime: at(9, 0), EndTime: at(11, 0)},
+		{ID: 2, Title: "Short", Day: wed, StartTime: at(9, 0), EndTime: at(9, 30)},
+	}
+	opts := dayOpts(wed, at(14, 5), events)
+	w := opts.Width - timeLabelWidth - 2
+	out := DayGrid(opts)
+
+	cell, _, _ := dayCell(gridLine(t, out, "  08:00"), w)
+	if got, want := ansi.Strip(cell), strings.Repeat("─", w); got != want {
+		t.Errorf("08:00 = %q, want %q", got, want)
+	}
+
+	longEnd := w/2 + min(1, w%2)
+	cell, _, _ = dayCell(gridLine(t, out, "  10:00"), w)
+	if got, want := ansi.Strip(cell), strings.Repeat(" ", longEnd)+strings.Repeat("─", w-longEnd); got != want {
+		t.Errorf("10:00 = %q, want %q", got, want)
+	}
+
+	nowLine := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true).Render(strings.Repeat("─", w))
+	cell, left, right := dayCell(gridLine(t, out, "  14:05"), w)
+	if !strings.Contains(cell, nowLine) {
+		t.Errorf("14:05 = %q, want the now line %q", cell, nowLine)
+	}
+	if left != "├" || right != "┤" {
+		t.Errorf("14:05 borders = %q %q, want ├ ┤", left, right)
+	}
+}
+
+func TestDayGridNowJunctionsOnlyBesideEmptyEdges(t *testing.T) {
+	wed := hourLinesWeek.AddDate(0, 0, 3)
+	at := func(h, m int) time.Time { return wed.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	events := []CalendarEvent{{ID: 1, Title: "Full", Day: wed, StartTime: at(10, 0), EndTime: at(11, 0)}}
+	opts := dayOpts(wed, at(10, 5), events)
+	w := opts.Width - timeLabelWidth - 2
+	_, left, right := dayCell(gridLine(t, DayGrid(opts), "  10:05"), w)
+	if left != "│" || right != "│" {
+		t.Errorf("10:05 borders = %q %q, want │ │", left, right)
+	}
+}
+
 // benchGridNow is a fixed time for the grid benchmarks. The benchmarks
 // render a week and a day with no events at 200x60, the size of a large
 // terminal.
