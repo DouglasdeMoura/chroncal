@@ -68,7 +68,7 @@ func DayGrid(opts DayOptions) string {
 
 	faint := lipgloss.NewStyle().Faint(true)
 	faintSep := faint.Render("│")
-	hourStyle := lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme()))
+	hourStyle := hourLineStyle()
 	nowStyle := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true)
 	cell := newGridCells([]int{colWidth}, hourStyle, nowStyle)[0]
 	nowLeftSep := nowStyle.Render("├")

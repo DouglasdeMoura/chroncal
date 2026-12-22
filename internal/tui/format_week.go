@@ -104,7 +104,7 @@ func WeekGrid(opts WeekOptions) string {
 	nowCol := findWeekCol(anchor, now)
 
 	faint := lipgloss.NewStyle().Faint(true)
-	hourStyle := lipgloss.NewStyle().Foreground(hourLineColor(ActiveTheme()))
+	hourStyle := hourLineStyle()
 	nowStyle := lipgloss.NewStyle().Foreground(ActiveTheme().Today).Bold(true)
 	cells := newGridCells(colWs, hourStyle, nowStyle)
 	faintSep := faint.Render("│")

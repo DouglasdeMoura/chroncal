@@ -5,6 +5,7 @@ import (
 
 	"charm.land/bubbles/v2/help"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 )
 
 // DefaultThemeName is the built-in theme loaded when nothing overrides it.
@@ -88,6 +89,17 @@ func SetActiveTheme(t Theme) { activeTheme = t }
 
 // ActiveTheme returns the currently installed package-level theme.
 func ActiveTheme() Theme { return activeTheme }
+
+// activeColorProfile is the color profile of the terminal. Bubble Tea
+// reports it with tea.ColorProfileMsg at start. Unknown means no report
+// yet, and the TUI then draws for a color terminal.
+var activeColorProfile colorprofile.Profile
+
+// SetActiveColorProfile installs the color profile of the terminal.
+func SetActiveColorProfile(p colorprofile.Profile) { activeColorProfile = p }
+
+// ActiveColorProfile returns the installed color profile of the terminal.
+func ActiveColorProfile() colorprofile.Profile { return activeColorProfile }
 
 // SetActivePalette installs the terminal's queried ANSI palette. Pass
 // nil to revert to lipgloss's default ANSI render.
