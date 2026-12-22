@@ -244,15 +244,31 @@ WHERE id = sqlc.arg(id) AND alarms_muted != sqlc.arg(alarms_muted);
 -- name: OpenCalendarAlarmMute :exec
 INSERT INTO calendar_alarm_mutes (calendar_id, muted_at) VALUES (?, ?);
 
--- name: CloseCalendarAlarmMute :exec
+-- name: CloseCalendarAlarmMute :many
 UPDATE calendar_alarm_mutes SET unmuted_at = ?
-WHERE calendar_id = ? AND unmuted_at IS NULL;
+WHERE calendar_id = ? AND unmuted_at IS NULL
+RETURNING muted_at;
 
--- Drop the windows that closed before the cutoff. No alarm that old
--- fires anyway, so the table stays small.
--- name: DeleteOldCalendarAlarmMutes :exec
-DELETE FROM calendar_alarm_mutes
-WHERE unmuted_at IS NOT NULL AND unmuted_at < ?;
+-- The unmute settles its window: it dismisses each snoozed alarm of the
+-- calendar whose snooze ended during the mute. The mute silenced it for
+-- good, so it never fires later and no snooze stays stuck.
+-- name: DismissEventSnoozesInWindow :exec
+UPDATE alarm_state SET acked_at = sqlc.arg(acked_at)
+WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
+  AND snoozed_to >= sqlc.arg(muted_at) AND snoozed_to < sqlc.arg(unmuted_at)
+  AND event_id IN (SELECT id FROM events WHERE calendar_id = sqlc.arg(calendar_id));
+
+-- name: DismissDefaultSnoozesInWindow :exec
+UPDATE default_alarm_state SET acked_at = sqlc.arg(acked_at)
+WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
+  AND snoozed_to >= sqlc.arg(muted_at) AND snoozed_to < sqlc.arg(unmuted_at)
+  AND event_id IN (SELECT id FROM events WHERE calendar_id = sqlc.arg(calendar_id));
+
+-- name: DismissTodoSnoozesInWindow :exec
+UPDATE todo_alarm_state SET acked_at = sqlc.arg(acked_at)
+WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
+  AND snoozed_to >= sqlc.arg(muted_at) AND snoozed_to < sqlc.arg(unmuted_at)
+  AND todo_id IN (SELECT id FROM todos WHERE calendar_id = sqlc.arg(calendar_id));
 
 -- name: ListClosedCalendarAlarmMutes :many
 SELECT calendar_id, muted_at, unmuted_at FROM calendar_alarm_mutes

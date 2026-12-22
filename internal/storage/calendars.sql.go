@@ -139,9 +139,10 @@ func (q *Queries) ClearRemoteLinksByAccount(ctx context.Context, accountID *int6
 	return err
 }
 
-const closeCalendarAlarmMute = `-- name: CloseCalendarAlarmMute :exec
+const closeCalendarAlarmMute = `-- name: CloseCalendarAlarmMute :many
 UPDATE calendar_alarm_mutes SET unmuted_at = ?
 WHERE calendar_id = ? AND unmuted_at IS NULL
+RETURNING muted_at
 `
 
 type CloseCalendarAlarmMuteParams struct {
@@ -149,9 +150,27 @@ type CloseCalendarAlarmMuteParams struct {
 	CalendarID int64
 }
 
-func (q *Queries) CloseCalendarAlarmMute(ctx context.Context, arg CloseCalendarAlarmMuteParams) error {
-	_, err := q.db.ExecContext(ctx, closeCalendarAlarmMute, arg.UnmutedAt, arg.CalendarID)
-	return err
+func (q *Queries) CloseCalendarAlarmMute(ctx context.Context, arg CloseCalendarAlarmMuteParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, closeCalendarAlarmMute, arg.UnmutedAt, arg.CalendarID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var muted_at string
+		if err := rows.Scan(&muted_at); err != nil {
+			return nil, err
+		}
+		items = append(items, muted_at)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countCalendars = `-- name: CountCalendars :one
@@ -311,15 +330,78 @@ func (q *Queries) DeleteCalendar(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteOldCalendarAlarmMutes = `-- name: DeleteOldCalendarAlarmMutes :exec
-DELETE FROM calendar_alarm_mutes
-WHERE unmuted_at IS NOT NULL AND unmuted_at < ?
+const dismissDefaultSnoozesInWindow = `-- name: DismissDefaultSnoozesInWindow :exec
+UPDATE default_alarm_state SET acked_at = ?1
+WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
+  AND snoozed_to >= ?2 AND snoozed_to < ?3
+  AND event_id IN (SELECT id FROM events WHERE calendar_id = ?4)
 `
 
-// Drop the windows that closed before the cutoff. No alarm that old
-// fires anyway, so the table stays small.
-func (q *Queries) DeleteOldCalendarAlarmMutes(ctx context.Context, unmutedAt *string) error {
-	_, err := q.db.ExecContext(ctx, deleteOldCalendarAlarmMutes, unmutedAt)
+type DismissDefaultSnoozesInWindowParams struct {
+	AckedAt    *string
+	MutedAt    *string
+	UnmutedAt  *string
+	CalendarID int64
+}
+
+func (q *Queries) DismissDefaultSnoozesInWindow(ctx context.Context, arg DismissDefaultSnoozesInWindowParams) error {
+	_, err := q.db.ExecContext(ctx, dismissDefaultSnoozesInWindow,
+		arg.AckedAt,
+		arg.MutedAt,
+		arg.UnmutedAt,
+		arg.CalendarID,
+	)
+	return err
+}
+
+const dismissEventSnoozesInWindow = `-- name: DismissEventSnoozesInWindow :exec
+UPDATE alarm_state SET acked_at = ?1
+WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
+  AND snoozed_to >= ?2 AND snoozed_to < ?3
+  AND event_id IN (SELECT id FROM events WHERE calendar_id = ?4)
+`
+
+type DismissEventSnoozesInWindowParams struct {
+	AckedAt    *string
+	MutedAt    *string
+	UnmutedAt  *string
+	CalendarID int64
+}
+
+// The unmute settles its window: it dismisses each snoozed alarm of the
+// calendar whose snooze ended during the mute. The mute silenced it for
+// good, so it never fires later and no snooze stays stuck.
+func (q *Queries) DismissEventSnoozesInWindow(ctx context.Context, arg DismissEventSnoozesInWindowParams) error {
+	_, err := q.db.ExecContext(ctx, dismissEventSnoozesInWindow,
+		arg.AckedAt,
+		arg.MutedAt,
+		arg.UnmutedAt,
+		arg.CalendarID,
+	)
+	return err
+}
+
+const dismissTodoSnoozesInWindow = `-- name: DismissTodoSnoozesInWindow :exec
+UPDATE todo_alarm_state SET acked_at = ?1
+WHERE acked_at IS NULL AND snoozed_to IS NOT NULL
+  AND snoozed_to >= ?2 AND snoozed_to < ?3
+  AND todo_id IN (SELECT id FROM todos WHERE calendar_id = ?4)
+`
+
+type DismissTodoSnoozesInWindowParams struct {
+	AckedAt    *string
+	MutedAt    *string
+	UnmutedAt  *string
+	CalendarID int64
+}
+
+func (q *Queries) DismissTodoSnoozesInWindow(ctx context.Context, arg DismissTodoSnoozesInWindowParams) error {
+	_, err := q.db.ExecContext(ctx, dismissTodoSnoozesInWindow,
+		arg.AckedAt,
+		arg.MutedAt,
+		arg.UnmutedAt,
+		arg.CalendarID,
+	)
 	return err
 }
 
