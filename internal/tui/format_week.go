@@ -183,12 +183,7 @@ func WeekGrid(opts WeekOptions) string {
 
 			if i < 7 {
 				matches := findPlacedEvents(placed, row, i)
-				background := cells[i].blank
-				if isNowRow && i == nowCol {
-					background = cells[i].now
-				} else if isHourRow {
-					background = cells[i].hour
-				}
+				background := cells[i].background(isNowRow && i == nowCol, isHourRow)
 				out.WriteString(renderOverlappingCells(matches, row, colWs[i], background))
 			}
 		}
