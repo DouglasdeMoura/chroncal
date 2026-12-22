@@ -171,13 +171,15 @@ func WeekGrid(opts WeekOptions) string {
 
 		for i := 0; i <= 7; i++ {
 			highlighted := hasSel && (i == selectedCol || i == selectedCol+1)
+			// The selection border wins over the now line, so the
+			// selected day keeps its frame on every row.
 			switch {
+			case highlighted:
+				out.WriteString(selSep)
 			case nowLeft && i == nowCol:
 				out.WriteString(nowLeftSep)
 			case nowRight && i == nowCol+1:
 				out.WriteString(nowRightSep)
-			case highlighted:
-				out.WriteString(selSep)
 			default:
 				out.WriteString(faintSep)
 			}

@@ -169,6 +169,48 @@ func TestWeekGridNowJunctionsOnlyBesideEmptyEdges(t *testing.T) {
 	}
 }
 
+func TestWeekGridNowRowKeepsSelectionBorders(t *testing.T) {
+	wed := hourLinesWeek.AddDate(0, 0, 3)
+	now := wed.Add(10*time.Hour + 5*time.Minute)
+	selColor := color.RGBA{R: 30, G: 200, B: 90, A: 255}
+	selSep := lipgloss.NewStyle().Foreground(selColor).Bold(true).Faint(false).Render("│")
+	tests := []struct {
+		name     string
+		selected time.Time
+		// borders maps a border index to the want character. A selection
+		// border must also carry the selection color.
+		borders map[int]string
+		selCols []int
+	}{
+		{name: "today selected", selected: wed, borders: map[int]string{3: "│", 4: "│"}, selCols: []int{3, 4}},
+		{name: "day after today selected", selected: wed.AddDate(0, 0, 1), borders: map[int]string{3: "├", 4: "│", 5: "│"}, selCols: []int{4, 5}},
+		{name: "day before today selected", selected: wed.AddDate(0, 0, -1), borders: map[int]string{2: "│", 3: "│", 4: "┤"}, selCols: []int{2, 3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := weekOpts(now, nil)
+			opts.Selected = tt.selected
+			opts.SelectedColor = selColor
+			colWs := calcWeekColWidths(opts.Width)
+			line := gridLine(t, WeekGrid(opts), "  10:05")
+			for col, want := range tt.borders {
+				if got := weekBorder(line, colWs, col); got != want {
+					t.Errorf("border %d = %q, want %q", col, got, want)
+				}
+			}
+			for _, col := range tt.selCols {
+				pos := timeLabelWidth
+				for i := range col {
+					pos += colWs[i] + 1
+				}
+				if raw := ansi.Cut(line, pos, pos+1); !strings.Contains(raw, selSep) {
+					t.Errorf("border %d = %q, want the selection border %q", col, raw, selSep)
+				}
+			}
+		})
+	}
+}
+
 // benchGridNow is a fixed time for the grid benchmarks. The benchmarks
 // render a week and a day with no events at 200x60, the size of a large
 // terminal.
