@@ -153,6 +153,15 @@ func keysLabel(b key.Binding) string {
 	return strings.Join(parts, " · ")
 }
 
+// keysLabelOrNone is keysLabel for an action that can have no key (see
+// config.KeyAction YieldDefaults). With no key, it returns "none".
+func keysLabelOrNone(b key.Binding) string {
+	if l := keysLabel(b); l != "" {
+		return l
+	}
+	return "none"
+}
+
 // isShiftedKey reports whether a key name holds the shift modifier:
 // "shift+..." or an uppercase letter (the shifted form of a letter key).
 func isShiftedKey(k string) bool {

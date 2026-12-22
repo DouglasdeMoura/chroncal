@@ -1149,7 +1149,7 @@ Write a key with its Bubble Tea name, for example `"x"`, `"ctrl+k"`, `"tab"`, `"
 | `agenda_view` | Show the agenda view | `a` |
 | `sidebar` | Show or hide the sidebar | `\` |
 | `week_numbers` | Show or hide the week numbers | `#` |
-| `hour_lines` | Show or hide the hour lines of the week and the day views. When another action of the table uses `H`, this action has no key. The command palette still shows the command | `H` |
+| `hour_lines` | Show or hide the hour lines of the week and the day views. When another action of the table uses `H`, this action has no key, and the help dialog shows "none". The command palette still shows the command | `H` |
 | `week_start` | Change the first day of the week | `W` |
 | `create` | Create an event. The key also works in the agenda and in the day dialog | `c` |
 | `switch_focus` | Move the focus from the main view into the sidebar. A key with `shift` (such as `shift+tab`) enters at the last stop. Every other key enters at the first stop. In the sidebar, `tab` and `shift+tab` move between the stops and leave at the ends. Any other key of this action goes back to the main view | `tab`, `shift+tab` |
@@ -1165,7 +1165,7 @@ Chroncal checks the table when the TUI starts. Each of these conditions stops th
 - The table names an unknown action.
 - An action has an empty list or an empty key.
 - A key name has an uppercase letter that Bubble Tea never gives, for example `"Ctrl+Q"` or `"Tab"`. Write the name in lowercase. A single uppercase letter (`"W"`) and `"shift+W"` stay valid.
-- Two actions use the same key. Chroncal compares the keys after the table replaces the defaults. To swap two keys, set the two actions together.
+- Two actions use the same key. Chroncal compares the keys after the table replaces the defaults. To swap two keys, set the two actions together. One exception applies: a table key wins over the default key of `hour_lines`, because that action came after the table. `hour_lines` then has no key.
 - An action uses a key that a view or a dialog uses. See the list below.
 
 An action key has priority over the keys of a view. Thus chroncal rejects these keys:
