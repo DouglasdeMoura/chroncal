@@ -154,7 +154,7 @@ func (m Model) queryEventsRange(from, to time.Time, merge bool) tea.Cmd {
 		expanded, err := m.app.Recurrences.ListExpandedEvents(context.Background(), from, to, recurrence.WithAlarms())
 		events := make([]event.Event, 0, len(expanded))
 		for _, e := range expanded {
-			if !showDeclined && ownerDeclinedExpanded(e, owners[e.Event.CalendarID]) {
+			if !showDeclined && ownerDeclinedExpanded(e, owners[e.CalendarID]) {
 				continue
 			}
 			evt := e.Event

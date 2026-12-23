@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/douglasdemoura/chroncal/internal/config"
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
@@ -142,5 +144,42 @@ func TestOwnerDeclinedExpanded(t *testing.T) {
 	}
 	if !ownerDeclinedExpanded(e, "mailto:owner@example.com") {
 		t.Fatal("mailto prefix should match")
+	}
+}
+
+// TestWeekCursorSkipsHiddenWeekends checks that the arrow keys step over
+// Saturday and Sunday when the grid hides them, and that a cursor on a
+// hidden day shows on the nearest shown day of the same week.
+func TestWeekCursorSkipsHiddenWeekends(t *testing.T) {
+	fri := time.Date(2026, 4, 10, 0, 0, 0, 0, time.Local)
+	m := NewWeekModel(fri).SetSize(80, 20).SetShowWeekends(false)
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if got := m.Cursor().Format("Mon 2006-01-02"); got != "Mon 2026-04-13" {
+		t.Fatalf("right from Friday = %s, want Mon 2026-04-13", got)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if got := m.Cursor().Format("Mon 2006-01-02"); got != "Fri 2026-04-10" {
+		t.Fatalf("left from Monday = %s, want Fri 2026-04-10", got)
+	}
+
+	sat := time.Date(2026, 4, 11, 0, 0, 0, 0, time.Local)
+	sun := time.Date(2026, 4, 12, 0, 0, 0, 0, time.Local)
+	cases := []struct {
+		name  string
+		start time.Weekday
+		day   time.Time
+		want  string
+	}{
+		{"sunday week, saturday", time.Sunday, sat, "2026-04-10"},
+		{"sunday week, sunday", time.Sunday, sun, "2026-04-13"},
+		{"monday week, sunday", time.Monday, sun, "2026-04-10"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wm := NewWeekModel(tc.day).SetWeekStart(tc.start).SetSize(80, 20).SetShowWeekends(false)
+			if got := wm.Cursor().Format(time.DateOnly); got != tc.want {
+				t.Fatalf("cursor = %s, want %s", got, tc.want)
+			}
+		})
 	}
 }

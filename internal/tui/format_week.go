@@ -386,7 +386,3 @@ func weekColForDay(days []time.Time, d time.Time) int {
 	}
 	return -1
 }
-
-func findWeekCol(anchor, d time.Time) int {
-	return weekColForDay(weekDays(anchor, false), d)
-}
