@@ -82,13 +82,39 @@ func LocalDay(t time.Time) time.Time {
 // floating time. t holds the wall clock in UTC, as the database stores it.
 // The result has the same wall clock in the local location. For example,
 // 2026-10-28T00:00:00Z gives local midnight at the start of October 28.
+// A daylight saving change can skip that wall clock. If the result then
+// falls on another date, it is the zone transition (see inZone).
 // The zero time stays zero, so an IsZero test of the caller still works.
 func FloatingLocal(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
 	}
-	u := t.UTC()
-	return time.Date(u.Year(), u.Month(), u.Day(), u.Hour(), u.Minute(), u.Second(), u.Nanosecond(), time.Local)
+	return inZone(t.UTC(), time.Local)
+}
+
+// StartOfDay returns the first instant of the calendar date of civil in
+// loc. Only the year, month, and day of civil apply. Usually the result is
+// midnight in loc. In a zone that skips midnight for a daylight saving
+// change, the result is the zone transition.
+func StartOfDay(civil time.Time, loc *time.Location) time.Time {
+	year, month, day := civil.Date()
+	return inZone(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), loc)
+}
+
+// inZone returns the wall clock of u in loc. u must be in UTC. A daylight
+// saving change can skip that wall clock. time.Date can then move it to the
+// day before. In that case the result is the zone transition, which keeps
+// the date of u.
+func inZone(u time.Time, loc *time.Location) time.Time {
+	year, month, day := u.Date()
+	t := time.Date(year, month, day, u.Hour(), u.Minute(), u.Second(), u.Nanosecond(), loc)
+	if y, m, d := t.Date(); y != year || m != month || d != day {
+		_, end := t.ZoneBounds()
+		if !end.IsZero() {
+			t = end
+		}
+	}
+	return t
 }
 
 // FloatingBound is the inverse of FloatingLocal. It returns the UTC

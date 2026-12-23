@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // weekdayNames maps each accepted weekday spelling to its weekday. The
@@ -137,20 +139,9 @@ func resolveCivilWord(value string, now time.Time, loc *time.Location) (time.Tim
 }
 
 // startOfDay returns the first instant of the calendar date of civil in
-// loc. Only the year, month, and day of civil apply. Usually the result is
-// midnight in loc. In a zone that skips midnight for a daylight saving
-// change, time.Date moves the missing midnight to the day before. The day
-// then starts at the zone transition, so the result is that transition.
+// loc (see timeutil.StartOfDay).
 func startOfDay(civil time.Time, loc *time.Location) time.Time {
-	year, month, day := civil.Date()
-	t := time.Date(year, month, day, 0, 0, 0, 0, loc)
-	if y, m, d := t.Date(); y != year || m != month || d != day {
-		_, end := t.ZoneBounds()
-		if !end.IsZero() {
-			t = end
-		}
-	}
-	return t
+	return timeutil.StartOfDay(civil, loc)
 }
 
 // dayAfter returns the start of the calendar day after the calendar date
