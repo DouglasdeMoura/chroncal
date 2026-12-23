@@ -34,9 +34,9 @@ func (s *Service) CountByCalendar(ctx context.Context, calendarID int64) (int64,
 
 func (s *Service) ListByDateRange(ctx context.Context, from, to time.Time) ([]Event, error) {
 	qFrom, qTo := timeutil.CoverWindow(from, to)
-	rows, err := s.q.ListEventsByDateRange(ctx, storage.ListEventsByDateRangeParams{
-		StartTime: qTo.UTC().Format(time.RFC3339),   // start_time < to
-		EndTime:   qFrom.UTC().Format(time.RFC3339), // end_time > from
+	rows, err := s.q.ListEventsForExport(ctx, storage.EventFilterParams{
+		FromTime: timeutil.RangeBound(qFrom),
+		ToTime:   timeutil.RangeBound(qTo),
 	})
 	if err != nil {
 		return nil, err
@@ -48,10 +48,10 @@ func (s *Service) ListByDateRange(ctx context.Context, from, to time.Time) ([]Ev
 
 func (s *Service) ListByCalendarAndDateRange(ctx context.Context, calID int64, from, to time.Time) ([]Event, error) {
 	qFrom, qTo := timeutil.CoverWindow(from, to)
-	rows, err := s.q.ListEventsByCalendarAndDateRange(ctx, storage.ListEventsByCalendarAndDateRangeParams{
+	rows, err := s.q.ListEventsForExport(ctx, storage.EventFilterParams{
 		CalendarID: calID,
-		StartTime:  qTo.UTC().Format(time.RFC3339),   // start_time < to
-		EndTime:    qFrom.UTC().Format(time.RFC3339), // end_time > from
+		FromTime:   timeutil.RangeBound(qFrom),
+		ToTime:     timeutil.RangeBound(qTo),
 	})
 	if err != nil {
 		return nil, err
