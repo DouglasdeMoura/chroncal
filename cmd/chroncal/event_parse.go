@@ -553,6 +553,9 @@ func parseAttachFlags(flags []string) ([]model.Attachment, error) {
 			})
 		}
 	}
+	if model.InlineBytes(out) > model.MaxInlineAttachmentsTotalBytes {
+		return nil, errInvalidInputf("the attached files are larger than 4 MB together; attach links instead")
+	}
 	return out, nil
 }
 
