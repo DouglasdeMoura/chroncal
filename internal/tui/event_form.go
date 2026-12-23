@@ -26,6 +26,16 @@ func (msg EventFormSaveMsg) changedAttachments() *[]model.Attachment {
 	return &atts
 }
 
+// allAttachments gives the attachment list for a new row, such as an
+// override or a split: the form list, also when the field did not change.
+func (msg EventFormSaveMsg) allAttachments() *[]model.Attachment {
+	atts := msg.Attachments
+	if atts == nil {
+		atts = []model.Attachment{}
+	}
+	return &atts
+}
+
 // EventFormSaveMsg is emitted when the user saves the event form. The parent
 // decides whether this is an update or a create from the live form's
 // editID (m.form.editID). The message cannot carry that value reliably.

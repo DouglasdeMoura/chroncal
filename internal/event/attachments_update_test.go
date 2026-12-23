@@ -60,3 +60,29 @@ func TestUpdateWithRelations_Attachments(t *testing.T) {
 		t.Fatalf("title after failed update = %q, want Replaced", got.Title)
 	}
 }
+
+// TestUpdateInstanceWithRelations_Attachments checks that a new override
+// takes the attachment list of UpdateParams.
+func TestUpdateInstanceWithRelations_Attachments(t *testing.T) {
+	db, q := testutil.NewTestDB(t)
+	svc := NewService(db, q)
+	ctx := context.Background()
+	start := time.Date(2026, 4, 1, 14, 0, 0, 0, time.UTC)
+	master, err := svc.Create(ctx, CreateParams{CalendarID: 1, Title: "Series", StartTime: start, EndTime: start.Add(time.Hour), RecurrenceRule: "FREQ=DAILY;COUNT=5"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	inst := start.AddDate(0, 0, 2)
+	p := UpdateParams{CalendarID: 1, Title: "Moved", StartTime: inst, EndTime: inst.Add(time.Hour)}
+	p.Attachments = &[]model.Attachment{{URI: "https://x/a.pdf"}}
+	ov, err := svc.UpdateInstanceWithRelations(ctx, 1, master.UID, inst, p, nil, nil)
+	if err != nil {
+		t.Fatalf("UpdateInstanceWithRelations: %v", err)
+	}
+	if ov.ID == master.ID {
+		t.Fatalf("update wrote the master, want a new override")
+	}
+	if got, _ := svc.ListAttachments(ctx, ov.ID); len(got) != 1 || got[0].URI != "https://x/a.pdf" {
+		t.Fatalf("override attachments = %+v", got)
+	}
+}

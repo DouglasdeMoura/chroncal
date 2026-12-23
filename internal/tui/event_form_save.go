@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"fmt"
 	"mime"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,40 +14,46 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/model"
 )
 
-// attachmentLabel is the form value of one attachment: its URI, or the
-// file name of an inline file.
-func attachmentLabel(a model.Attachment) string {
-	if a.URI != "" {
-		return a.URI
-	}
-	return a.Filename
-}
-
-// attachmentsFieldValue joins URI and file-name references back into the
-// comma-separated form value.
-func attachmentsFieldValue(atts []model.Attachment) string {
-	parts := make([]string, 0, len(atts))
-	for _, a := range atts {
-		if label := attachmentLabel(a); label != "" {
-			parts = append(parts, label)
+// attachmentLabels gives the form value of each attachment: its URI, or
+// the file name of an inline file. An inline file with no name gets
+// "attachment-N", so the field lists it and a save keeps it.
+func attachmentLabels(atts []model.Attachment) []string {
+	labels := make([]string, len(atts))
+	unnamed := 0
+	for i, a := range atts {
+		switch {
+		case a.URI != "":
+			labels[i] = a.URI
+		case a.Filename != "":
+			labels[i] = a.Filename
+		default:
+			unnamed++
+			labels[i] = fmt.Sprintf("attachment-%d", unnamed)
 		}
 	}
-	return strings.Join(parts, ", ")
+	return labels
+}
+
+// attachmentsFieldValue joins the attachment labels into the
+// comma-separated form value.
+func attachmentsFieldValue(atts []model.Attachment) string {
+	return strings.Join(attachmentLabels(atts), ", ")
 }
 
 // parseAttachmentsField turns the comma-separated attachments value into
 // models. An entry that names a stored attachment keeps that attachment,
-// so an inline file stays without a new read. Each other entry is a URL
-// (contains "://") or a file path read as an inline file. The error names
-// the entry that the form cannot read.
+// so an inline file stays without a new read. Each other entry is a URI
+// or a file path read as an inline file. A path that starts with "~/" is
+// in the home directory. The error names the entry that the form cannot
+// read.
 func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Attachment, string, error) {
+	labels := attachmentLabels(stored)
 	kept := make(map[string][]model.Attachment, len(stored))
-	for _, a := range stored {
-		label := attachmentLabel(a)
-		kept[label] = append(kept[label], a)
+	for i, a := range stored {
+		kept[labels[i]] = append(kept[labels[i]], a)
 	}
 	var out []model.Attachment
-	for _, target := range splitAttachmentEntries(value) {
+	for _, target := range splitAttachmentEntries(value, labels) {
 		if list := kept[target]; len(list) > 0 {
 			out = append(out, list[0])
 			kept[target] = list[1:]
@@ -63,39 +71,92 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 			out = append(out, model.Attachment{URI: target, FmtType: fmttype})
 			continue
 		}
-		data, err := os.ReadFile(target)
+		path := target
+		if rest, ok := strings.CutPrefix(path, "~/"); ok {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, target, err
+			}
+			path = filepath.Join(home, rest)
+		}
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, target, err
 		}
 		if fmttype == "" {
-			fmttype = mime.TypeByExtension(filepath.Ext(target))
+			fmttype = mime.TypeByExtension(filepath.Ext(path))
 		}
-		out = append(out, model.Attachment{Data: data, Filename: filepath.Base(target), FmtType: fmttype})
+		out = append(out, model.Attachment{Data: data, Filename: filepath.Base(path), FmtType: fmttype})
 	}
 	return out, "", nil
 }
 
-// splitAttachmentEntries splits the field value at each comma. A comma
-// right after a URI stays part of that URI when the next part has no
-// space before it and does not start a new entry, so "https://x/a,b" is
-// one entry and "https://a/x,https://b/y" is two. A new entry starts with
-// a URI scheme, a MIME prefix, or a path ("/", "~", ".").
-func splitAttachmentEntries(value string) []string {
+// splitAttachmentEntries splits the field value into entries.
+//
+//   - A known label (the label of a stored attachment) at the start of an
+//     entry is one entry, also when it holds a comma.
+//   - Else a comma ends the entry. A comma right after a URI stays part
+//     of that URI when the next part starts no new entry, so
+//     "https://x/a,b" is one entry and "https://a/x,https://b/y" is two.
+//     A new entry starts after a space, or with a URI scheme, a MIME
+//     prefix, or a path ("/", "~", ".").
+func splitAttachmentEntries(value string, known []string) []string {
+	labels := slices.Clone(known)
+	slices.SortFunc(labels, func(a, b string) int { return len(b) - len(a) })
 	var out []string
-	for part := range strings.SplitSeq(value, ",") {
-		if n := len(out); n > 0 && hasURIScheme(out[n-1]) && !startsAttachmentEntry(part) {
-			out[n-1] += "," + strings.TrimRight(part, " \t")
+	rest := value
+	for {
+		rest = strings.TrimLeft(rest, " \t,")
+		if rest == "" {
+			return out
+		}
+		if l := knownLabelAt(rest, labels); l != "" {
+			out = append(out, l)
+			rest = rest[len(l):]
 			continue
 		}
-		out = append(out, strings.TrimSpace(part))
+		entry, after := nextCommaPart(rest)
+		entry = strings.TrimSpace(entry)
+		for hasURIScheme(entry) && after != nil {
+			part, more := nextCommaPart(*after)
+			if startsAttachmentEntry(part) {
+				break
+			}
+			entry += "," + strings.TrimRight(part, " \t")
+			after = more
+		}
+		out = append(out, entry)
+		if after == nil {
+			return out
+		}
+		rest = *after
 	}
-	kept := out[:0]
-	for _, e := range out {
-		if e != "" {
-			kept = append(kept, e)
+}
+
+// knownLabelAt returns the longest label that starts s and ends at the
+// end of s or at a comma. It returns "" when no label matches.
+func knownLabelAt(s string, labels []string) string {
+	for _, l := range labels {
+		if l == "" || !strings.HasPrefix(s, l) {
+			continue
+		}
+		tail := strings.TrimLeft(s[len(l):], " \t")
+		if tail == "" || tail[0] == ',' {
+			return l
 		}
 	}
-	return kept
+	return ""
+}
+
+// nextCommaPart returns the text before the first comma and a pointer to
+// the text after it. The pointer is nil when s has no comma.
+func nextCommaPart(s string) (string, *string) {
+	i := strings.IndexByte(s, ',')
+	if i < 0 {
+		return s, nil
+	}
+	after := s[i+1:]
+	return s[:i], &after
 }
 
 // startsAttachmentEntry reports that a part after a comma begins a new
@@ -177,7 +238,10 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 	// The attachments change only when the field value changes. An
 	// untouched field reads no file and keeps the stored rows.
 	attachmentsChanged := strings.TrimSpace(m.attachmentsField.Value()) != strings.TrimSpace(m.attachmentsInitial)
-	var attachments []model.Attachment
+	// An untouched field keeps the stored list. A new row (a copy, an
+	// override, or a split) then takes the attachments that the form
+	// shows.
+	attachments := slices.Clone(m.attachmentsStored)
 	if attachmentsChanged {
 		parsed, bad, err := parseAttachmentsField(m.attachmentsField.Value(), m.attachmentsStored)
 		if err != nil {

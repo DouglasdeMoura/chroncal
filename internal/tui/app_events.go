@@ -92,6 +92,12 @@ func (m Model) dispatchEditScope(editID int64, choice int, save EventFormSaveMsg
 	// in a single transaction. A failed child write then rolls the whole edit
 	// back. It does not leave a half-updated row (issue #87).
 	switch choice {
+	case 0, 1:
+		// An override or a split can be a new row with no stored
+		// attachments, so it takes the list that the form shows.
+		params.Attachments = save.allAttachments()
+	}
+	switch choice {
 	case 0: // This event only
 		_, err = m.app.Events.UpdateInstanceWithRelations(ctx, fromCalendarID, master.UID, save.InstanceTime, params, save.Attendees, save.Alarms)
 	case 1: // This and following
