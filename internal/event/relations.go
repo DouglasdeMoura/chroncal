@@ -76,12 +76,9 @@ func (s *Service) ListAttachments(ctx context.Context, eventID int64) ([]model.A
 	return out, nil
 }
 
-func (s *Service) ReplaceAttachments(ctx context.Context, eventID int64, attachments []model.Attachment) error {
-	qtx, commit, rollback, err := s.txscope(ctx)
-	if err != nil {
-		return err
-	}
-	defer rollback()
+// replaceAttachmentsTx writes the attachment list over the stored rows of
+// the event, in the transaction of qtx.
+func replaceAttachmentsTx(ctx context.Context, qtx *storage.Queries, eventID int64, attachments []model.Attachment) error {
 	if err := qtx.DeleteEventAttachmentsByEventID(ctx, eventID); err != nil {
 		return fmt.Errorf("delete attachments: %w", err)
 	}
@@ -92,6 +89,18 @@ func (s *Service) ReplaceAttachments(ctx context.Context, eventID int64, attachm
 		if err != nil {
 			return fmt.Errorf("create attachment: %w", err)
 		}
+	}
+	return nil
+}
+
+func (s *Service) ReplaceAttachments(ctx context.Context, eventID int64, attachments []model.Attachment) error {
+	qtx, commit, rollback, err := s.txscope(ctx)
+	if err != nil {
+		return err
+	}
+	defer rollback()
+	if err := replaceAttachmentsTx(ctx, qtx, eventID, attachments); err != nil {
+		return err
 	}
 	if err := commit(); err != nil {
 		return err

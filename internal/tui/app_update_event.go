@@ -195,6 +195,11 @@ func (m Model) handleEventViewRequested(msg EventViewRequestedMsg) (tea.Model, t
 			return eventViewLoadedMsg{err: err}
 		}
 		fresh.Alarms = alarms
+		attachments, err := m.app.Events.ListAttachments(ctx, ev.ID)
+		if err != nil {
+			return eventViewLoadedMsg{err: err}
+		}
+		fresh.Attachments = attachments
 		fresh = applyOccurrenceTimes(fresh, ev)
 		return eventViewLoadedMsg{event: fresh}
 	}
@@ -274,7 +279,7 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 			ctx := context.Background()
 			// Update the row and its attendees/alarms in one transaction so a
 			// failed child write rolls the whole edit back (issue #87).
-			updated, err := m.app.Events.UpdateWithRelations(ctx, eventID, event.UpdateParams{
+			_, err := m.app.Events.UpdateWithRelations(ctx, eventID, event.UpdateParams{
 				CalendarID:     calID,
 				Title:          msg.Title,
 				Description:    msg.Description,
@@ -291,12 +296,8 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 				Transp:         msg.Transp,
 				Class:          msg.Class,
 				Categories:     msg.Categories,
+				Attachments:    msg.changedAttachments(),
 			}, attendees, alarms)
-			if err == nil && msg.AttachmentsChanged {
-				if rerr := m.app.Events.ReplaceAttachments(ctx, updated.ID, msg.Attachments); rerr != nil {
-					err = rerr
-				}
-			}
 			return eventUpdatedMsg{calendarID: calID, fromCalendarID: fromCalendarID, uid: uid, err: err}
 		}
 	}

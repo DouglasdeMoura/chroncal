@@ -76,12 +76,14 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 }
 
 // splitAttachmentEntries splits the field value at each comma. A comma
-// right after a URI with no space after it stays part of that URI, so
-// "https://x/a,b" is one entry. The form joins entries with ", ".
+// right after a URI stays part of that URI when the next part has no
+// space before it and does not start a new entry, so "https://x/a,b" is
+// one entry and "https://a/x,https://b/y" is two. A new entry starts with
+// a URI scheme, a MIME prefix, or a path ("/", "~", ".").
 func splitAttachmentEntries(value string) []string {
 	var out []string
 	for part := range strings.SplitSeq(value, ",") {
-		if n := len(out); n > 0 && hasURIScheme(out[n-1]) && part != "" && part[0] != ' ' && part[0] != '\t' {
+		if n := len(out); n > 0 && hasURIScheme(out[n-1]) && !startsAttachmentEntry(part) {
 			out[n-1] += "," + strings.TrimRight(part, " \t")
 			continue
 		}
@@ -94,6 +96,21 @@ func splitAttachmentEntries(value string) []string {
 		}
 	}
 	return kept
+}
+
+// startsAttachmentEntry reports that a part after a comma begins a new
+// entry, not the rest of a URI.
+func startsAttachmentEntry(part string) bool {
+	if part == "" || part[0] == ' ' || part[0] == '\t' {
+		return true
+	}
+	if hasURIScheme(part) || strings.ContainsAny(part[:1], "/~.") {
+		return true
+	}
+	if i := strings.IndexByte(part, ':'); i > 0 && strings.Contains(part[:i], "/") {
+		return true
+	}
+	return false
 }
 
 // hasURIScheme reports that the value starts with a URI scheme of two or

@@ -597,6 +597,12 @@ func (m EventViewDialogModel) buildBodyLines(w int) []string {
 		}
 	}
 
+	if len(ev.Attachments) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, faint.Render("Attachments"))
+		lines = append(lines, attachmentDetailLines(ev.Attachments, w)...)
+	}
+
 	if ev.Description != "" {
 		lines = append(lines, "")
 		lines = append(lines, faint.Render("Notes"))

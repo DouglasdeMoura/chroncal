@@ -3,8 +3,11 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
 )
 
@@ -96,6 +99,54 @@ func TestParseAttachmentsFieldURISchemes(t *testing.T) {
 	for i, w := range want {
 		if atts[i].URI != w {
 			t.Errorf("entry %d = %q, want %q", i, atts[i].URI, w)
+		}
+	}
+}
+
+// TestSplitAttachmentEntries checks where a comma ends an entry.
+func TestSplitAttachmentEntries(t *testing.T) {
+	cases := map[string][]string{
+		"https://a.com/x.pdf,https://b.com/y.pdf": {"https://a.com/x.pdf", "https://b.com/y.pdf"},
+		"https://a.com,/tmp/notes.pdf":            {"https://a.com", "/tmp/notes.pdf"},
+		"https://x/a,b":                           {"https://x/a,b"},
+		"https://x/a,b, notes.txt":                {"https://x/a,b", "notes.txt"},
+		"a.txt,b.txt":                             {"a.txt", "b.txt"},
+	}
+	for in, want := range cases {
+		got := splitAttachmentEntries(in)
+		if len(got) != len(want) {
+			t.Errorf("%q = %q, want %q", in, got, want)
+			continue
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("%q = %q, want %q", in, got, want)
+			}
+		}
+	}
+}
+
+// TestEventViewShowsAttachments checks that the event view lists the
+// attachments of the event, with escape codes removed from the names.
+func TestEventViewShowsAttachments(t *testing.T) {
+	ev := event.Event{
+		Title:     "Review",
+		StartTime: time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC),
+		EndTime:   time.Date(2026, 4, 10, 10, 0, 0, 0, time.UTC),
+		Attachments: []model.Attachment{
+			{URI: "https://example.com/agenda.pdf"},
+			{Filename: "notes\x1b[2J.txt", FmtType: "text/plain"},
+		},
+	}
+	m := NewEventViewDialogModel(ev, CalendarInfo{Name: "Work"}, Theme{}).SetSize(120, 40)
+	out := m.View()
+	if strings.Contains(out, "\x1b[2J") {
+		t.Fatalf("view writes the escape code of a file name")
+	}
+	plain := stripANSI(out)
+	for _, want := range []string{"Attachments", "https://example.com/agenda.pdf", "(text/plain)"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("view missing %q:\n%s", want, plain)
 		}
 	}
 }

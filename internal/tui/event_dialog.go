@@ -13,6 +13,7 @@ import (
 
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/textsafe"
 )
 
 // EventDialogClosedMsg is emitted when the dialog requests to close.
@@ -404,21 +405,6 @@ func eventDetailLines(ev event.Event, cal CalendarInfo, w, labelWidth int, rsvpL
 		}
 	}
 
-	if len(ev.Attachments) > 0 {
-		lines = append(lines, "")
-		lines = append(lines, faint.Render("Attachments:"))
-		for _, a := range ev.Attachments {
-			name := a.Filename
-			if a.URI != "" {
-				name = a.URI
-			}
-			if a.FmtType != "" {
-				name += " (" + a.FmtType + ")"
-			}
-			lines = append(lines, truncateTo("  "+name, w))
-		}
-	}
-
 	if ev.Description != "" {
 		lines = append(lines, "")
 		lines = append(lines, descriptionLines(ev.Description, w, nil, false)...)
@@ -727,4 +713,19 @@ func padLines(lines []string, w, h int) string {
 		}
 	}
 	return b.String()
+}
+
+// attachmentDetailLines lists the attachments of an event for a detail
+// view: the URI or the file name, then the media type. A value from a
+// server or a file goes through textsafe.Display.
+func attachmentDetailLines(atts []model.Attachment, w int) []string {
+	lines := make([]string, 0, len(atts))
+	for _, a := range atts {
+		name := attachmentLabel(a)
+		if a.FmtType != "" {
+			name += " (" + a.FmtType + ")"
+		}
+		lines = append(lines, truncateTo("  "+textsafe.Display(name), w))
+	}
+	return lines
 }
