@@ -9,9 +9,9 @@ import (
 )
 
 // TestUpsertByUID_KeepsNotionFieldsWhenAbsent checks that a body with no
-// X-CHRONCAL properties keeps the stored meeting note and event type. A
-// server can drop an X- property. A body that holds them still changes
-// them.
+// event type keeps the stored meeting note and event type. A server can
+// drop an X- property. A body with a type sets both, so a cleared note
+// and a type set back to EVENT reach the row.
 func TestUpsertByUID_KeepsNotionFieldsWhenAbsent(t *testing.T) {
 	db, q := testutil.NewTestDB(t)
 	svc := NewService(db, q)
@@ -44,5 +44,8 @@ func TestUpsertByUID_KeepsNotionFieldsWhenAbsent(t *testing.T) {
 	}
 	if e := upsert("https://n.so/b", "OOO"); e.EventType != "OOO" || e.MeetingNote != "https://n.so/b" {
 		t.Fatalf("changed = %q %q", e.EventType, e.MeetingNote)
+	}
+	if e := upsert("", "EVENT"); e.EventType != "EVENT" || e.MeetingNote != "" {
+		t.Fatalf("cleared = %q %q, want EVENT and no note", e.EventType, e.MeetingNote)
 	}
 }

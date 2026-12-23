@@ -92,9 +92,15 @@ func ExportEvents(events []event.Event, calName string) ([]byte, error) {
 			vevent.Props.SetText("X-CHRONCAL-MEETING-NOTE", e.MeetingNote)
 		}
 
-		if e.EventType != "" && e.EventType != "EVENT" {
-			vevent.Props.SetText("X-CHRONCAL-EVENT-TYPE", e.EventType)
+		// Always write the type, also EVENT. A body with the type then
+		// carries the note state too: no note property means no note.
+		// A body with no type comes from a server that drops X-
+		// properties, and the import keeps the stored values.
+		eventType := e.EventType
+		if eventType == "" {
+			eventType = "EVENT"
 		}
+		vevent.Props.SetText("X-CHRONCAL-EVENT-TYPE", eventType)
 
 		if e.Categories != "" {
 			// CATEGORIES is a comma-separated list of TEXT values.

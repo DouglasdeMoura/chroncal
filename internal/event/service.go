@@ -207,8 +207,9 @@ type UpsertParams struct {
 	URL            string
 	ConferenceURI  string
 	// MeetingNote and EventType come from the X-CHRONCAL properties of
-	// the body. An empty value keeps the stored value, because a server
-	// can drop an X- property.
+	// the body. The export always writes the type, so an empty EventType
+	// means a body with no chroncal properties: the upsert then keeps the
+	// stored note and type. A server can drop an X- property.
 	MeetingNote   string
 	EventType     string
 	Categories    string
@@ -251,7 +252,8 @@ func replaceAttachmentsIfSet(ctx context.Context, qtx *storage.Queries, eventID 
 
 // upsertEventType gives the event type for UpsertByUID. An empty value
 // means that the body has no X-CHRONCAL-EVENT-TYPE, so it stays empty:
-// the upsert then keeps the stored type, and a new row reads as EVENT.
+// the upsert then keeps the stored note and type, and a new row reads as
+// EVENT.
 func upsertEventType(v string) string {
 	if strings.TrimSpace(v) == "" {
 		return ""

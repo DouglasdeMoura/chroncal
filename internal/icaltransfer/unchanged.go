@@ -111,6 +111,11 @@ func comparableAlarms(stored, parsed []model.Alarm, heldElsewhere func(uids []st
 // unchangedEvent reports whether the import of e changes nothing on the
 // stored event old. old is a live row in the calendar of the import.
 func unchangedEvent(ctx context.Context, a *app.App, mode *storage.Import, old, e event.Event) bool {
+	// A file with no X-CHRONCAL-EVENT-TYPE keeps the stored note and
+	// type (see UpsertByUID), so compare with the values that stay.
+	if e.EventType == "" {
+		e.MeetingNote, e.EventType = old.MeetingNote, old.EventType
+	}
 	e = e.WithStoreDefaults()
 	if !skippable(ctx, a, mode, old.CalendarID, old.UID, old.Sequence, e.Sequence) ||
 		old.Timezone != e.Timezone || old.DurationValue != e.DurationValue {

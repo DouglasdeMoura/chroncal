@@ -41,4 +41,39 @@ func TestMeetingNoteExportRoundTrip(t *testing.T) {
 	if got := res.Events[0].MeetingNote; got != "https://www.notion.so/Notes-123" {
 		t.Fatalf("imported MeetingNote = %q", got)
 	}
+	// The parser reads both chroncal properties into fields, so neither
+	// stays as an extra property that the export would write twice.
+	if xp := res.Events[0].XProperties; len(xp) != 0 {
+		t.Fatalf("imported XProperties = %+v, want none", xp)
+	}
+	if got := res.Events[0].EventType; got != "EVENT" {
+		t.Fatalf("imported EventType = %q, want EVENT (the export always writes it)", got)
+	}
+}
+
+// TestSameContentIgnoresChroncalProps checks that a server body with no
+// X-CHRONCAL properties has the same content as the sent body. Google
+// drops X- properties, and the create of the same item must still link
+// to the object (issue #918).
+func TestSameContentIgnoresChroncalProps(t *testing.T) {
+	start := time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC)
+	evt := event.Event{UID: "same-focus", Title: "Focus", StartTime: start, EndTime: start.Add(time.Hour),
+		MeetingNote: "https://n.so/a", EventType: "FOCUS", Status: "CONFIRMED", Transp: "OPAQUE", Class: "PUBLIC"}
+	sent, err := ExportEvents([]event.Event{evt}, "")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	var kept []string
+	for _, line := range strings.Split(string(sent), "\r\n") {
+		if !strings.HasPrefix(line, "X-CHRONCAL-") {
+			kept = append(kept, line)
+		}
+	}
+	server := strings.Join(kept, "\r\n")
+	if server == string(sent) {
+		t.Fatal("the export has no X-CHRONCAL line to drop")
+	}
+	if !SameContent(sent, decodeForTest(t, server)) {
+		t.Fatalf("SameContent = false for a body without the chroncal properties")
+	}
 }
