@@ -183,3 +183,23 @@ func TestWeekCursorSkipsHiddenWeekends(t *testing.T) {
 		})
 	}
 }
+
+// TestNextEventSkipsHiddenWeekends checks that Next Event in the week view
+// skips an event on a hidden weekend day and goes on to Monday.
+func TestNextEventSkipsHiddenWeekends(t *testing.T) {
+	fri := time.Date(2026, 4, 10, 9, 0, 0, 0, time.Local)
+	sat := time.Date(2026, 4, 11, 10, 0, 0, 0, time.Local)
+	mon := time.Date(2026, 4, 13, 9, 0, 0, 0, time.Local)
+	m := Model{
+		viewMode: viewWeek,
+		week:     NewWeekModel(fri).SetShowWeekends(false),
+		events: []event.Event{
+			{Title: "Sat", StartTime: sat.UTC(), EndTime: sat.Add(time.Hour).UTC()},
+			{Title: "Mon", StartTime: mon.UTC(), EndTime: mon.Add(time.Hour).UTC()},
+		},
+	}
+	got := m.nextPrevEventStart(true)
+	if got == nil || !got.Equal(mon) {
+		t.Fatalf("next = %v, want %v", got, mon)
+	}
+}

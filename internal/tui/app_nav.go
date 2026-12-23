@@ -91,10 +91,17 @@ func slotStartFromCursor(cursor time.Time, mode viewMode) time.Time {
 // The events list is scored by local start. Nil means no event.
 func (m Model) nextPrevEventStart(next bool) *time.Time {
 	cursor, _ := m.viewCursorAndToday()
+	// The week view hides Saturday and Sunday when the user turns them
+	// off. Search from the real cursor time, and skip an event on a
+	// hidden day, so the jump never lands on a day that the grid hides.
+	hideWeekends := m.viewMode == viewWeek && !m.showWeekends
+	if m.viewMode == viewWeek {
+		cursor = m.week.cursor
+	}
 	best := (*time.Time)(nil)
 	for _, ev := range m.events {
 		start := ev.LocalStart()
-		if start.IsZero() {
+		if start.IsZero() || hideWeekends && isWeekend(start) {
 			continue
 		}
 		if next {
