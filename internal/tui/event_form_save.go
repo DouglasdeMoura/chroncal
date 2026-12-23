@@ -104,6 +104,13 @@ var errAttachmentNotFile = errors.New("not a regular file")
 
 // readAttachmentFile reads a regular file of at most maxAttachmentBytes.
 func readAttachmentFile(path string) ([]byte, error) {
+	// Check the kind before the open. An open of a named pipe blocks
+	// until a writer comes, and the read runs in the update loop.
+	if info, err := os.Stat(path); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, errAttachmentNotFile
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
