@@ -24,27 +24,27 @@ import (
 // prompt (this event / this and following / all events). Zero means the form
 // was opened on a non-recurring event or a fresh create.
 type EventFormSaveMsg struct {
-	CalendarID     int64
-	Title          string
-	Description    string
-	Location       string
-	ConferenceURI  string
-	MeetingNote    string
-	URL            string
-	Attachments    []model.Attachment
+	CalendarID         int64
+	Title              string
+	Description        string
+	Location           string
+	ConferenceURI      string
+	MeetingNote        string
+	URL                string
+	Attachments        []model.Attachment
 	AttachmentsChanged bool
-	EventType      string
-	StartTime      time.Time
-	EndTime        time.Time
-	AllDay         bool
-	RecurrenceRule string
-	Timezone       string
-	Transp         string
-	Class          string
-	Categories     string
-	Attendees      []model.Attendee
-	Alarms         []model.Alarm
-	InstanceTime   time.Time
+	EventType          string
+	StartTime          time.Time
+	EndTime            time.Time
+	AllDay             bool
+	RecurrenceRule     string
+	Timezone           string
+	Transp             string
+	Class              string
+	Categories         string
+	Attendees          []model.Attendee
+	Alarms             []model.Alarm
+	InstanceTime       time.Time
 }
 
 // EventFormClosedMsg is emitted when the user closes the event form.
@@ -139,26 +139,29 @@ type EventFormModel struct {
 	instanceTime time.Time
 
 	// Fields (pointer types survive form rebuilds)
-	titleField        *TextField
-	timeField         *TimeRangeField
-	dateField         *DatePickerField
-	allDayField       *CheckboxField
-	timezoneField     *TimezoneField
-	typeField         *SelectField
-	transparencyField *SelectField
-	visibilityField   *SelectField
-	repeatField       *SelectField
-	endsField         *SelectField
-	endsCountField    *TextField
-	alarmField        *OpenerField
-	calendarField     *SelectField
-	peopleField       *TextField
-	locationField     *TextField
-	conferenceField   *TextField
-	meetingNoteField  *TextField
-	urlField          *TextField
-	attachmentsField  *TextField
+	titleField         *TextField
+	timeField          *TimeRangeField
+	dateField          *DatePickerField
+	allDayField        *CheckboxField
+	timezoneField      *TimezoneField
+	typeField          *SelectField
+	transparencyField  *SelectField
+	visibilityField    *SelectField
+	repeatField        *SelectField
+	endsField          *SelectField
+	endsCountField     *TextField
+	alarmField         *OpenerField
+	calendarField      *SelectField
+	peopleField        *TextField
+	locationField      *TextField
+	conferenceField    *TextField
+	meetingNoteField   *TextField
+	urlField           *TextField
+	attachmentsField   *TextField
 	attachmentsInitial string
+	// attachmentsStored holds the stored attachments of the edited event.
+	// A save keeps each one that the field still names.
+	attachmentsStored []model.Attachment
 	descField         *TextAreaField
 	tagsField         *TextField
 

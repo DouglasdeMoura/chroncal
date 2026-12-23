@@ -178,7 +178,12 @@ func eventFromVEvent(ve ical.Event, remote bool) (event.Event, []string, error) 
 
 	var meetingNote string
 	if prop := ve.Props.Get("X-CHRONCAL-MEETING-NOTE"); prop != nil {
-		meetingNote = prop.Value
+		// The export writes a TEXT value, so read it back unescaped.
+		if v, err := prop.Text(); err == nil {
+			meetingNote = v
+		} else {
+			meetingNote = prop.Value
+		}
 	}
 
 	var eventType string

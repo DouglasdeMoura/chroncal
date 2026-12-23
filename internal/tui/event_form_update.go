@@ -136,6 +136,8 @@ func (m EventFormModel) updateTimezonePicker(msg tea.Msg) (EventFormModel, tea.C
 	m.timezonePicker, cmd = m.timezonePicker.Update(msg)
 	if m.timezonePicker.Done() {
 		m.timezoneField.SetValue(m.timezonePicker.Selected())
+		// The Time row names the zone of its times. Keep it in step.
+		m.timeField.SetTimezoneLabel(m.timezoneField.Value())
 		m.timezonePickerOpen = false
 	} else if m.timezonePicker.Cancelled() {
 		m.timezonePickerOpen = false

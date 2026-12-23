@@ -510,7 +510,7 @@ func updateEventTx(ctx context.Context, qtx *storage.Queries, id int64, p Update
 			Dtstamp:        storage.StringToNullable(p.DtStamp),
 			ConferenceUri:  p.ConferenceURI,
 			MeetingNote:    storage.StringToNullable(p.MeetingNote),
-		EventType:      normalizeEventType(p.EventType),
+			EventType:      normalizeEventType(p.EventType),
 		})
 		if err != nil {
 			return err

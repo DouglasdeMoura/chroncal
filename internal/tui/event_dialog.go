@@ -267,17 +267,17 @@ type eventMetaDetailLinesOptions struct {
 	// be stripped. They leave it false and emit OSC 8 links only.
 	interactive bool
 
-	calendar   CalendarInfo
-	location   string
-	conference string
-	url        string
+	calendar    CalendarInfo
+	location    string
+	conference  string
+	url         string
 	meetingNote string
-	eventType  string
-	status     string
-	tags       string
-	repeat     string
-	showAs     string
-	visibility string
+	eventType   string
+	status      string
+	tags        string
+	repeat      string
+	showAs      string
+	visibility  string
 }
 
 // eventMetaURLRewriter returns a link rewriter for event metadata rows. It
@@ -377,7 +377,7 @@ func eventDetailLines(ev event.Event, cal CalendarInfo, w, labelWidth int, rsvpL
 		location:    ev.Location,
 		conference:  ev.ConferenceURI,
 		meetingNote: ev.MeetingNote,
-		eventType:  formatEventType(ev.EventType),
+		eventType:   formatEventType(ev.EventType),
 		url:         ev.URL,
 		status:      ev.Status,
 		tags:        ev.Categories,

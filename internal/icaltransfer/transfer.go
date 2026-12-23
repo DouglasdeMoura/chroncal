@@ -200,7 +200,8 @@ func Import(ctx context.Context, a *app.App, calendarID int64, result *ical.Impo
 			Status: e.Status, Transp: e.Transp, Sequence: e.Sequence,
 			Priority: e.Priority, Class: e.Class, URL: e.URL,
 			ConferenceURI: e.ConferenceURI,
-			Categories:    e.Categories, ExDates: e.ExDates, RDates: e.RDates,
+			MeetingNote:   e.MeetingNote, EventType: e.EventType,
+			Categories: e.Categories, ExDates: e.ExDates, RDates: e.RDates,
 			RecurrenceID: e.RecurrenceID, Geo: e.Geo,
 			DurationValue: e.DurationValue, DtStamp: e.DtStamp,
 		})
