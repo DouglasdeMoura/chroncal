@@ -63,6 +63,7 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
   chroncal event update standup-uid --recurrence-id 2026-04-07T12:00:00Z --location "Room 4B"`,
 		Args: exactOneArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			meetingNote = strings.TrimSpace(meetingNote)
 			a, err := initApp()
 			if err != nil {
 				return err
@@ -204,10 +205,8 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 				}
 			}
 			if cmd.Flags().Changed("meeting-note") {
-				if strings.TrimSpace(meetingNote) != "" {
-					if err := validateURLFlag("--meeting-note", meetingNote); err != nil {
-						return err
-					}
+				if err := validateURLFlag("--meeting-note", meetingNote); err != nil {
+					return err
 				}
 			}
 			if cmd.Flags().Changed("type") {

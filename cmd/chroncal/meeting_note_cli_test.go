@@ -86,3 +86,36 @@ func TestEventAddRefusesBadMeetingNote(t *testing.T) {
 		t.Fatalf("stderr = %q, want the --meeting-note flag named", stderr)
 	}
 }
+
+// TestMeetingNoteTrimmed checks that add and update trim the meeting
+// note the same way: a padded link is stored trimmed, and a blank note
+// stores no note.
+func TestMeetingNoteTrimmed(t *testing.T) {
+	setupCalendarCLITestEnv(t)
+	out, stderr, err := runChroncalCommand(t,
+		"event", "add", "Padded note",
+		"--date", "2026-04-10", "--time", "09:00",
+		"--meeting-note", "  https://n.so/x  ", "--output", "json",
+	)
+	if err != nil {
+		t.Fatalf("add: %v (stderr=%q)", err, stderr)
+	}
+	var created map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &created); err != nil {
+		t.Fatalf("add output: %v: %s", err, out)
+	}
+	if created["meeting_note"] != "https://n.so/x" {
+		t.Fatalf("meeting_note = %#v, want the trimmed link", created["meeting_note"])
+	}
+	id := strconv.FormatInt(int64(created["id"].(float64)), 10)
+	if _, stderr, err := runChroncalCommand(t, "event", "update", id, "--meeting-note", " https://n.so/y"); err != nil {
+		t.Fatalf("update with a padded link: %v (stderr=%q)", err, stderr)
+	}
+	if _, stderr, err := runChroncalCommand(t, "event", "update", id, "--meeting-note", "   "); err != nil {
+		t.Fatalf("update with a blank note: %v (stderr=%q)", err, stderr)
+	}
+	got, _, err := runChroncalCommand(t, "event", "get", id, "--output", "json")
+	if err != nil || strings.Contains(got, "meeting_note") {
+		t.Fatalf("get after a blank note = %s, %v; want no meeting_note", got, err)
+	}
+}
