@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,39 @@ func (msg EventFormSaveMsg) allAttachments() *[]model.Attachment {
 	return &atts
 }
 
+// splitSeriesFiles divides the attachments of a series into the links
+// and the inline files.
+func splitSeriesFiles(atts []model.Attachment) (links, files []model.Attachment) {
+	for _, a := range atts {
+		if a.URI != "" {
+			links = append(links, a)
+		} else {
+			files = append(files, a)
+		}
+	}
+	return links, files
+}
+
+// occurrenceAttachments gives the attachment list of a new override of
+// one occurrence: the list of the field without the inline files of the
+// series. The master and its overrides share one server object, so a
+// copy of each file would grow that object past the import limit. A file
+// that the user adds stays in the list.
+func (msg EventFormSaveMsg) occurrenceAttachments() *[]model.Attachment {
+	atts := make([]model.Attachment, 0, len(msg.Attachments))
+	for _, a := range msg.Attachments {
+		// A stored attachment has an ID, and a file that the form just
+		// read has none. A new file with the same name and content stays.
+		if a.ID != 0 && slices.ContainsFunc(msg.SeriesFiles, func(s model.Attachment) bool {
+			return s.ID == a.ID
+		}) {
+			continue
+		}
+		atts = append(atts, a)
+	}
+	return &atts
+}
+
 // EventFormSaveMsg is emitted when the user saves the event form. The parent
 // decides whether this is an update or a create from the live form's
 // editID (m.form.editID). The message cannot carry that value reliably.
@@ -56,18 +90,21 @@ type EventFormSaveMsg struct {
 	URL                string
 	Attachments        []model.Attachment
 	AttachmentsChanged bool
-	EventType          string
-	StartTime          time.Time
-	EndTime            time.Time
-	AllDay             bool
-	RecurrenceRule     string
-	Timezone           string
-	Transp             string
-	Class              string
-	Categories         string
-	Attendees          []model.Attendee
-	Alarms             []model.Alarm
-	InstanceTime       time.Time
+	// SeriesFiles holds the inline files of the series in the save of the
+	// form of one occurrence. A new override takes no copy of them.
+	SeriesFiles    []model.Attachment
+	EventType      string
+	StartTime      time.Time
+	EndTime        time.Time
+	AllDay         bool
+	RecurrenceRule string
+	Timezone       string
+	Transp         string
+	Class          string
+	Categories     string
+	Attendees      []model.Attendee
+	Alarms         []model.Alarm
+	InstanceTime   time.Time
 }
 
 // EventFormClosedMsg is emitted when the user closes the event form.
@@ -184,6 +221,9 @@ type EventFormModel struct {
 	attachmentsInitial string
 	// meetingNoteStored and urlStored hold the values of the edited event,
 	// so a save of an untouched field keeps them byte for byte.
+	// seriesFiles holds the inline files of the series in the form of one
+	// occurrence. A new override of the occurrence takes no copy of them.
+	seriesFiles       []model.Attachment
 	meetingNoteStored string
 	urlStored         string
 	// attachmentsStored holds the stored attachments of the edited event.

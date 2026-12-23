@@ -76,6 +76,7 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 		kept[labels[i]] = append(kept[labels[i]], a)
 	}
 	var out []model.Attachment
+	read := 0
 	for _, target := range splitAttachmentEntries(value, labels) {
 		if list := kept[target]; len(list) > 0 {
 			out = append(out, list[0])
@@ -106,11 +107,13 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 		if fmttype == "" {
 			fmttype = mime.TypeByExtension(filepath.Ext(path))
 		}
+		read += len(data)
 		out = append(out, model.Attachment{Data: data, Filename: filepath.Base(path), FmtType: fmttype})
 	}
-	// A larger body fails the import of each pull. Files that a pull
-	// stored stay: only a field that adds inline data hits the limit.
-	if total := model.InlineBytes(out); total > model.MaxInlineAttachmentsTotalBytes && total > model.InlineBytes(stored) {
+	// A larger body fails the import of each pull. Only a field that reads
+	// a new file and grows the stored total meets the limit: files that a
+	// pull stored stay, and a removal, a link, or a smaller file passes.
+	if total := model.InlineBytes(out); read > 0 && total > model.MaxInlineAttachmentsTotalBytes && total > model.InlineBytes(stored) {
 		return nil, "", errAttachmentsTotal
 	}
 	return out, "", nil
@@ -431,6 +434,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 				URL:                url,
 				Attachments:        attachments,
 				AttachmentsChanged: attachmentsChanged,
+				SeriesFiles:        m.seriesFiles,
 				StartTime:          start,
 				EndTime:            end,
 				AllDay:             true,
@@ -511,6 +515,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 			URL:                url,
 			Attachments:        attachments,
 			AttachmentsChanged: attachmentsChanged,
+			SeriesFiles:        m.seriesFiles,
 			StartTime:          start,
 			EndTime:            end,
 			RecurrenceRule:     rrule,

@@ -260,7 +260,11 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 		if fromCalendarID != 0 && msg.CalendarID != fromCalendarID {
 			options, offset = options[1:], 1
 		}
-		prompt := NewChoiceDialogModel(fmt.Sprintf("Update %q?", msg.Title), m.theme, options...)
+		text := fmt.Sprintf("Update %q?", msg.Title)
+		if offset == 0 && len(*msg.occurrenceAttachments()) < len(msg.Attachments) {
+			text += "\n\n\"This event\" keeps links, not the attached files of the series."
+		}
+		prompt := NewChoiceDialogModel(text, m.theme, options...)
 		if offset > 0 {
 			prompt = prompt.FocusCancel()
 		}
