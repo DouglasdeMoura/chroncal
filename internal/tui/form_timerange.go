@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/textsafe"
 )
 
 // ---------------------------------------------------------------------------
@@ -53,7 +55,9 @@ func (f *TimeRangeField) SetDisabled(v bool)     { f.disabled = v }
 // SetTimezoneLabel sets the zone name shown after the times, such as
 // "America/Sao_Paulo". It renders as a dim suffix so the entered wall
 // time reads as local to that zone.
-func (f *TimeRangeField) SetTimezoneLabel(v string) { f.tzLabel = strings.TrimSpace(v) }
+func (f *TimeRangeField) SetTimezoneLabel(v string) {
+	f.tzLabel = textsafe.Display(strings.TrimSpace(v))
+}
 
 // Value returns the start value. It satisfies the valuer interface for
 // Required field checks.
