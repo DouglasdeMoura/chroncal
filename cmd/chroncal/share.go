@@ -17,14 +17,14 @@ import (
 
 func shareCmd() *cobra.Command {
 	var (
-		fromStr    string
-		toStr      string
-		calendar   string
-		filePath   string
-		force      bool
-		workHours  bool
-		format     string
-		organizer  string
+		fromStr   string
+		toStr     string
+		calendar  string
+		filePath  string
+		force     bool
+		workHours bool
+		format    string
+		organizer string
 	)
 
 	cmd := &cobra.Command{
@@ -37,6 +37,7 @@ to free gaps, and writes a VFREEBUSY document with FB type FREE.
 With --file it writes the .ics plus a .ics.txt text summary.
 Without --file it writes the .ics bytes to stdout.
 
+The range is at most 31 days.
 Work-hours clamp keeps free times to 09:00 to 17:00 local each day.
 Calendar filter is All or a comma name list, same rule as the TUI share dialog.
 This command never uploads or hosts a link. It stays local.`,
@@ -61,6 +62,15 @@ This command never uploads or hosts a link. It stays local.`,
 			if !to.After(from) {
 				return errInvalidInputf("--to must be after --from")
 			}
+			// A longer range would lose its end without a word. Refuse
+			// it and name the last allowed end, so the user chooses.
+			if _, capEnd, capped := sharefreebusy.CapRange(from, to); capped {
+				return errInvalidInputf("the range is longer than %d days: use --to %s or earlier",
+					sharefreebusy.MaxRangeDays, capEnd.Format(time.RFC3339))
+			}
+			if filePath != "" && format == "text" {
+				return errInvalidInputf("--file writes the .ics and its .txt summary: omit --format text")
+			}
 			if filePath != "" {
 				if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(filePath)), ".ics") {
 					return errInvalidInputf("--file must end with .ics")
@@ -69,7 +79,6 @@ This command never uploads or hosts a link. It stays local.`,
 					return errInvalidInputf("file exists, use --force to overwrite")
 				}
 			}
-			from, to, capped := sharefreebusy.CapRange(from, to)
 			a, err := initApp()
 			if err != nil {
 				return err
@@ -107,7 +116,6 @@ This command never uploads or hosts a link. It stays local.`,
 				if err := os.WriteFile(filePath+".txt", []byte(sharefreebusy.FormatText(free)), 0o600); err != nil {
 					return fmt.Errorf("write share text: %w", err)
 				}
-				_ = capped
 				return nil
 			}
 			_, err = cmd.OutOrStdout().Write(ics)

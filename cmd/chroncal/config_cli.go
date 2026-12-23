@@ -56,9 +56,9 @@ func configListCmd() *cobra.Command {
 
 func configGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "get <key>",
-		Short: "Read one view preference",
-		Long: `Read one view preference. Keys are sidebar, week-numbers, week-start, view-mode.`,
+		Use:     "get <key>",
+		Short:   "Read one view preference",
+		Long:    `Read one view preference. Keys are sidebar, week-numbers, week-start, view-mode.`,
 		Example: `  chroncal config get week-start`,
 		Args:    exactOneArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -167,11 +167,17 @@ func boolString(b bool) string {
 	return "off"
 }
 
+// weekStartString gives the first day of the week that the TUI uses. An
+// empty state value means no TUI choice yet, so the ui.week_start value
+// of config.toml applies, then Sunday, as in the TUI start.
 func weekStartString(s string) string {
-	if s == "" {
-		return "sunday"
+	if w, ok := config.ParseWeekStart(s); ok {
+		return config.FormatWeekStart(w)
 	}
-	return strings.ToLower(s)
+	if w, ok := config.ParseWeekStart(cfg.UI.WeekStart); ok {
+		return config.FormatWeekStart(w)
+	}
+	return "sunday"
 }
 
 func viewModeString(s string) string {
