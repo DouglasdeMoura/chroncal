@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/douglasdemoura/chroncal/internal/app"
-	"github.com/douglasdemoura/chroncal/internal/config"
 	"github.com/douglasdemoura/chroncal/internal/freebusy"
 	"github.com/douglasdemoura/chroncal/internal/sharefreebusy"
 )
@@ -160,22 +159,12 @@ func shareIDsOwners(ctx context.Context, a *app.App, spec string) ([]int64, map[
 			return nil, nil, errInvalidInputf("Enter calendar names or All")
 		}
 	}
-	hidden := map[int64]bool{}
-	for _, id := range config.LoadUIState().HiddenCalendars {
-		hidden[id] = true
-	}
 	calendars, err := a.Calendars.List(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list calendars: %w", err)
 	}
 	ids := make([]int64, 0, len(calendars))
 	for _, cal := range calendars {
-		if hidden[cal.ID] && !wantAll {
-			continue
-		}
-		if hidden[cal.ID] && wantAll {
-			continue
-		}
 		if !wantAll && !want[strings.ToLower(cal.Name)] {
 			continue
 		}
