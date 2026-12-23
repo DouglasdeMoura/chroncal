@@ -151,7 +151,7 @@ func (m Model) queryEventsRange(from, to time.Time, merge bool) tea.Cmd {
 		if !showDeclined {
 			cals, err := m.app.Calendars.List(ctx)
 			if err != nil {
-				return eventsLoadedMsg{err: err, from: from, to: to, merge: merge}
+				return eventsLoadedMsg{err: err, from: from, to: to, merge: merge, hideDeclined: true}
 			}
 			for _, c := range cals {
 				if c.OwnerEmail != "" {
@@ -174,7 +174,7 @@ func (m Model) queryEventsRange(from, to time.Time, merge bool) tea.Cmd {
 			evt.StartTime = e.InstanceTime
 			events = append(events, evt)
 		}
-		return eventsLoadedMsg{from: from, to: to, merge: merge, events: events, err: err}
+		return eventsLoadedMsg{from: from, to: to, merge: merge, hideDeclined: !showDeclined, events: events, err: err}
 	}
 }
 

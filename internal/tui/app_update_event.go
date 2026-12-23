@@ -23,6 +23,11 @@ func (m Model) handleEventsLoaded(msg eventsLoadedMsg) (tea.Model, tea.Cmd) {
 	// responses the queried slice must lie inside the expected range
 	// and abut the currently-loaded range. The append is then meaningful.
 	// Otherwise the user has since jumped elsewhere.
+	if msg.hideDeclined == m.showDeclined {
+		// The user changed the declined toggle after this query. The
+		// toggle started its own load.
+		return m, nil
+	}
 	expectedFrom, expectedTo := m.expectedEventRange()
 	if msg.merge {
 		if msg.from.Before(expectedFrom) || msg.to.After(expectedTo) {
