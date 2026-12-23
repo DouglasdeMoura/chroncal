@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,5 +187,47 @@ func TestParseAttachmentsFieldHomePath(t *testing.T) {
 	}
 	if len(atts) != 1 || atts[0].Filename != "agenda.pdf" || string(atts[0].Data) != "pdf" {
 		t.Fatalf("parsed = %+v", atts)
+	}
+}
+
+// TestParseAttachmentsFieldPathWithColon checks that a path with a colon
+// is a path, not a media type and a file name.
+func TestParseAttachmentsFieldPathWithColon(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes:v2.pdf")
+	if err := os.WriteFile(path, []byte("v2"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	atts, bad, err := parseAttachmentsField(path, nil)
+	if err != nil {
+		t.Fatalf("parse: %v (entry %q)", err, bad)
+	}
+	if len(atts) != 1 || atts[0].Filename != "notes:v2.pdf" || string(atts[0].Data) != "v2" {
+		t.Fatalf("parsed = %+v", atts)
+	}
+}
+
+// TestParseAttachmentsFieldRefusesNonFiles checks that a directory and a
+// file larger than the limit are refused with their reason.
+func TestParseAttachmentsFieldRefusesNonFiles(t *testing.T) {
+	dir := t.TempDir()
+	if _, _, err := parseAttachmentsField(dir, nil); !errors.Is(err, errAttachmentNotFile) {
+		t.Fatalf("directory: err = %v, want errAttachmentNotFile", err)
+	}
+	big := filepath.Join(dir, "big.bin")
+	f, err := os.Create(big)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := f.Truncate(maxAttachmentBytes + 1); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	f.Close()
+	_, bad, err := parseAttachmentsField(big, nil)
+	if !errors.Is(err, errAttachmentTooLarge) {
+		t.Fatalf("big file: err = %v, want errAttachmentTooLarge", err)
+	}
+	if got := attachmentErrorText(bad, err); got != big+" is larger than 10 MB" {
+		t.Fatalf("message = %q", got)
 	}
 }

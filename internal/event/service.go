@@ -206,15 +206,18 @@ type UpsertParams struct {
 	Class          string
 	URL            string
 	ConferenceURI  string
-	MeetingNote    string
-	EventType      string
-	Categories     string
-	ExDates        string
-	RDates         string
-	RecurrenceID   string
-	Geo            string
-	DurationValue  string
-	DtStamp        string
+	// MeetingNote and EventType come from the X-CHRONCAL properties of
+	// the body. An empty value keeps the stored value, because a server
+	// can drop an X- property.
+	MeetingNote   string
+	EventType     string
+	Categories    string
+	ExDates       string
+	RDates        string
+	RecurrenceID  string
+	Geo           string
+	DurationValue string
+	DtStamp       string
 	// Import applies the import rules of issue #841 in the transaction of
 	// the upsert. The ical import sets it for every import calendar: one
 	// value for the whole import. nil marks an upsert that is not an
@@ -244,6 +247,16 @@ func replaceAttachmentsIfSet(ctx context.Context, qtx *storage.Queries, eventID 
 		return nil
 	}
 	return replaceAttachmentsTx(ctx, qtx, eventID, *attachments)
+}
+
+// upsertEventType gives the event type for UpsertByUID. An empty value
+// means that the body has no X-CHRONCAL-EVENT-TYPE, so it stays empty:
+// the upsert then keeps the stored type, and a new row reads as EVENT.
+func upsertEventType(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return ""
+	}
+	return normalizeEventType(v)
 }
 
 // normalizeEventType maps a Notion Calendar event type to its stored form.
@@ -749,7 +762,7 @@ func (s *Service) UpsertByUID(ctx context.Context, p UpsertParams) (Event, error
 		Dtstamp:        storage.StringToNullable(p.DtStamp),
 		ConferenceUri:  p.ConferenceURI,
 		MeetingNote:    storage.StringToNullable(p.MeetingNote),
-		EventType:      normalizeEventType(p.EventType),
+		EventType:      upsertEventType(p.EventType),
 	})
 	if err != nil {
 		return Event{}, err

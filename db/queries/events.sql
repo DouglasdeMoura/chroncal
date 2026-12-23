@@ -89,8 +89,10 @@ ON CONFLICT(calendar_id, uid, recurrence_id) DO UPDATE SET
     duration = excluded.duration,
     dtstamp = excluded.dtstamp,
     conference_uri = excluded.conference_uri,
-    meeting_note = excluded.meeting_note,
-    event_type = excluded.event_type,
+    -- A server can drop the X-CHRONCAL properties. A body with no
+    -- meeting note (NULL) or no event type ('') keeps the stored value.
+    meeting_note = COALESCE(excluded.meeting_note, events.meeting_note),
+    event_type = CASE WHEN excluded.event_type = '' THEN events.event_type ELSE excluded.event_type END,
     deleted_at = NULL,
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 RETURNING *;

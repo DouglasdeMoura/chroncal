@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"os"
 	"path/filepath"
@@ -60,12 +62,9 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 			continue
 		}
 		var fmttype string
-		if idx := strings.Index(target, ":"); idx > 0 {
-			prefix := target[:idx]
-			if strings.Contains(prefix, "/") && !strings.Contains(prefix, "://") {
-				fmttype = prefix
-				target = strings.TrimSpace(target[idx+1:])
-			}
+		if idx := strings.Index(target, ":"); idx > 0 && isMediaType(target[:idx]) {
+			fmttype = target[:idx]
+			target = strings.TrimSpace(target[idx+1:])
 		}
 		if hasURIScheme(target) {
 			out = append(out, model.Attachment{URI: target, FmtType: fmttype})
@@ -79,7 +78,7 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 			}
 			path = filepath.Join(home, rest)
 		}
-		data, err := os.ReadFile(path)
+		data, err := readAttachmentFile(path)
 		if err != nil {
 			return nil, target, err
 		}
@@ -89,6 +88,82 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 		out = append(out, model.Attachment{Data: data, Filename: filepath.Base(path), FmtType: fmttype})
 	}
 	return out, "", nil
+}
+
+// maxAttachmentBytes is the largest file that the form attaches. The
+// read runs in the update loop, and the event body carries the file to
+// the server on each push.
+const maxAttachmentBytes = 10 << 20
+
+// errAttachmentTooLarge refuses a file larger than maxAttachmentBytes.
+var errAttachmentTooLarge = errors.New("file is larger than 10 MB")
+
+// errAttachmentNotFile refuses a path that is not a regular file, such
+// as a directory, a pipe, or a device. A read of a pipe can block.
+var errAttachmentNotFile = errors.New("not a regular file")
+
+// readAttachmentFile reads a regular file of at most maxAttachmentBytes.
+func readAttachmentFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errAttachmentNotFile
+	}
+	if info.Size() > maxAttachmentBytes {
+		return nil, errAttachmentTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxAttachmentBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxAttachmentBytes {
+		return nil, errAttachmentTooLarge
+	}
+	return data, nil
+}
+
+// attachmentErrorText gives the inline message for an entry that the
+// form cannot attach. It names the entry and, for a size or a file-kind
+// refusal, the reason.
+func attachmentErrorText(entry string, err error) string {
+	switch {
+	case errors.Is(err, errAttachmentTooLarge):
+		return entry + " is larger than 10 MB"
+	case errors.Is(err, errAttachmentNotFile):
+		return entry + " is not a file"
+	default:
+		return "Could not read " + entry
+	}
+}
+
+// isMediaType reports that the prefix of an entry is a media type such
+// as "application/pdf" (RFC 6838 section 4.2): two names with one slash
+// between them. A path such as "/home/u/notes" is not a media type.
+func isMediaType(prefix string) bool {
+	typ, sub, ok := strings.Cut(prefix, "/")
+	return ok && isMediaName(typ) && isMediaName(sub)
+}
+
+func isMediaName(v string) bool {
+	if v == "" || len(v) > 127 {
+		return false
+	}
+	for i, c := range v {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case i > 0 && strings.ContainsRune("!#$&-^_.+", c):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // splitAttachmentEntries splits the field value into entries.
@@ -168,7 +243,7 @@ func startsAttachmentEntry(part string) bool {
 	if hasURIScheme(part) || strings.ContainsAny(part[:1], "/~.") {
 		return true
 	}
-	if i := strings.IndexByte(part, ':'); i > 0 && strings.Contains(part[:i], "/") {
+	if i := strings.IndexByte(part, ':'); i > 0 && isMediaType(part[:i]) {
 		return true
 	}
 	return false
@@ -247,7 +322,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 		if err != nil {
 			for i, k := range m.fieldKeys {
 				if k == efKeyAttachments {
-					f.SetError(i, "Could not read "+bad)
+					f.SetError(i, attachmentErrorText(bad, err))
 					break
 				}
 			}
