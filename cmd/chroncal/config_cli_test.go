@@ -94,7 +94,7 @@ func TestConfigPrefsRoundTrip(t *testing.T) {
 		t.Fatalf("get declined-events = %q, want on (default)", stdout)
 	}
 
-	stdout, stderr, err = runChroncalCommand(t, "config", "set", "--key", "declined-events", "--value", "off")
+	_, stderr, err = runChroncalCommand(t, "config", "set", "--key", "declined-events", "--value", "off")
 	if err != nil {
 		t.Fatalf("config set declined: %v (stderr=%q)", err, stderr)
 	}

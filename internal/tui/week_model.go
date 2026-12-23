@@ -87,7 +87,40 @@ func (m WeekModel) WeekStartDate() time.Time {
 	return time.Date(d.Year(), d.Month(), d.Day()-weekdayOffset(d, m.weekStart), 0, 0, 0, 0, d.Location())
 }
 
-func (m WeekModel) Cursor() time.Time { return m.cursor }
+// Cursor returns the selected day. With weekends hidden, a cursor on a
+// weekend day gives the nearest shown day of the same week.
+func (m WeekModel) Cursor() time.Time { return m.visibleCursor() }
+
+// visibleCursor moves a cursor on a hidden weekend day to the nearest
+// shown day of the same week. The week of the cursor stays, so the grid
+// does not jump to another week.
+func (m WeekModel) visibleCursor() time.Time {
+	if m.showWeekends || !isWeekend(m.cursor) {
+		return m.cursor
+	}
+	best := m.cursor
+	bestDist := 8
+	for _, d := range m.visibleDays() {
+		dist := int(d.Sub(m.cursor).Hours() / 24)
+		if dist < 0 {
+			dist = -dist
+		}
+		if dist < bestDist {
+			best, bestDist = d, dist
+		}
+	}
+	return best
+}
+
+// stepCursor moves the cursor one shown day in the direction of step
+// (1 or -1). With weekends hidden it skips Saturday and Sunday.
+func (m WeekModel) stepCursor(step int) time.Time {
+	d := m.cursor.AddDate(0, 0, step)
+	for i := 0; i < 2 && !m.showWeekends && isWeekend(d); i++ {
+		d = d.AddDate(0, 0, step)
+	}
+	return d
+}
 
 func (m WeekModel) SetSize(w, h int) WeekModel {
 	m.width = w
@@ -117,10 +150,11 @@ func (m WeekModel) SetHideHourLines(hide bool) WeekModel {
 }
 
 // SetShowWeekends shows or hides Saturday and Sunday in the week view.
-// The zero value (false) hides weekends, so callers that never set it
-// keep the legacy 7-column grid via HideWeekends inversion in View.
+// NewWeekModel shows them. A cursor on a day that the grid hides moves to
+// the nearest shown day of the same week.
 func (m WeekModel) SetShowWeekends(show bool) WeekModel {
 	m.showWeekends = show
+	m.cursor = m.visibleCursor()
 	return m
 }
 
@@ -263,6 +297,9 @@ func (m WeekModel) Update(msg tea.Msg) (WeekModel, tea.Cmd) {
 		return m, nil
 	}
 
+	// Another view can set the cursor on a hidden weekend day. Start
+	// from the shown day, so each key moves the selection the user sees.
+	m.cursor = m.visibleCursor()
 	prevWeek := m.WeekStartDate()
 	switch {
 	case key.Matches(keyMsg, m.keys.ScrollUp):
@@ -270,20 +307,22 @@ func (m WeekModel) Update(msg tea.Msg) (WeekModel, tea.Cmd) {
 	case key.Matches(keyMsg, m.keys.ScrollDown):
 		m.scrollOffset = min(m.scrollOffset+m.linesPerHour, m.maxScroll())
 	case key.Matches(keyMsg, m.keys.Left):
-		m.cursor = m.cursor.AddDate(0, 0, -1)
+		m.cursor = m.stepCursor(-1)
 	case key.Matches(keyMsg, m.keys.Right):
-		m.cursor = m.cursor.AddDate(0, 0, 1)
+		m.cursor = m.stepCursor(1)
 	case key.Matches(keyMsg, m.keys.PrevWeek):
 		m.cursor = m.cursor.AddDate(0, 0, -7)
 	case key.Matches(keyMsg, m.keys.NextWeek):
 		m.cursor = m.cursor.AddDate(0, 0, 7)
 	case key.Matches(keyMsg, m.keys.Today):
 		m.cursor = m.today
+		m.cursor = m.visibleCursor()
 		now := time.Now().Local()
 		targetRow := nowRowFor(now, m.linesPerHour)
 		m.scrollOffset = min(max(targetRow-m.viewportHeight()/2, 0), m.maxScroll())
 	case key.Matches(keyMsg, m.keys.Select):
-		return m, func() tea.Msg { return CalendarDaySelectedMsg{Day: m.cursor} }
+		cursor := m.cursor
+		return m, func() tea.Msg { return CalendarDaySelectedMsg{Day: cursor} }
 	default:
 		return m, nil
 	}
@@ -304,7 +343,7 @@ func (m WeekModel) View() string {
 		WeekStart:       m.WeekStartDate(),
 		Events:          m.events,
 		Today:           m.today,
-		Selected:        m.cursor,
+		Selected:        m.visibleCursor(),
 		Width:           m.width,
 		Height:          m.height,
 		ShowHeader:      true,

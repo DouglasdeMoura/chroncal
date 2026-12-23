@@ -390,7 +390,7 @@ func (m Model) viewCursorAndToday() (time.Time, time.Time) {
 	case viewDay:
 		return m.day.cursor, m.day.today
 	case viewWeek:
-		return m.week.cursor, m.week.today
+		return m.week.Cursor(), m.week.today
 	case viewAgenda:
 		return m.agenda.cursor, m.agenda.today
 	default:

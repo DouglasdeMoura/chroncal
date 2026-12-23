@@ -647,7 +647,7 @@ func newModel(a *app.App, themeName string, configWeekStart time.Weekday) Model 
 		keys:               defaultAppKeys(),
 		viewMode:           vm,
 		calendar:           NewCalendarModel(now).SetShowWeekNumbers(ui.ShowWeekNumbers).SetWeekStart(weekStart),
-		week:               NewWeekModel(now).SetShowWeekNumbers(ui.ShowWeekNumbers).SetShowWeekends(ui.ShowWeekends).SetWeekStart(weekStart).SetHideHourLines(ui.HideHourLines),
+		week:               NewWeekModel(now).SetShowWeekNumbers(ui.ShowWeekNumbers).SetWeekStart(weekStart).SetShowWeekends(ui.ShowWeekends).SetHideHourLines(ui.HideHourLines),
 		day:                NewDayModel(now).SetHideHourLines(ui.HideHourLines),
 		agenda:             newAgendaForStartup(now, vm, ui.AgendaShowEmptyDays),
 		showSidebar:        ui.ShowSidebar,
