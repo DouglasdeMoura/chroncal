@@ -205,7 +205,7 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 			}
 			if cmd.Flags().Changed("meeting-note") {
 				if strings.TrimSpace(meetingNote) != "" {
-					if err := validateURL(meetingNote); err != nil {
+					if err := validateURLFlag("--meeting-note", meetingNote); err != nil {
 						return err
 					}
 				}

@@ -69,3 +69,20 @@ func TestMeetingNoteRejectsNonURLUpdate(t *testing.T) {
 		t.Fatalf("expected invalid URL error, got none (stderr=%q)", stderr)
 	}
 }
+
+// TestEventAddRefusesBadMeetingNote checks that event add refuses a
+// meeting note with no scheme, as event update does, and names the flag.
+func TestEventAddRefusesBadMeetingNote(t *testing.T) {
+	setupCalendarCLITestEnv(t)
+	_, stderr, err := runChroncalCommand(t,
+		"event", "add", "Bad note",
+		"--date", "2026-04-10", "--time", "09:00",
+		"--meeting-note", "notion.so/no-scheme",
+	)
+	if err == nil {
+		t.Fatal("event add with a meeting note without a scheme succeeded")
+	}
+	if !strings.Contains(stderr, "--meeting-note") {
+		t.Fatalf("stderr = %q, want the --meeting-note flag named", stderr)
+	}
+}

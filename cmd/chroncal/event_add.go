@@ -148,6 +148,9 @@ Alarms default to ACTION=DISPLAY unless prefixed (e.g. EMAIL:-PT1H).`,
 			if err := validateURL(url); err != nil {
 				return err
 			}
+			if err := validateURLFlag("--meeting-note", strings.TrimSpace(meetingNote)); err != nil {
+				return err
+			}
 			if err := validateEventType(eventType); err != nil {
 				return err
 			}
