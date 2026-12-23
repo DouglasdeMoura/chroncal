@@ -127,3 +127,19 @@ func TestRootCommandRegistersConfig(t *testing.T) {
 	}
 	t.Fatal("root command is missing config")
 }
+
+// TestConfigSetPositional checks the form `config set <key> <value>`,
+// which the config help shows, and refuses a half form.
+func TestConfigSetPositional(t *testing.T) {
+	setupCalendarCLITestEnv(t)
+	if _, stderr, err := runChroncalCommand(t, "config", "set", "sidebar", "off"); err != nil {
+		t.Fatalf("config set sidebar off: %v (stderr=%q)", err, stderr)
+	}
+	stdout, stderr, err := runChroncalCommand(t, "config", "get", "sidebar")
+	if err != nil || strings.TrimSpace(stdout) != "off" {
+		t.Fatalf("config get sidebar = %q, %v (stderr=%q), want off", stdout, err, stderr)
+	}
+	if _, _, err := runChroncalCommand(t, "config", "set", "sidebar"); err == nil {
+		t.Fatal("config set with a key and no value succeeded")
+	}
+}

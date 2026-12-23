@@ -39,10 +39,10 @@ func configListCmd() *cobra.Command {
 			s := config.LoadUIState()
 			if outputFmt != "text" {
 				return printOutput(cmd.OutOrStdout(), map[string]string{
-					"sidebar":       boolString(s.ShowSidebar),
-					"week-numbers":  boolString(s.ShowWeekNumbers),
-					"week-start":    weekStartString(s.WeekStart),
-					"view-mode":     viewModeString(s.ViewMode),
+					"sidebar":      boolString(s.ShowSidebar),
+					"week-numbers": boolString(s.ShowWeekNumbers),
+					"week-start":   weekStartString(s.WeekStart),
+					"view-mode":    viewModeString(s.ViewMode),
 				})
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "sidebar\t%s\n", boolString(s.ShowSidebar))
@@ -89,16 +89,27 @@ func configGetCmd() *cobra.Command {
 func configSetCmd() *cobra.Command {
 	var key, value string
 	cmd := &cobra.Command{
-		Use:   "set --key <key> --value <value>",
+		Use:   "set <key> <value>",
 		Short: "Write one view preference",
 		Long: `Write one view preference. Keys are sidebar, week-numbers, week-start, view-mode.
 Boolean values are on, off, true, or false. Week start is sunday or monday.
 View mode is month, week, day, or agenda.`,
-		Example: `  chroncal config set --key sidebar --value off
-  chroncal config set --key week-start --value monday
+		Example: `  chroncal config set sidebar off
+  chroncal config set week-start monday
   chroncal config set --key view-mode --value agenda`,
-		Args: cobra.NoArgs,
+		Args: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case len(args) == 2 && !cmd.Flags().Changed("key") && !cmd.Flags().Changed("value"):
+				return nil
+			case len(args) == 0 && cmd.Flags().Changed("key") && cmd.Flags().Changed("value"):
+				return nil
+			}
+			return errInvalidInputf("give a key and a value: chroncal config set <key> <value>")
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 2 {
+				key, value = args[0], args[1]
+			}
 			s := config.LoadUIState()
 			key = strings.ToLower(strings.TrimSpace(key))
 			value = strings.TrimSpace(value)
@@ -144,8 +155,6 @@ View mode is month, week, day, or agenda.`,
 	}
 	cmd.Flags().StringVar(&key, "key", "", "preference key (sidebar, week-numbers, week-start, view-mode)")
 	cmd.Flags().StringVar(&value, "value", "", "value (on/off, sunday/monday, or month/week/day/agenda)")
-	_ = cmd.MarkFlagRequired("key")
-	_ = cmd.MarkFlagRequired("value")
 	return cmd
 }
 
