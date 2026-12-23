@@ -98,3 +98,26 @@ func TestRootCommandRegistersShare(t *testing.T) {
 	}
 	t.Fatal("root command is missing share")
 }
+
+// TestShareKeepsTextFileWithoutForce checks that share refuses to replace
+// an existing .ics.txt file, also when the .ics file does not exist.
+func TestShareKeepsTextFileWithoutForce(t *testing.T) {
+	tmp := t.TempDir()
+	out := filepath.Join(tmp, "avail.ics")
+	setupCalendarCLITestEnv(t)
+	if err := os.WriteFile(out+".txt", []byte("my notes"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	_, stderr, err := runChroncalCommand(t,
+		"share",
+		"--from", "2026-04-01T09:00:00Z",
+		"--to", "2026-04-01T17:00:00Z",
+		"--file", out,
+	)
+	if err == nil || !strings.Contains(stderr, "--force") {
+		t.Fatalf("share = %v (stderr=%q), want a refusal that names --force", err, stderr)
+	}
+	if data, _ := os.ReadFile(out + ".txt"); string(data) != "my notes" {
+		t.Fatalf("text file = %q, want it kept", data)
+	}
+}

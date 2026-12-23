@@ -78,8 +78,12 @@ This command never uploads or hosts a link. It stays local.`,
 				if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(filePath)), ".ics") {
 					return errInvalidInputf("--file must end with .ics")
 				}
-				if _, statErr := os.Stat(filePath); statErr == nil && !force {
-					return errInvalidInputf("file exists, use --force to overwrite")
+				// The command writes the .ics and its .txt summary.
+				// Refuse to replace either one without --force.
+				for _, p := range []string{filePath, filePath + ".txt"} {
+					if _, statErr := os.Stat(p); statErr == nil && !force {
+						return errInvalidInputf("%s exists, use --force to overwrite", p)
+					}
 				}
 			}
 			a, err := initApp()
