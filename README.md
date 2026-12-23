@@ -372,9 +372,16 @@ chroncal event delete         <id|uid> [--recurrence-id RFC3339] [--following RF
 chroncal event restore        <id|uid>
 chroncal event purge          <id> [--yes]
 chroncal event purge-deleted  [--older-than DURATION] [--yes]
+chroncal event next           [--after DATE] [--calendar NAME]
+chroncal event prev           [--before DATE] [--calendar NAME]
+chroncal event jump           <date> [--calendar NAME]
 ```
 
-Event flags: `--date`, `--time`, `--end-time`, `--duration`, `--timezone`, `--location`, `--description`, `--calendar`, `--status`, `--class`, `--transparency`, `--priority`, `--url`, `--categories`, `--geo`, `--rrule`, `--exdate`, `--rdate`, `--attach`, `--alarm`, `--attendee`, `--organizer`, `--contact`, `--resource`, `--comment`, `--related-to`
+Event flags: `--date`, `--time`, `--end-time`, `--duration`, `--timezone`, `--location`, `--description`, `--calendar`, `--status`, `--class`, `--transparency`, `--busy`, `--free`, `--priority`, `--url`, `--categories`, `--geo`, `--rrule`, `--exdate`, `--rdate`, `--attach`, `--alarm`, `--attendee`, `--organizer`, `--contact`, `--resource`, `--comment`, `--related-to`
+
+`--busy` sets `--transparency OPAQUE`, and `--free` sets `--transparency TRANSPARENT`. Chroncal refuses the two flags together.
+
+`event next` and `event prev` give the next or the previous event start, as the TUI palette jumps do. The search covers 366 days. An all-day event shows its date. With no event in the window, the text output is `No event found.`, and the JSON output is `{"found": false}`. `event jump <date>` lists the events of one day, as the TUI Go to Date action does.
 
 `event list --verbose` shows each event on a time rail, with its time, title, location, and description. A `|` starts each line of the description. The colors match the `--compact` table. Chroncal shows colors only on a terminal. Set `NO_COLOR` to turn them off.
 
@@ -805,6 +812,34 @@ chroncal freebusy --calendar NAME --from DATE --to DATE [--remote] [--format {te
 ```
 
 Each bound accepts `YYYY-MM-DD`, an RFC 3339 timestamp, or a relative date word. Without `--remote`, `freebusy` computes busy time from local recurring data. With `--remote`, it sends a CalDAV free-busy report to the linked remote calendar. Each period keeps its `FBTYPE`. A `FREE` period from the server shows as `FREE`, not as busy.
+
+### Share free times
+
+```
+chroncal share --from DATE --to DATE [--calendar "All" | "Work,Personal"] [--work-hours] [--file PATH] [--force] [--format {ics,text}] [--organizer EMAIL]
+```
+
+`share` is the CLI form of the TUI share dialog. It computes the busy time of the calendars from local data, as `freebusy` does, and writes the gaps as a `VFREEBUSY` document with `FBTYPE=FREE`. `--work-hours` keeps the free time between 09:00 and 17:00 local time on each day. The range is at most 31 days. Chroncal refuses a longer range and names the last `--to` that it accepts. The command never uploads the result.
+
+Without `--file`, chroncal writes the `.ics` data to stdout. With `--file PATH`, it writes `PATH` and a text summary `PATH.txt`. Chroncal refuses to overwrite either file without `--force`. `--format text` writes the summary to stdout, so chroncal refuses it together with `--file`. A calendar that the TUI hides still counts as busy time.
+
+### Trash
+
+```
+chroncal trash list [--calendar NAME]
+```
+
+`trash list` shows the deleted events, todos, and journals, newest first, as the TUI Recently Deleted view does. Restore a row with `event restore`, `todo restore`, or `journal restore`. Purge a row with `event purge`, `todo purge`, or `journal purge`. A deleted occurrence and a deleted tail of a series have no row ID. Restore them in the TUI trash.
+
+### View preferences
+
+```
+chroncal config list
+chroncal config get KEY
+chroncal config set KEY VALUE       # or --key KEY --value VALUE
+```
+
+`config` reads and writes the TUI view preferences in the TUI state file. The keys are `sidebar` (`on` or `off`), `week-numbers` (`on` or `off`), `week-start` (`sunday` or `monday`), and `view-mode` (`month`, `week`, `day`, or `agenda`). With no saved `week-start`, chroncal shows the `ui.week_start` value of `config.toml`.
 
 ### Alarms
 
