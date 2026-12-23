@@ -250,11 +250,13 @@ func NewEventFormModelForEditInstance(ev event.Event, instanceTime time.Time, ca
 	m.urlField.SetValue(ev.URL)
 	m.attachmentsField.SetValue(attachmentsFieldValue(ev.Attachments))
 	m.attachmentsInitial = m.attachmentsField.Value()
+	m.attachmentsStored = ev.Attachments
 	m.descField.SetValue(ev.Description)
 
 	// Restore timezone.
 	if ev.Timezone != "" {
 		m.timezoneField.SetValue(ev.Timezone)
+		m.timeField.SetTimezoneLabel(m.timezoneField.Value())
 	}
 	if ev.Transp != "" {
 		for i, opt := range m.transparencyField.options {

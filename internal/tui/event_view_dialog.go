@@ -563,7 +563,7 @@ func (m EventViewDialogModel) buildBodyLines(w int) []string {
 		location:    ev.Location,
 		conference:  ev.ConferenceURI,
 		meetingNote: ev.MeetingNote,
-		eventType:  formatEventType(ev.EventType),
+		eventType:   formatEventType(ev.EventType),
 		url:         ev.URL,
 		status:      ev.Status,
 		tags:        ev.Categories,

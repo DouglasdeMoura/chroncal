@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"strings"
 	"testing"
+	"time"
 
 	lipgloss "charm.land/lipgloss/v2"
 )
@@ -36,5 +37,20 @@ func TestTimeRangeFieldNoLabel(t *testing.T) {
 	out := stripANSI(f.View())
 	if strings.Contains(out, "(") {
 		t.Fatalf("View should not show paren label when empty:\n%s", out)
+	}
+}
+
+// TestEventFormTimezonePickRenamesTimeLabel checks that a pick in the
+// timezone picker also changes the zone name after the times.
+func TestEventFormTimezonePickRenamesTimeLabel(t *testing.T) {
+	day := time.Date(2026, 4, 10, 0, 0, 0, 0, time.Local)
+	m, _ := NewEventFormModel(day, map[int64]CalendarInfo{1: {Name: "Work"}}, ActiveTheme())
+	m.timezonePicker = NewTimezonePickerModel("UTC", m.theme)
+	m.timezonePicker.selected = "Europe/Berlin"
+	m.timezonePicker.done = true
+	m.timezonePickerOpen = true
+	m, _ = m.updateTimezonePicker(nil)
+	if out := stripANSI(m.timeField.View()); !strings.Contains(out, "(Europe/Berlin)") {
+		t.Fatalf("time label after pick:\n%s", out)
 	}
 }

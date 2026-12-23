@@ -12,11 +12,11 @@ import (
 func TestMeetingNoteExportRoundTrip(t *testing.T) {
 	start := time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC)
 	evt := event.Event{
-		UID:        "meeting-note-test",
-		CalendarID: 1,
-		Title:      "With note",
-		StartTime:  start,
-		EndTime:    start.Add(time.Hour),
+		UID:         "meeting-note-test",
+		CalendarID:  1,
+		Title:       "With note",
+		StartTime:   start,
+		EndTime:     start.Add(time.Hour),
 		MeetingNote: "https://www.notion.so/Notes-123",
 	}
 	evt.Status = "CONFIRMED"

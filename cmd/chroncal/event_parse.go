@@ -699,7 +699,6 @@ func validateAlarmTrigger(trigger string) error {
 	return errInvalidInputf("invalid alarm trigger %q (use an ISO 8601 duration such as -PT15M, or an RFC 3339 datetime)", trigger)
 }
 
-
 // validateEventType checks the friendly --type value.
 func validateEventType(v string) error {
 	switch strings.ToLower(strings.TrimSpace(v)) {
