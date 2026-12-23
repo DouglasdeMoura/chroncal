@@ -1178,3 +1178,52 @@ func TestMigration065UpDown(t *testing.T) {
 		t.Errorf("%d calendars muted after Up, want 0", n)
 	}
 }
+
+// TestMigration067MovesStoredChroncalProps checks that migration 067
+// moves the X-CHRONCAL properties that an older build stored as extra
+// properties into the columns, and deletes those rows.
+func TestMigration067MovesStoredChroncalProps(t *testing.T) {
+	conn, _, err := Open(t.TempDir() + "/mig.db")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer conn.Close()
+
+	ctx := context.Background()
+	mustExec, count := migHelpers(t, ctx, conn)
+	provider := migProvider(t, conn)
+	if _, err := provider.DownTo(ctx, 65); err != nil {
+		t.Fatalf("down to 65: %v", err)
+	}
+	mustExec(`INSERT INTO events (id, uid, calendar_id, title, start_time, end_time) VALUES
+		(1, 'a', 1, 'A', '2026-04-01T10:00:00Z', '2026-04-01T11:00:00Z'),
+		(2, 'b', 1, 'B', '2026-04-01T10:00:00Z', '2026-04-01T11:00:00Z')`)
+	mustExec(`INSERT INTO x_properties (owner_type, owner_id, name, value) VALUES
+		('event', 1, 'X-CHRONCAL-EVENT-TYPE', 'focus'),
+		('event', 1, 'X-CHRONCAL-MEETING-NOTE', 'https://n.so/a\,b'),
+		('event', 2, 'X-CHRONCAL-EVENT-TYPE', 'UNKNOWN'),
+		('event', 2, 'X-OTHER', 'keep')`)
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	var typ1, note1, typ2 string
+	if err := conn.QueryRowContext(ctx, `SELECT event_type, meeting_note FROM events WHERE id = 1`).Scan(&typ1, &note1); err != nil {
+		t.Fatalf("read event 1: %v", err)
+	}
+	if typ1 != "FOCUS" || note1 != "https://n.so/a,b" {
+		t.Errorf("event 1 = (%q, %q), want (FOCUS, https://n.so/a,b)", typ1, note1)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT event_type FROM events WHERE id = 2`).Scan(&typ2); err != nil {
+		t.Fatalf("read event 2: %v", err)
+	}
+	if typ2 != "EVENT" {
+		t.Errorf("event 2 type = %q, want EVENT for an unknown value", typ2)
+	}
+	if n := count(`SELECT COUNT(*) FROM x_properties WHERE name LIKE 'X-CHRONCAL-%'`); n != 0 {
+		t.Errorf("%d X-CHRONCAL rows stay, want 0", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM x_properties WHERE name = 'X-OTHER'`); n != 1 {
+		t.Errorf("X-OTHER rows = %d, want 1", n)
+	}
+}
