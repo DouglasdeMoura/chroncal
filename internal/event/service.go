@@ -177,12 +177,15 @@ type UpdateParams struct {
 	ConferenceURI  string
 	MeetingNote    string
 	EventType      string
-	Categories     string
-	ExDates        string
-	RDates         string
-	Geo            string
-	DurationValue  string
-	DtStamp        string
+	// Attachments replaces the attachments of the row in the transaction
+	// of a WithRelations update. Nil keeps the stored attachments.
+	Attachments   *[]model.Attachment
+	Categories    string
+	ExDates       string
+	RDates        string
+	Geo           string
+	DurationValue string
+	DtStamp       string
 }
 
 type UpsertParams struct {
@@ -232,6 +235,15 @@ func applyEventDefaults(status, transp, class *string) {
 	if *class == "" {
 		*class = "PUBLIC"
 	}
+}
+
+// replaceAttachmentsIfSet writes the attachments of an UpdateParams. A nil
+// list keeps the stored rows.
+func replaceAttachmentsIfSet(ctx context.Context, qtx *storage.Queries, eventID int64, attachments *[]model.Attachment) error {
+	if attachments == nil {
+		return nil
+	}
+	return replaceAttachmentsTx(ctx, qtx, eventID, *attachments)
 }
 
 // normalizeEventType maps a Notion Calendar event type to its stored form.
@@ -457,7 +469,10 @@ func (s *Service) UpdateWithRelations(ctx context.Context, id int64, p UpdatePar
 	qtx := s.q.WithTx(tx)
 
 	e, err := updateEventTx(ctx, qtx, id, p, func(ctx context.Context, eventID int64) error {
-		return replaceRelationsTx(ctx, qtx, eventID, attendees, alarms)
+		if err := replaceRelationsTx(ctx, qtx, eventID, attendees, alarms); err != nil {
+			return err
+		}
+		return replaceAttachmentsIfSet(ctx, qtx, eventID, p.Attachments)
 	})
 	if err != nil {
 		return Event{}, err
@@ -834,6 +849,9 @@ func (s *Service) UpdateInstanceWithRelations(ctx context.Context, calendarID in
 		return Event{}, err
 	}
 	if err := replaceRelationsTx(ctx, qtx, e.ID, attendees, alarms); err != nil {
+		return Event{}, err
+	}
+	if err := replaceAttachmentsIfSet(ctx, qtx, e.ID, p.Attachments); err != nil {
 		return Event{}, err
 	}
 	// Mark the override dirty inside the transaction so a failed sync-tracking
@@ -1217,6 +1235,9 @@ func (s *Service) UpdateFromInstanceWithRelations(ctx context.Context, calendarI
 		return Event{}, err
 	}
 	if err := replaceRelationsTx(ctx, qtx, e.ID, attendees, alarms); err != nil {
+		return Event{}, err
+	}
+	if err := replaceAttachmentsIfSet(ctx, qtx, e.ID, p.Attachments); err != nil {
 		return Event{}, err
 	}
 	// Mark both rows dirty inside the transaction so a failed sync-tracking

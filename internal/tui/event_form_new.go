@@ -144,10 +144,12 @@ func NewEventFormModel(day time.Time, calendars map[int64]CalendarInfo, theme Th
 	m.conferenceField.SetCharLimit(500)
 
 	m.meetingNoteField = NewTextField("Add meeting note link")
-	m.meetingNoteField.SetCharLimit(500)
+	// No limit: a cut on load would overwrite a longer stored link on
+	// the next save, even when the user never edits the field.
+	m.meetingNoteField.SetCharLimit(0)
 
 	m.urlField = NewTextField("Add link")
-	m.urlField.SetCharLimit(500)
+	m.urlField.SetCharLimit(0)
 
 	m.attachmentsField = NewTextField("file path or URL, comma-separated")
 	m.attachmentsField.SetCharLimit(0)

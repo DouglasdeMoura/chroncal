@@ -13,6 +13,19 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/model"
 )
 
+// changedAttachments gives the attachment list for an update: nil when
+// the Attachments field did not change, so the update keeps the rows.
+func (msg EventFormSaveMsg) changedAttachments() *[]model.Attachment {
+	if !msg.AttachmentsChanged {
+		return nil
+	}
+	atts := msg.Attachments
+	if atts == nil {
+		atts = []model.Attachment{}
+	}
+	return &atts
+}
+
 // EventFormSaveMsg is emitted when the user saves the event form. The parent
 // decides whether this is an update or a create from the live form's
 // editID (m.form.editID). The message cannot carry that value reliably.
