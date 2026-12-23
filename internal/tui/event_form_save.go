@@ -90,13 +90,13 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 	return out, "", nil
 }
 
-// maxAttachmentBytes is the largest file that the form attaches. The
-// read runs in the update loop, and the event body carries the file to
-// the server on each push.
-const maxAttachmentBytes = 10 << 20
+// maxAttachmentBytes is the largest file that the form attaches. It is
+// the import limit: a larger file would sync up, and then no pull could
+// read the event back.
+const maxAttachmentBytes = model.MaxInlineAttachmentBytes
 
 // errAttachmentTooLarge refuses a file larger than maxAttachmentBytes.
-var errAttachmentTooLarge = errors.New("file is larger than 10 MB")
+var errAttachmentTooLarge = errors.New("file is larger than 1 MB")
 
 // errAttachmentNotFile refuses a path that is not a regular file, such
 // as a directory, a pipe, or a device. A read of a pipe can block.
@@ -142,7 +142,7 @@ func readAttachmentFile(path string) ([]byte, error) {
 func attachmentErrorText(entry string, err error) string {
 	switch {
 	case errors.Is(err, errAttachmentTooLarge):
-		return entry + " is larger than 10 MB"
+		return entry + " is larger than 1 MB; attach a link to it instead"
 	case errors.Is(err, errAttachmentNotFile):
 		return entry + " is not a file"
 	default:

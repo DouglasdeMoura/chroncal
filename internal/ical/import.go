@@ -43,7 +43,7 @@ type ImportResult struct {
 
 const (
 	maxImportBytes           = 8 << 20
-	maxInlineAttachmentBytes = 1 << 20
+	maxInlineAttachmentBytes = model.MaxInlineAttachmentBytes
 )
 
 var errImportLimitExceeded = errors.New("ical import exceeds configured limits")
