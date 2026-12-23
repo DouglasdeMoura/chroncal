@@ -89,9 +89,11 @@ ON CONFLICT(calendar_id, uid, recurrence_id) DO UPDATE SET
     duration = excluded.duration,
     dtstamp = excluded.dtstamp,
     conference_uri = excluded.conference_uri,
-    -- A server can drop the X-CHRONCAL properties. A body with no
-    -- meeting note (NULL) or no event type ('') keeps the stored value.
-    meeting_note = COALESCE(excluded.meeting_note, events.meeting_note),
+    -- The export always writes X-CHRONCAL-EVENT-TYPE. A body with no
+    -- event type ('') comes from a server that drops X- properties or
+    -- from another client, so it keeps the stored note and type. A body
+    -- with the type sets both: no note there clears the note.
+    meeting_note = CASE WHEN excluded.event_type = '' THEN events.meeting_note ELSE excluded.meeting_note END,
     event_type = CASE WHEN excluded.event_type = '' THEN events.event_type ELSE excluded.event_type END,
     deleted_at = NULL,
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')

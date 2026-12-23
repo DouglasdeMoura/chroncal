@@ -657,7 +657,10 @@ func extractXPropertiesWithSet(props ical.Props, handled map[string]bool) []mode
 
 	for _, name := range names {
 		isXProp := strings.HasPrefix(name, "X-")
-		if !isXProp && (handled == nil || handled[name]) {
+		// A property that the parser reads into a field is no extra
+		// property, also when it is an X- property such as
+		// X-CHRONCAL-EVENT-TYPE. A copy would export it twice.
+		if handled[name] || (!isXProp && handled == nil) {
 			continue
 		}
 		if isLibicalDiagnosticProp(name) {

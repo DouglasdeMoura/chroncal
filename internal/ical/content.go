@@ -93,6 +93,9 @@ func contentBytes(r ImportResult) ([]byte, bool) {
 	events := make([]event.Event, 0, len(r.Events))
 	for _, e := range r.Events {
 		e = ContentEvent(e.WithStoreDefaults())
+		// A server that drops X- properties loses the chroncal fields.
+		// The local row keeps them, so they are no content here.
+		e.MeetingNote, e.EventType = "", ""
 		e.Alarms = contentAlarms(e.Alarms)
 		events = append(events, e)
 	}
