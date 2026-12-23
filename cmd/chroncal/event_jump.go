@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/douglasdemoura/chroncal/internal/recurrence"
+	"github.com/douglasdemoura/chroncal/internal/textsafe"
 )
 
 func eventJumpCmd() *cobra.Command {
@@ -61,8 +62,14 @@ The date accepts YYYY-MM-DD, RFC3339, or a relative word like today.
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Jump to %s\n", from.Format("2006-01-02"))
 			for _, e := range events {
-				fmt.Fprintf(cmd.OutOrStdout(), "%d  %s  %s\n", e.ID,
-					e.StartTime.Local().Format("2006-01-02 15:04"), e.Title)
+				// A date-only start is a floating date. LocalStart
+				// gives local midnight of that date, not the evening
+				// before west of UTC.
+				shown := e.LocalStart().Format("2006-01-02 15:04")
+				if e.AllDay {
+					shown = e.LocalStart().Format(time.DateOnly)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%d  %s  %s\n", e.ID, shown, textsafe.Display(e.Title))
 			}
 			if len(events) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "No events.")
