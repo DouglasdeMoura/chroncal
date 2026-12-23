@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/model"
 )
 
 func TestMeetingNoteExportRoundTrip(t *testing.T) {
@@ -96,5 +97,26 @@ func TestSameContentComparesChroncalPropsOnBothSides(t *testing.T) {
 	}
 	if SameContent(sent, decodeForTest(t, string(server))) {
 		t.Fatal("SameContent = true for two different meeting notes")
+	}
+}
+
+// TestExportSkipsStoredChroncalXProps checks an event that an older build
+// stored with the chroncal properties as extra properties. The export
+// writes each one once, from the columns.
+func TestExportSkipsStoredChroncalXProps(t *testing.T) {
+	start := time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC)
+	evt := event.Event{UID: "old-xprops", Title: "Focus", StartTime: start, EndTime: start.Add(time.Hour),
+		EventType: "OOO", MeetingNote: "https://n.so/new",
+		XProperties: []model.XProperty{
+			{Name: "X-CHRONCAL-EVENT-TYPE", Value: "FOCUS", Params: "{}"},
+			{Name: "X-CHRONCAL-MEETING-NOTE", Value: "https://n.so/old", Params: "{}"},
+		}}
+	out, err := ExportEvents([]event.Event{evt}, "")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	s := string(out)
+	if strings.Count(s, "X-CHRONCAL-EVENT-TYPE") != 1 || strings.Contains(s, "FOCUS") || strings.Contains(s, "n.so/old") {
+		t.Fatalf("export writes a stale chroncal property:\n%s", s)
 	}
 }
