@@ -331,6 +331,12 @@ func emitXProperties(comp *ical.Component, xprops []model.XProperty) {
 		if xp.Name == xpropOriginalDTEND {
 			continue
 		}
+		// The event columns supply these two. A build before the columns
+		// stored them as extra properties, and an emit here would send a
+		// second, stale value.
+		if xp.Name == "X-CHRONCAL-MEETING-NOTE" || xp.Name == "X-CHRONCAL-EVENT-TYPE" {
+			continue
+		}
 		comp.Props.Add(propFromXProperty(xp))
 	}
 }
