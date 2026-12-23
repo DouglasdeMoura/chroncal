@@ -86,3 +86,32 @@ func TestUpdateInstanceWithRelations_Attachments(t *testing.T) {
 		t.Fatalf("override attachments = %+v", got)
 	}
 }
+
+// TestCreate_AttachmentsInTransaction checks that Create writes the
+// attachments in its transaction, so a failed write leaves no event.
+func TestCreate_AttachmentsInTransaction(t *testing.T) {
+	db, q := testutil.NewTestDB(t)
+	svc := NewService(db, q)
+	ctx := context.Background()
+	start := time.Date(2026, 4, 1, 14, 0, 0, 0, time.UTC)
+	p := CreateParams{CalendarID: 1, Title: "With file", StartTime: start, EndTime: start.Add(time.Hour),
+		Attachments: []model.Attachment{{URI: "https://x/a.pdf"}}}
+	e, err := svc.Create(ctx, p)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if got, _ := svc.ListAttachments(ctx, e.ID); len(got) != 1 {
+		t.Fatalf("attachments = %+v, want one", got)
+	}
+
+	if _, err := db.ExecContext(ctx, `DROP TABLE event_attachments`); err != nil {
+		t.Fatalf("drop event_attachments: %v", err)
+	}
+	p.Title = "Rolled back"
+	if _, err := svc.Create(ctx, p); err == nil {
+		t.Fatal("Create succeeded, want the attachment write error")
+	}
+	if n := countRows(t, db, `SELECT COUNT(*) FROM events WHERE title = 'Rolled back'`); n != 0 {
+		t.Fatalf("event rows after a failed create = %d, want 0", n)
+	}
+}

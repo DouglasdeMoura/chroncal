@@ -321,6 +321,7 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 			Transp:         msg.Transp,
 			Class:          msg.Class,
 			Categories:     msg.Categories,
+			Attachments:    msg.Attachments,
 		})
 		if err != nil {
 			return eventCreatedMsg{calendarID: calID, err: err}
@@ -332,11 +333,6 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 		}
 		if len(alarms) > 0 {
 			err = m.app.Events.ReplaceAlarms(ctx, created.ID, alarms)
-		}
-		if len(msg.Attachments) > 0 {
-			if aerr := m.app.Events.ReplaceAttachments(ctx, created.ID, msg.Attachments); aerr != nil && err == nil {
-				err = aerr
-			}
 		}
 		return eventCreatedMsg{calendarID: calID, err: err}
 	}

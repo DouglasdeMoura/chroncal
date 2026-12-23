@@ -150,13 +150,16 @@ type CreateParams struct {
 	ConferenceURI  string
 	MeetingNote    string
 	EventType      string
-	Categories     string
-	ExDates        string
-	RDates         string
-	RecurrenceID   string
-	Geo            string
-	DurationValue  string
-	DtStamp        string
+	// Attachments are written in the create transaction, so a failed
+	// write leaves no event behind.
+	Attachments   []model.Attachment
+	Categories    string
+	ExDates       string
+	RDates        string
+	RecurrenceID  string
+	Geo           string
+	DurationValue string
+	DtStamp       string
 }
 
 type UpdateParams struct {
@@ -423,6 +426,11 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Event, error) {
 	if cats := ParseCategoryList(p.Categories); len(cats) > 0 {
 		if err := replaceCategoriesTx(ctx, qtx, e.ID, cats); err != nil {
 			return Event{}, fmt.Errorf("replace categories: %w", err)
+		}
+	}
+	if len(p.Attachments) > 0 {
+		if err := replaceAttachmentsTx(ctx, qtx, e.ID, p.Attachments); err != nil {
+			return Event{}, err
 		}
 	}
 	// Mark dirty inside the transaction so a failed sync-tracking write rolls
