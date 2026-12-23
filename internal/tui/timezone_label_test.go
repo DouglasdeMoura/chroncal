@@ -54,3 +54,13 @@ func TestEventFormTimezonePickRenamesTimeLabel(t *testing.T) {
 		t.Fatalf("time label after pick:\n%s", out)
 	}
 }
+
+// TestTimeRangeFieldLabelDropsEscapes checks that a zone name from a
+// server or a file writes no escape code to the terminal.
+func TestTimeRangeFieldLabelDropsEscapes(t *testing.T) {
+	f := NewTimeRangeField(dimTestColor())
+	f.SetTimezoneLabel("Evil\x1b]0;title\x07Zone")
+	if strings.Contains(f.View(), "\x1b]0;") {
+		t.Fatalf("label writes an escape code")
+	}
+}
