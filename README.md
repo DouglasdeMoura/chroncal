@@ -381,7 +381,7 @@ Event flags: `--date`, `--time`, `--end-time`, `--duration`, `--timezone`, `--lo
 
 `--busy` sets `--transparency OPAQUE`, and `--free` sets `--transparency TRANSPARENT`. Chroncal refuses the two flags together.
 
-`event next` and `event prev` give the next or the previous event start, as the TUI palette jumps do. The search covers 366 days. An all-day event shows its date. With no event in the window, the text output is `No event found.`, and the JSON output is `{"found": false}`. `event jump <date>` lists the events of one day, as the TUI Go to Date action does.
+`event next` and `event prev` give the next or the previous event start, as the TUI palette jumps do. The search covers one year. An all-day event shows its date. With no event in the window, the text output is `No event found.`, and the JSON output is `{"found": false}`. `event jump <date>` lists the events of one day, as the TUI Go to Date action does.
 
 `event list --verbose` shows each event on a time rail, with its time, title, location, and description. A `|` starts each line of the description. The colors match the `--compact` table. Chroncal shows colors only on a terminal. Set `NO_COLOR` to turn them off.
 
@@ -839,7 +839,7 @@ chroncal config get KEY
 chroncal config set KEY VALUE       # or --key KEY --value VALUE
 ```
 
-`config` reads and writes the TUI view preferences in the TUI state file. The keys are `sidebar` (`on` or `off`), `week-numbers` (`on` or `off`), `week-start` (`sunday` or `monday`), and `view-mode` (`month`, `week`, `day`, or `agenda`). With no saved `week-start`, chroncal shows the `ui.week_start` value of `config.toml`.
+`config` reads and writes the TUI view preferences in the TUI state file. Close the TUI before `config set`: an open TUI saves its own values over the change. The keys are `sidebar` (`on` or `off`), `week-numbers` (`on` or `off`), `week-start` (`sunday` or `monday`), and `view-mode` (`month`, `week`, `day`, or `agenda`). With no saved `week-start`, chroncal shows the `ui.week_start` value of `config.toml`.
 
 ### Alarms
 

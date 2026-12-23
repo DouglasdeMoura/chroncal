@@ -300,3 +300,16 @@ func TestExportFreeRejectsBadRange(t *testing.T) {
 		t.Fatal("reverse range error = nil, want error")
 	}
 }
+
+// TestExportFreeOrganizerIsAURI checks that a bare email gets the mailto
+// scheme.
+func TestExportFreeOrganizerIsAURI(t *testing.T) {
+	from := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+	data, err := ExportFree(nil, from, from.Add(time.Hour), "owner@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "ORGANIZER:mailto:owner@example.com") {
+		t.Fatalf("organizer is not a mailto URI: %s", data)
+	}
+}

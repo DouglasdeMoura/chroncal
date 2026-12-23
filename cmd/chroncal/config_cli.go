@@ -93,7 +93,9 @@ func configSetCmd() *cobra.Command {
 		Short: "Write one view preference",
 		Long: `Write one view preference. Keys are sidebar, week-numbers, week-start, view-mode.
 Boolean values are on, off, true, or false. Week start is sunday or monday.
-View mode is month, week, day, or agenda.`,
+View mode is month, week, day, or agenda.
+
+Close the TUI first. An open TUI saves its own values over this change.`,
 		Example: `  chroncal config set sidebar off
   chroncal config set week-start monday
   chroncal config set --key view-mode --value agenda`,
@@ -110,7 +112,10 @@ View mode is month, week, day, or agenda.`,
 			if len(args) == 2 {
 				key, value = args[0], args[1]
 			}
-			s := config.LoadUIState()
+			s, err := config.ReadUIState()
+			if err != nil {
+				return fmt.Errorf("read state: %w", err)
+			}
 			key = strings.ToLower(strings.TrimSpace(key))
 			value = strings.TrimSpace(value)
 			switch key {

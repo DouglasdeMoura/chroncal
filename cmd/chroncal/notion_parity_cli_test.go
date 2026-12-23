@@ -14,19 +14,14 @@ func TestEventAddBusyFreeAliases(t *testing.T) {
 	stdout, stderr, err := runChroncalCommand(t,
 		"event", "add", "Busy meeting",
 		"--date", "2026-04-10", "--time", "09:00",
-		"--busy",
+		"--transparency", "TRANSPARENT", "--busy", "--output", "json",
 	)
 	if err != nil {
 		t.Fatalf("add --busy: %v (stderr=%q stdout=%q)", err, stderr, stdout)
 	}
 	var created map[string]any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout)), &created); err != nil {
-		// Text output is fine; just ensure no error. Re-run with json.
-		_, _, err = runChroncalCommand(t, "event", "list", "--from", "2026-04-10", "--to", "2026-04-10", "--output", "json")
-		if err != nil {
-			t.Fatalf("list: %v", err)
-		}
-		return
+		t.Fatalf("decode add %q: %v", stdout, err)
 	}
 	if got, _ := created["transp"].(string); got != "OPAQUE" {
 		t.Fatalf("transp = %q, want OPAQUE", got)
@@ -171,5 +166,49 @@ func TestParseJumpTimeNow(t *testing.T) {
 	got, err := parseJumpTime("after", "now", now)
 	if err != nil || !got.Equal(now) {
 		t.Fatalf("parseJumpTime(now) = %v, %v; want %v", got, err, now)
+	}
+}
+
+// TestEventJumpAcceptsRFC3339 checks that a timestamp selects its local day.
+func TestEventJumpAcceptsRFC3339(t *testing.T) {
+	setupCalendarCLITestEnv(t)
+	t.Setenv("TZ", "America/Sao_Paulo")
+	out, stderr, err := runChroncalCommand(t, "event", "jump", "2026-04-10T01:00:00Z", "--output", "json")
+	if err != nil {
+		t.Fatalf("jump: %v (stderr=%q)", err, stderr)
+	}
+	if !strings.Contains(out, `"2026-04-09"`) {
+		t.Fatalf("jump = %s, want the local day 2026-04-09", out)
+	}
+}
+
+// TestEventNextReportsAnOverride checks is_override of a stored override.
+func TestEventNextReportsAnOverride(t *testing.T) {
+	setupCalendarCLITestEnv(t)
+	out, stderr, err := runChroncalCommand(t, "event", "add", "Daily", "--date", "2026-04-10", "--time", "09:00",
+		"--timezone", "UTC", "--rrule", "FREQ=DAILY;COUNT=3", "--output", "json")
+	if err != nil {
+		t.Fatalf("add: %v (stderr=%q)", err, stderr)
+	}
+	var created map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &created); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	uid := created["uid"].(string)
+	if _, stderr, err := runChroncalCommand(t, "event", "update", uid, "--recurrence-id", "2026-04-11T09:00:00Z", "--title", "Moved"); err != nil {
+		t.Fatalf("update: %v (stderr=%q)", err, stderr)
+	}
+	for after, want := range map[string]bool{"2026-04-11T00:00:00Z": true, "2026-04-12T00:00:00Z": false} {
+		out, stderr, err := runChroncalCommand(t, "event", "next", "--after", after, "--output", "json")
+		if err != nil {
+			t.Fatalf("next: %v (stderr=%q)", err, stderr)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &got); err != nil {
+			t.Fatalf("decode %q: %v", out, err)
+		}
+		if got["is_override"] != want {
+			t.Fatalf("next --after %s = %v, want is_override %v", after, got, want)
+		}
 	}
 }
