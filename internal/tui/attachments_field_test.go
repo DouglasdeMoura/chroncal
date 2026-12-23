@@ -113,7 +113,7 @@ func TestSplitAttachmentEntries(t *testing.T) {
 		"a.txt,b.txt":                             {"a.txt", "b.txt"},
 	}
 	for in, want := range cases {
-		got := splitAttachmentEntries(in)
+		got := splitAttachmentEntries(in, nil)
 		if len(got) != len(want) {
 			t.Errorf("%q = %q, want %q", in, got, want)
 			continue
@@ -148,5 +148,43 @@ func TestEventViewShowsAttachments(t *testing.T) {
 		if !strings.Contains(plain, want) {
 			t.Errorf("view missing %q:\n%s", want, plain)
 		}
+	}
+}
+
+// TestParseAttachmentsFieldStoredLabels checks stored attachments whose
+// label is unusual: a file name with a comma and an inline file with no
+// name. A change of the field keeps both.
+func TestParseAttachmentsFieldStoredLabels(t *testing.T) {
+	stored := []model.Attachment{
+		{Filename: "Q1, final.pdf", Data: []byte("q1")},
+		{Data: []byte("blob")},
+	}
+	value := attachmentsFieldValue(stored)
+	if value != "Q1, final.pdf, attachment-1" {
+		t.Fatalf("field value = %q", value)
+	}
+	atts, bad, err := parseAttachmentsField(value+", https://x/y", stored)
+	if err != nil {
+		t.Fatalf("parse: %v (entry %q)", err, bad)
+	}
+	if len(atts) != 3 || string(atts[0].Data) != "q1" || string(atts[1].Data) != "blob" || atts[2].URI != "https://x/y" {
+		t.Fatalf("parsed = %+v", atts)
+	}
+}
+
+// TestParseAttachmentsFieldHomePath checks that "~/" names the home
+// directory, because the TUI has no shell to expand it.
+func TestParseAttachmentsFieldHomePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "agenda.pdf"), []byte("pdf"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	atts, bad, err := parseAttachmentsField("~/agenda.pdf", nil)
+	if err != nil {
+		t.Fatalf("parse: %v (entry %q)", err, bad)
+	}
+	if len(atts) != 1 || atts[0].Filename != "agenda.pdf" || string(atts[0].Data) != "pdf" {
+		t.Fatalf("parsed = %+v", atts)
 	}
 }

@@ -720,8 +720,9 @@ func padLines(lines []string, w, h int) string {
 // server or a file goes through textsafe.Display.
 func attachmentDetailLines(atts []model.Attachment, w int) []string {
 	lines := make([]string, 0, len(atts))
-	for _, a := range atts {
-		name := attachmentLabel(a)
+	labels := attachmentLabels(atts)
+	for i, a := range atts {
+		name := labels[i]
 		if a.FmtType != "" {
 			name += " (" + a.FmtType + ")"
 		}
