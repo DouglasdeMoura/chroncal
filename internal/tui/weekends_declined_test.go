@@ -203,3 +203,47 @@ func TestNextEventSkipsHiddenWeekends(t *testing.T) {
 		t.Fatalf("next = %v, want %v", got, mon)
 	}
 }
+
+// TestNextEventFromAHiddenDay checks Next and Previous Event with the
+// cursor on a hidden day. The grid shows a hidden Saturday on Friday, so
+// both directions find the Friday event. From a hidden Sunday, an all-day
+// event on Monday is next.
+func TestNextEventFromAHiddenDay(t *testing.T) {
+	fri := time.Date(2026, 4, 10, 10, 0, 0, 0, time.Local)
+	mon := time.Date(2026, 4, 13, 0, 0, 0, 0, time.Local)
+	m := Model{viewMode: viewWeek, events: []event.Event{
+		{Title: "Fri", StartTime: fri.UTC(), EndTime: fri.Add(time.Hour).UTC()},
+		{Title: "Mon", StartTime: mon.UTC(), EndTime: mon.Add(time.Hour).UTC()},
+	}}
+	m.week = NewWeekModel(fri).SetWeekStart(time.Monday).SetShowWeekends(false)
+	m.week.cursor = time.Date(2026, 4, 11, 0, 0, 0, 0, time.Local)
+	for _, next := range []bool{true, false} {
+		if got := m.nextPrevEventStart(next); got == nil || !got.Equal(fri) {
+			t.Fatalf("Saturday, next=%v = %v, want %v", next, got, fri)
+		}
+	}
+	m.week = NewWeekModel(fri).SetWeekStart(time.Sunday).SetShowWeekends(false)
+	m.week.cursor = time.Date(2026, 4, 12, 0, 0, 0, 0, time.Local)
+	if got := m.nextPrevEventStart(true); got == nil || !got.Equal(mon) {
+		t.Fatalf("Sunday next = %v, want %v", got, mon)
+	}
+}
+
+// TestDeclinedToggleDropsAnOlderLoad checks that a load from before the
+// toggle does not bring the declined events back.
+func TestDeclinedToggleDropsAnOlderLoad(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := NewModel(nil, "")
+	from, to := m.expectedEventRange()
+	old := eventsLoadedMsg{from: from, to: to, events: []event.Event{{ID: 1, Title: "Declined", StartTime: from, EndTime: from.Add(time.Hour)}}}
+	next, _ := m.toggleDeclined()
+	next, _ = next.(Model).handleEventsLoaded(old)
+	if got := next.(Model).events; len(got) != 0 {
+		t.Fatalf("events = %v, want the older load dropped", got)
+	}
+	old.hideDeclined, old.events = true, nil
+	next, _ = next.(Model).handleEventsLoaded(old)
+	if next.(Model).loadedFrom != from {
+		t.Fatal("the load of the toggle did not land")
+	}
+}

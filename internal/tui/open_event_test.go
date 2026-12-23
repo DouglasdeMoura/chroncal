@@ -111,6 +111,7 @@ func TestWithOpenEvent_AllDayUsesItsUTCDate(t *testing.T) {
 }
 
 func TestEventsLoaded_OpensPendingEventAndSelectsAgendaRow(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	day := time.Date(2026, 4, 21, 9, 0, 0, 0, time.Local)
 	ev := event.Event{
 		ID:         7,

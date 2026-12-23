@@ -43,9 +43,13 @@ type eventsLoadedMsg struct {
 	// current m.events (agenda infinite-scroll path). merge=false means
 	// replace m.events entirely. That is a full refresh: initial load,
 	// cursor jump, view change, or post-mutation reload.
-	merge  bool
-	events []event.Event
-	err    error
+	merge bool
+	// hideDeclined is the toggle value of the query. The handler drops a
+	// response of the other value, so a slow load from before the toggle
+	// does not bring the declined events back.
+	hideDeclined bool
+	events       []event.Event
+	err          error
 }
 
 type calendarsLoadedMsg struct {

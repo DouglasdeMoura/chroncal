@@ -20,7 +20,7 @@ func TestEventsLoadedMsg_StaleDropPreservesAgendaWindow(t *testing.T) {
 	currentStart := time.Date(2026, 3, 1, 0, 0, 0, 0, time.Local)
 	agenda = agenda.ResetWindow(currentStart)
 
-	m := Model{viewMode: viewAgenda, agenda: agenda}
+	m := Model{viewMode: viewAgenda, agenda: agenda, showDeclined: true}
 
 	// A real load seeds its range from expectedEventRange, so the fresh
 	// response must carry that exact range to pass the stale-drop guard.
@@ -84,11 +84,12 @@ func TestEventsLoadedMsg_IncrementalMergeAppendsToExisting(t *testing.T) {
 		EndTime:   time.Date(2026, 4, 24, 10, 0, 0, 0, time.UTC),
 	}
 	m := Model{
-		viewMode:   viewAgenda,
-		agenda:     NewAgendaModel(today),
-		events:     []event.Event{aprEv},
-		loadedFrom: apr23,
-		loadedTo:   may23,
+		showDeclined: true,
+		viewMode:     viewAgenda,
+		agenda:       NewAgendaModel(today),
+		events:       []event.Event{aprEv},
+		loadedFrom:   apr23,
+		loadedTo:     may23,
 	}
 
 	// Simulate backward expansion: windowStart moves to March 24.
@@ -137,11 +138,12 @@ func TestEventsLoadedMsg_IncrementalStaleDropped(t *testing.T) {
 		EndTime:   time.Date(2026, 4, 24, 10, 0, 0, 0, time.UTC),
 	}
 	m := Model{
-		viewMode:   viewAgenda,
-		agenda:     NewAgendaModel(today),
-		events:     []event.Event{existing},
-		loadedFrom: apr23,
-		loadedTo:   may23,
+		showDeclined: true,
+		viewMode:     viewAgenda,
+		agenda:       NewAgendaModel(today),
+		events:       []event.Event{existing},
+		loadedFrom:   apr23,
+		loadedTo:     may23,
 	}
 
 	// Stale incremental result for a range that doesn't touch the currently
@@ -214,7 +216,7 @@ func TestExpectedEventRange_AgendaTracksWindow(t *testing.T) {
 	agenda := NewAgendaModel(today).ResetWindow(
 		time.Date(2026, 3, 1, 0, 0, 0, 0, time.Local),
 	)
-	m := Model{viewMode: viewAgenda, agenda: agenda}
+	m := Model{viewMode: viewAgenda, agenda: agenda, showDeclined: true}
 
 	from, to := m.expectedEventRange()
 	// The near edge stays at the UTC midnight: the local midnight converts

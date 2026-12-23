@@ -97,6 +97,11 @@ func (m Model) nextPrevEventStart(next bool) *time.Time {
 	hideWeekends := m.viewMode == viewWeek && !m.showWeekends
 	if m.viewMode == viewWeek {
 		cursor = m.week.cursor
+		if shown := m.week.visibleCursor(); next && shown.Before(cursor) {
+			// The grid shows a cursor on a hidden Saturday on Friday, so
+			// the events of that Friday are next.
+			cursor = shown
+		}
 	}
 	best := (*time.Time)(nil)
 	for _, ev := range m.events {
