@@ -653,15 +653,21 @@ func validateGeo(geo string) error {
 // validateURL checks that a URL has a scheme per RFC 3986. Empty string is
 // allowed (optional field).
 func validateURL(u string) error {
+	return validateURLFlag("--url", u)
+}
+
+// validateURLFlag checks a link that the flag named flag gives. The error
+// names that flag.
+func validateURLFlag(flag, u string) error {
 	if u == "" {
 		return nil
 	}
 	parsed, err := url.Parse(u)
 	if err != nil {
-		return errInvalidInputf("invalid --url %q: %v", u, err)
+		return errInvalidInputf("invalid %s %q: %v", flag, u, err)
 	}
 	if parsed.Scheme == "" {
-		return errInvalidInputf("invalid --url %q: must include a scheme (e.g. https://example.com)", u)
+		return errInvalidInputf("invalid %s %q: must include a scheme (e.g. https://example.com)", flag, u)
 	}
 	return nil
 }
