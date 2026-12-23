@@ -252,6 +252,13 @@ func NewEventFormModelForEditInstance(ev event.Event, instanceTime time.Time, ca
 	m.meetingNoteStored = ev.MeetingNote
 	m.urlField.SetValue(ev.URL)
 	m.urlStored = ev.URL
+	if !instanceTime.IsZero() {
+		// The master and its overrides share one server object. A new
+		// override of one occurrence takes no copy of the inline files of
+		// the series (EventFormSaveMsg.occurrenceAttachments), and the
+		// scope prompt says so.
+		_, m.seriesFiles = splitSeriesFiles(ev.Attachments)
+	}
 	m.attachmentsField.SetValue(attachmentsFieldValue(ev.Attachments))
 	m.attachmentsInitial = m.attachmentsField.Value()
 	m.attachmentsStored = ev.Attachments

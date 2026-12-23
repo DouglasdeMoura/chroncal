@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAttachmentsFieldValueRoundTrip(t *testing.T) {
@@ -279,4 +281,102 @@ func TestKeepStoredMeetingNote(t *testing.T) {
 	if got := keepStored("https://n.so/new", stored); got != "https://n.so/new" {
 		t.Fatalf("edited = %q", got)
 	}
+}
+
+// TestOccurrenceEditKeepsSeriesFilesOnTheSeries checks the form of one
+// occurrence. The field lists every attachment. A new override takes the
+// links and no copy of the inline files of the series, a note says so,
+// and an "All events" edit can remove a file of the series.
+func TestOccurrenceEditKeepsSeriesFilesOnTheSeries(t *testing.T) {
+	m, a := newDBBackedModel(t)
+	ctx := context.Background()
+	start := time.Date(2026, 4, 1, 14, 0, 0, 0, time.UTC)
+	master, err := a.Events.Create(ctx, event.CreateParams{CalendarID: 1, Title: "Series", StartTime: start, EndTime: start.Add(time.Hour),
+		RecurrenceRule: "FREQ=DAILY;COUNT=9", Attachments: []model.Attachment{
+			{URI: "https://x/a.pdf"}, {Filename: "b.bin", Data: []byte("data")},
+		}})
+	require.NoError(t, err)
+	stored, err := a.Events.ListAttachments(ctx, master.ID)
+	require.NoError(t, err)
+	ev := master
+	ev.Attachments = stored
+	cals := map[int64]CalendarInfo{1: {Name: "Work"}}
+
+	names := func(id int64) []string {
+		atts, err := a.Events.ListAttachments(ctx, id)
+		require.NoError(t, err)
+		out := make([]string, 0, len(atts))
+		for _, att := range atts {
+			out = append(out, att.URI+att.Filename)
+		}
+		return out
+	}
+	saveAt := func(inst time.Time, field string) EventFormSaveMsg {
+		form, _ := NewEventFormModelForEditInstance(ev, inst, cals, NewTheme(true))
+		require.Equal(t, "https://x/a.pdf, b.bin", form.attachmentsField.Value())
+		atts, _, err := parseAttachmentsField(field, form.attachmentsStored)
+		require.NoError(t, err)
+		return EventFormSaveMsg{CalendarID: 1, Title: "Series", StartTime: inst, EndTime: inst.Add(time.Hour),
+			InstanceTime: inst, Attachments: atts, AttachmentsChanged: field != form.attachmentsInitial, SeriesFiles: form.seriesFiles}
+	}
+
+	// The scope prompt says that "This event" takes no file, and only
+	// when the list holds a file of the series.
+	const note = "keeps links, not the attached files"
+	m.form, _ = NewEventFormModelForEditInstance(ev, start.AddDate(0, 0, 3), cals, NewTheme(true))
+	m.width, m.height = 80, 24
+	for field, want := range map[string]bool{"https://x/a.pdf, b.bin": true, "https://x/a.pdf": false} {
+		updated, _ := m.Update(saveAt(start.AddDate(0, 0, 3), field))
+		pm := updated.(Model)
+		require.True(t, pm.choiceOpen)
+		view := strings.Join(strings.Fields(strings.ReplaceAll(stripANSI(pm.choiceDialog.View()), "│", " ")), " ")
+		require.Equal(t, want, strings.Contains(view, note), "field %q: %s", field, view)
+	}
+
+	// This event, untouched: the override takes the link only.
+	inst := start.AddDate(0, 0, 1)
+	require.NoError(t, m.dispatchEditScope(master.ID, 0, saveAt(inst, "https://x/a.pdf, b.bin")).(eventUpdatedMsg).err)
+	ov, err := a.Events.GetByUIDAndRecurrenceID(ctx, master.UID, inst.Format(time.RFC3339))
+	require.NoError(t, err)
+	require.Equal(t, []string{"https://x/a.pdf"}, names(ov.ID))
+
+	// All events, with the file removed: the master drops it.
+	inst = start.AddDate(0, 0, 2)
+	require.NoError(t, m.dispatchEditScope(master.ID, 2, saveAt(inst, "https://x/a.pdf")).(eventUpdatedMsg).err)
+	require.Equal(t, []string{"https://x/a.pdf"}, names(master.ID))
+}
+
+// TestAttachmentsTotalCountsOnlyNewFiles checks the total cap. A field
+// that reads a new file meets the cap with every file of the list. A
+// removal or a link passes, also over the cap.
+func TestAttachmentsTotalCountsOnlyNewFiles(t *testing.T) {
+	stored := []model.Attachment{{Filename: "big.bin", Data: make([]byte, 7<<19)}}
+	path := filepath.Join(t.TempDir(), "new.bin")
+	require.NoError(t, os.WriteFile(path, make([]byte, model.MaxInlineAttachmentBytes), 0o600))
+	_, _, err := parseAttachmentsField("big.bin, "+path, stored)
+	require.ErrorIs(t, err, errAttachmentsTotal)
+	_, _, err = parseAttachmentsField(path, stored)
+	require.NoError(t, err, "the file of the series left the list")
+
+	over := make([]model.Attachment, 0, 5)
+	for i := range 5 {
+		over = append(over, model.Attachment{Filename: fmt.Sprintf("s%d.bin", i), Data: make([]byte, model.MaxInlineAttachmentBytes)})
+	}
+	_, _, err = parseAttachmentsField("s0.bin, s1.bin, s2.bin, s3.bin", over)
+	require.NoError(t, err, "a removal from a list over the cap")
+
+	small := filepath.Join(t.TempDir(), "small.bin")
+	require.NoError(t, os.WriteFile(small, make([]byte, 1024), 0o600))
+	_, _, err = parseAttachmentsField("s0.bin, s1.bin, s2.bin, s3.bin, "+small, over)
+	require.NoError(t, err, "a swap for a smaller file")
+}
+
+// TestOccurrenceAttachmentsKeepsANewEqualFile checks that a new override
+// keeps a file that the user adds, also when a file of the series has the
+// same name and content.
+func TestOccurrenceAttachmentsKeepsANewEqualFile(t *testing.T) {
+	series := model.Attachment{ID: 7, Filename: "a.bin", Data: []byte("x")}
+	added := model.Attachment{Filename: "a.bin", Data: []byte("x")}
+	msg := EventFormSaveMsg{Attachments: []model.Attachment{series, added}, SeriesFiles: []model.Attachment{series}}
+	require.Equal(t, []model.Attachment{added}, *msg.occurrenceAttachments())
 }
