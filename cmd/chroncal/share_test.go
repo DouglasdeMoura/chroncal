@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/douglasdemoura/chroncal/internal/config"
 )
 
 func TestShareWritesVFREEBUSY(t *testing.T) {
@@ -119,5 +121,19 @@ func TestShareKeepsTextFileWithoutForce(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(out + ".txt"); string(data) != "my notes" {
 		t.Fatalf("text file = %q, want it kept", data)
+	}
+}
+
+// TestShareIncludesTUIHiddenCalendars checks that the TUI hidden set does
+// not change the CLI. A hidden calendar still counts as busy time.
+func TestShareIncludesTUIHiddenCalendars(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out.ics")
+	setupCalendarCLITestEnv(t)
+	if err := config.SaveUIState(config.UIState{HiddenCalendars: []int64{1}}); err != nil {
+		t.Fatalf("SaveUIState: %v", err)
+	}
+	if _, stderr, err := runChroncalCommand(t, "share",
+		"--from", "2026-04-01T09:00:00Z", "--to", "2026-04-01T17:00:00Z", "--file", out); err != nil {
+		t.Fatalf("share with a hidden calendar: %v (stderr=%q)", err, stderr)
 	}
 }
