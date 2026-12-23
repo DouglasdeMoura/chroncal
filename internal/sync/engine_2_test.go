@@ -640,6 +640,30 @@ END:VCALENDAR
 // that the server holds exactly our payload and finalize it as a success.
 func TestEnginePushLostPutResponseIsNotFalseConflict(t *testing.T) {
 	t.Parallel()
+	for _, dropsXProps := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dropsXProps=%v", dropsXProps), func(t *testing.T) {
+			t.Parallel()
+			testLostPutResponse(t, dropsXProps)
+		})
+	}
+}
+
+// dropChroncalLines removes the X-CHRONCAL lines of an iCal body, as a
+// server that drops X- properties does.
+func dropChroncalLines(body []byte) []byte {
+	lines := strings.SplitAfter(string(body), "\r\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		if !strings.HasPrefix(l, "X-CHRONCAL-") {
+			kept = append(kept, l)
+		}
+	}
+	return []byte(strings.Join(kept, ""))
+}
+
+// testLostPutResponse runs the issue #294 case. With dropsXProps, the
+// server keeps the body without its X-CHRONCAL properties.
+func testLostPutResponse(t *testing.T, dropsXProps bool) {
 
 	engine, db, q := newTestEngine(t)
 	ctx := context.Background()
@@ -676,6 +700,10 @@ func TestEnginePushLostPutResponseIsNotFalseConflict(t *testing.T) {
 			}, nil
 		case http.MethodGet:
 			// The server now holds exactly the body we PUT on the first try.
+			served := putBody
+			if dropsXProps {
+				served = dropChroncalLines(putBody)
+			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Status:     "200 OK",
@@ -683,7 +711,7 @@ func TestEnginePushLostPutResponseIsNotFalseConflict(t *testing.T) {
 					"Content-Type": []string{"text/calendar; charset=utf-8"},
 					"Etag":         []string{`"etag-after"`},
 				},
-				Body:    io.NopCloser(bytes.NewReader(putBody)),
+				Body:    io.NopCloser(bytes.NewReader(served)),
 				Request: r,
 			}, nil
 		default:
