@@ -31,3 +31,22 @@ func TestParseAttachFlagsLimits(t *testing.T) {
 		t.Fatalf("directory err = %v, want the kind refusal", err)
 	}
 }
+
+// TestParseAttachFlagsTotal checks the cap on the sum of the inline files.
+func TestParseAttachFlagsTotal(t *testing.T) {
+	dir := t.TempDir()
+	flags := make([]string, 0, 5)
+	for i := range 5 {
+		p := filepath.Join(dir, "f"+string(rune('a'+i)))
+		if err := os.WriteFile(p, make([]byte, model.MaxInlineAttachmentBytes), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		flags = append(flags, p)
+	}
+	if _, err := parseAttachFlags(flags[:4]); err != nil {
+		t.Fatalf("four files at the limit: %v", err)
+	}
+	if _, err := parseAttachFlags(flags); err == nil || !strings.Contains(err.Error(), "4 MB together") {
+		t.Fatalf("five files err = %v, want the total refusal", err)
+	}
+}

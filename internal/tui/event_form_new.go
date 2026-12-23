@@ -249,7 +249,9 @@ func NewEventFormModelForEditInstance(ev event.Event, instanceTime time.Time, ca
 	m.locationField.SetValue(ev.Location)
 	m.conferenceField.SetValue(ev.ConferenceURI)
 	m.meetingNoteField.SetValue(ev.MeetingNote)
+	m.meetingNoteStored = ev.MeetingNote
 	m.urlField.SetValue(ev.URL)
+	m.urlStored = ev.URL
 	m.attachmentsField.SetValue(attachmentsFieldValue(ev.Attachments))
 	m.attachmentsInitial = m.attachmentsField.Value()
 	m.attachmentsStored = ev.Attachments

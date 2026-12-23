@@ -2,6 +2,7 @@ package ical
 
 import (
 	"bytes"
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
@@ -118,5 +119,20 @@ func TestExportSkipsStoredChroncalXProps(t *testing.T) {
 	s := string(out)
 	if strings.Count(s, "X-CHRONCAL-EVENT-TYPE") != 1 || strings.Contains(s, "FOCUS") || strings.Contains(s, "n.so/old") {
 		t.Fatalf("export writes a stale chroncal property:\n%s", s)
+	}
+}
+
+// TestDecodeInlineAttachmentAtTheLimit checks that a file of exactly the
+// limit decodes. DecodedLen counts the base64 padding.
+func TestDecodeInlineAttachmentAtTheLimit(t *testing.T) {
+	for _, n := range []int{model.MaxInlineAttachmentBytes - 2, model.MaxInlineAttachmentBytes - 1, model.MaxInlineAttachmentBytes} {
+		enc := base64.StdEncoding.EncodeToString(make([]byte, n))
+		if data, err := decodeInlineAttachment(enc); err != nil || len(data) != n {
+			t.Fatalf("size %d: len %d, %v", n, len(data), err)
+		}
+	}
+	enc := base64.StdEncoding.EncodeToString(make([]byte, model.MaxInlineAttachmentBytes+1))
+	if _, err := decodeInlineAttachment(enc); err == nil {
+		t.Fatal("a file over the limit decodes")
 	}
 }

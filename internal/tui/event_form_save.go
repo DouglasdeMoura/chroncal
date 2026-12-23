@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/douglasdemoura/chroncal/internal/model"
@@ -25,15 +26,35 @@ func attachmentLabels(atts []model.Attachment) []string {
 	for i, a := range atts {
 		switch {
 		case a.URI != "":
-			labels[i] = a.URI
+			labels[i] = fieldText(a.URI)
 		case a.Filename != "":
-			labels[i] = a.Filename
+			labels[i] = fieldText(a.Filename)
 		default:
 			unnamed++
 			labels[i] = fmt.Sprintf("attachment-%d", unnamed)
 		}
 	}
 	return labels
+}
+
+// fieldText gives s as a text field shows it. The field replaces a tab
+// or a newline and drops a control rune, so a stored value must take the
+// same form before the form compares it with the field.
+func fieldText(s string) string {
+	ti := textinput.New()
+	ti.CharLimit = 0
+	ti.SetValue(s)
+	return ti.Value()
+}
+
+// keepStored gives the stored value when the field still shows it, so an
+// untouched value is saved byte for byte. Else it gives the field value.
+func keepStored(fieldValue, stored string) string {
+	v := strings.TrimSpace(fieldValue)
+	if v == strings.TrimSpace(fieldText(stored)) {
+		return strings.TrimSpace(stored)
+	}
+	return v
 }
 
 // attachmentsFieldValue joins the attachment labels into the
@@ -87,6 +108,11 @@ func parseAttachmentsField(value string, stored []model.Attachment) ([]model.Att
 		}
 		out = append(out, model.Attachment{Data: data, Filename: filepath.Base(path), FmtType: fmttype})
 	}
+	// A larger body fails the import of each pull. Files that a pull
+	// stored stay: only a field that adds inline data hits the limit.
+	if total := model.InlineBytes(out); total > model.MaxInlineAttachmentsTotalBytes && total > model.InlineBytes(stored) {
+		return nil, "", errAttachmentsTotal
+	}
 	return out, "", nil
 }
 
@@ -97,6 +123,10 @@ const maxAttachmentBytes = model.MaxInlineAttachmentBytes
 
 // errAttachmentTooLarge refuses a file larger than maxAttachmentBytes.
 var errAttachmentTooLarge = errors.New("file is larger than 1 MB")
+
+// errAttachmentsTotal refuses inline files larger than
+// model.MaxInlineAttachmentsTotalBytes together.
+var errAttachmentsTotal = errors.New("files are larger than 4 MB together")
 
 // errAttachmentNotFile refuses a path that is not a regular file, such
 // as a directory, a pipe, or a device. A read of a pipe can block.
@@ -143,6 +173,8 @@ func attachmentErrorText(entry string, err error) string {
 	switch {
 	case errors.Is(err, errAttachmentTooLarge):
 		return entry + " is larger than 1 MB; attach a link to it instead"
+	case errors.Is(err, errAttachmentsTotal):
+		return "The files are larger than 4 MB together; attach links instead"
 	case errors.Is(err, errAttachmentNotFile):
 		return entry + " is not a file"
 	default:
@@ -337,7 +369,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 		}
 		attachments = parsed
 	}
-	url := strings.TrimSpace(m.urlField.Value())
+	url := keepStored(m.urlField.Value(), m.urlStored)
 
 	// Parse comma-separated emails into attendees. The People field only
 	// exposes email addresses, so re-attach each email's original participation
@@ -395,7 +427,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 				Description:        strings.TrimSpace(m.descField.Value()),
 				Location:           strings.TrimSpace(m.locationField.Value()),
 				ConferenceURI:      strings.TrimSpace(m.conferenceField.Value()),
-				MeetingNote:        strings.TrimSpace(m.meetingNoteField.Value()),
+				MeetingNote:        keepStored(m.meetingNoteField.Value(), m.meetingNoteStored),
 				URL:                url,
 				Attachments:        attachments,
 				AttachmentsChanged: attachmentsChanged,
@@ -466,7 +498,7 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 	desc := strings.TrimSpace(m.descField.Value())
 	location := strings.TrimSpace(m.locationField.Value())
 	conference := strings.TrimSpace(m.conferenceField.Value())
-	meetingNote := strings.TrimSpace(m.meetingNoteField.Value())
+	meetingNote := keepStored(m.meetingNoteField.Value(), m.meetingNoteStored)
 
 	return func() tea.Msg {
 		return EventFormSaveMsg{

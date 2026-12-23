@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -229,5 +230,53 @@ func TestParseAttachmentsFieldRefusesNonFiles(t *testing.T) {
 	}
 	if got := attachmentErrorText(bad, err); got != big+" is larger than 1 MB; attach a link to it instead" {
 		t.Fatalf("message = %q", got)
+	}
+}
+
+// TestAttachmentsTotalCap checks that the field refuses new inline files
+// over the total cap, and keeps stored files that already pass it.
+func TestAttachmentsTotalCap(t *testing.T) {
+	dir := t.TempDir()
+	paths := make([]string, 0, 5)
+	for i := range 5 {
+		p := filepath.Join(dir, fmt.Sprintf("f%d.bin", i))
+		if err := os.WriteFile(p, make([]byte, model.MaxInlineAttachmentBytes), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	if _, _, err := parseAttachmentsField(strings.Join(paths, ", "), nil); !errors.Is(err, errAttachmentsTotal) {
+		t.Fatalf("err = %v, want errAttachmentsTotal", err)
+	}
+	stored := make([]model.Attachment, 0, 5)
+	for i := range 5 {
+		stored = append(stored, model.Attachment{Filename: fmt.Sprintf("s%d.bin", i), Data: make([]byte, model.MaxInlineAttachmentBytes)})
+	}
+	value := attachmentsFieldValue(stored) + ", https://x/y"
+	if atts, _, err := parseAttachmentsField(value, stored); err != nil || len(atts) != 6 {
+		t.Fatalf("stored files plus a link = %d, %v; want 6, nil", len(atts), err)
+	}
+}
+
+// TestAttachmentLabelWithTab checks that a stored file name with a tab
+// still matches the field, which shows the tab as a space.
+func TestAttachmentLabelWithTab(t *testing.T) {
+	stored := []model.Attachment{{Filename: "a\tb.pdf", Data: []byte("x")}}
+	ti := fieldText(attachmentsFieldValue(stored))
+	atts, bad, err := parseAttachmentsField(ti+", https://x/new", stored)
+	if err != nil || len(atts) != 2 || atts[0].Filename != "a\tb.pdf" {
+		t.Fatalf("atts = %+v, bad %q, err %v", atts, bad, err)
+	}
+}
+
+// TestKeepStoredMeetingNote checks that an untouched value with a newline
+// saves byte for byte, and an edit saves the field value.
+func TestKeepStoredMeetingNote(t *testing.T) {
+	stored := "line one\nline two"
+	if got := keepStored(fieldText(stored), stored); got != stored {
+		t.Fatalf("untouched = %q, want %q", got, stored)
+	}
+	if got := keepStored("https://n.so/new", stored); got != "https://n.so/new" {
+		t.Fatalf("edited = %q", got)
 	}
 }

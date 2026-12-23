@@ -539,7 +539,10 @@ func floatingOrTZ(floating bool, tz string) string {
 // size limit. The length is checked before decode so a deliberately oversized
 // payload is rejected without a large buffer allocation.
 func decodeInlineAttachment(value string) ([]byte, error) {
-	if base64.StdEncoding.DecodedLen(len(value)) > maxInlineAttachmentBytes {
+	// DecodedLen counts the '=' padding, so subtract it: a file of exactly
+	// the limit must pass, as the write paths allow it.
+	padding := len(value) - len(strings.TrimRight(value, "="))
+	if base64.StdEncoding.DecodedLen(len(value))-padding > maxInlineAttachmentBytes {
 		return nil, fmt.Errorf("%w: inline attachment exceeds %d bytes", errImportLimitExceeded, maxInlineAttachmentBytes)
 	}
 	data, err := base64.StdEncoding.DecodeString(value)

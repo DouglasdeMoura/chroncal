@@ -182,6 +182,10 @@ type EventFormModel struct {
 	urlField           *TextField
 	attachmentsField   *TextField
 	attachmentsInitial string
+	// meetingNoteStored and urlStored hold the values of the edited event,
+	// so a save of an untouched field keeps them byte for byte.
+	meetingNoteStored string
+	urlStored         string
 	// attachmentsStored holds the stored attachments of the edited event.
 	// A save keeps each one that the field still names.
 	attachmentsStored []model.Attachment
