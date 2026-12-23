@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	goical "github.com/emersion/go-ical"
@@ -53,7 +54,12 @@ func ExportFreeWork(busy []freebusy.Period, from, to time.Time, organizer string
 
 	if organizer != "" {
 		prop := &goical.Prop{Name: goical.PropOrganizer}
+		// ORGANIZER holds a URI (RFC 5545 section 3.3.3). Keep a value
+		// that has a scheme.
 		prop.Value = organizer
+		if !strings.Contains(organizer, ":") {
+			prop.Value = "mailto:" + organizer
+		}
 		component.Props.Set(prop)
 	}
 

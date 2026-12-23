@@ -23,7 +23,7 @@ func eventNextCmd() *cobra.Command {
 		Long: `Find the next event start at or after a time.
 
 This mirrors the TUI palette Next Event jump (nav.next).
-The search window is 366 days forward. The output is text or JSON.
+The search covers one year forward. The output is text or JSON.
 `,
 		Example: `  chroncal event next
   chroncal event next --after 2026-04-10T09:00:00Z
@@ -76,7 +76,7 @@ func eventPrevCmd() *cobra.Command {
 		Long: `Find the previous event start before a time.
 
 This mirrors the TUI palette Previous Event jump (nav.prev).
-The search window is 366 days back. The output is text or JSON.
+The search covers one year back. The output is text or JSON.
 `,
 		Example: `  chroncal event prev
   chroncal event prev --before 2026-04-10T09:00:00Z
@@ -205,7 +205,7 @@ func printEventJump(cmd *cobra.Command, e *recurrence.ExpandedEvent) error {
 			"start":       startText,
 			"all_day":     e.AllDay,
 			"calendar_id": e.CalendarID,
-			"is_override": e.IsOverride,
+			"is_override": e.IsOverride || e.IsRecurrenceOverride(),
 		})
 	}
 	_, err := fmt.Fprintf(w, "%d  %s  %s\n", e.ID, shown, textsafe.Display(e.Title))

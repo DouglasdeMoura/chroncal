@@ -1061,7 +1061,10 @@ func accountDisplayNames(ctx context.Context, a *app.App) (map[int64]string, err
 }
 
 func setCalendarHidden(id int64, hide bool) error {
-	state := config.LoadUIState()
+	state, err := config.ReadUIState()
+	if err != nil {
+		return fmt.Errorf("read state: %w", err)
+	}
 	next := make([]int64, 0, len(state.HiddenCalendars)+1)
 	found := false
 	for _, existing := range state.HiddenCalendars {

@@ -33,7 +33,7 @@ The date accepts YYYY-MM-DD, RFC3339, or a relative word like today.
 			defer a.Close()
 			ctx := context.Background()
 			now := time.Now()
-			day, err := parseCLIDate("date", args[0], now, time.Local)
+			day, err := parseJumpTime("date", args[0], now)
 			if err != nil {
 				return err
 			}
@@ -44,7 +44,7 @@ The date accepts YYYY-MM-DD, RFC3339, or a relative word like today.
 					return err
 				}
 			}
-			from := startOfDay(day, time.Local)
+			from := startOfDay(day.In(time.Local), time.Local)
 			to := dayAfter(from)
 			events, err := a.Recurrences.ListFilteredEvents(ctx, recurrence.EventListParams{
 				CalendarID: calID,

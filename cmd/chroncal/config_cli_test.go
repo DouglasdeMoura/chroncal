@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -141,5 +142,24 @@ func TestConfigSetPositional(t *testing.T) {
 	}
 	if _, _, err := runChroncalCommand(t, "config", "set", "sidebar"); err == nil {
 		t.Fatal("config set with a key and no value succeeded")
+	}
+}
+
+// TestConfigSetKeepsAnUnreadableState checks that config set does not
+// replace a state file that it cannot read.
+func TestConfigSetKeepsAnUnreadableState(t *testing.T) {
+	setupCalendarCLITestEnv(t)
+	if err := config.SaveUIState(config.UIState{}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(os.Getenv("XDG_STATE_HOME"), "chroncal", "state.json")
+	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := runChroncalCommand(t, "config", "set", "sidebar", "off"); err == nil || !strings.Contains(stderr, "state.json") {
+		t.Fatalf("config set = %v (stderr=%q), want an error that names the file", err, stderr)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "{broken" {
+		t.Fatalf("state = %q, want it kept", data)
 	}
 }

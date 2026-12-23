@@ -2,6 +2,9 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,19 +34,33 @@ func defaultUIState() UIState {
 // LoadUIState reads persisted UI state. Files that are gone or malformed
 // yield defaults. Callers do not need to distinguish first-run from error.
 func LoadUIState() UIState {
-	path, err := stateFile()
+	s, err := ReadUIState()
 	if err != nil {
-		return defaultUIState()
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return defaultUIState()
-	}
-	s := defaultUIState()
-	if err := json.Unmarshal(data, &s); err != nil {
 		return defaultUIState()
 	}
 	return s
+}
+
+// ReadUIState reads persisted UI state for a caller that changes one field
+// and saves the rest. No file yields defaults. Any other failure is an
+// error, so the caller does not replace a file that it did not read.
+func ReadUIState() (UIState, error) {
+	path, err := stateFile()
+	if err != nil {
+		return UIState{}, err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return defaultUIState(), nil
+	}
+	if err != nil {
+		return UIState{}, err
+	}
+	s := defaultUIState()
+	if err := json.Unmarshal(data, &s); err != nil {
+		return UIState{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return s, nil
 }
 
 // SaveUIState writes UI state atomically via a temp file + rename.

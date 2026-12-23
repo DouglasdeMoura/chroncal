@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -116,13 +117,7 @@ This command never uploads or hosts a link. It stays local.`,
 				return err
 			}
 			if filePath != "" {
-				if err := os.WriteFile(filePath, ics, 0o600); err != nil {
-					return fmt.Errorf("write share: %w", err)
-				}
-				if err := os.WriteFile(filePath+".txt", []byte(sharefreebusy.FormatText(free)), 0o600); err != nil {
-					return fmt.Errorf("write share text: %w", err)
-				}
-				return nil
+				return writeShareFiles(filePath, ics, []byte(sharefreebusy.FormatText(free)), force)
 			}
 			_, err = cmd.OutOrStdout().Write(ics)
 			return err
@@ -140,6 +135,54 @@ This command never uploads or hosts a link. It stays local.`,
 	_ = cmd.MarkFlagRequired("from")
 	_ = cmd.MarkFlagRequired("to")
 	return cmd
+}
+
+// writeShareFiles writes the .ics file and its .txt summary. It opens both
+// files before it writes to one of them, so a file that it cannot open
+// leaves the other path as it was. Without force it refuses a file that
+// another process created after the first check.
+func writeShareFiles(path string, ics, text []byte, force bool) error {
+	icsFile, created, err := openShareFile(path, force)
+	if err != nil {
+		return fmt.Errorf("write share: %w", err)
+	}
+	textFile, _, err := openShareFile(path+".txt", force)
+	if err != nil {
+		icsFile.Close()
+		if created {
+			os.Remove(path)
+		}
+		return fmt.Errorf("write share text: %w", err)
+	}
+	return errors.Join(replaceContent(icsFile, ics), replaceContent(textFile, text))
+}
+
+// openShareFile opens an output file and keeps its content. It reports
+// whether this call created the file. Only force opens an existing file.
+func openShareFile(path string, force bool) (*os.File, bool, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil || !force || !errors.Is(err, os.ErrExist) {
+		return f, err == nil, err
+	}
+	f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)
+	return f, false, err
+}
+
+// replaceContent writes data as the whole content of the file and closes
+// it. A device or a pipe, for example a link to /dev/null, has no content
+// to remove.
+func replaceContent(f *os.File, data []byte) error {
+	info, err := f.Stat()
+	if err == nil && info.Mode().IsRegular() {
+		err = f.Truncate(0)
+	}
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return fmt.Errorf("write share: %w", err)
+	}
+	return nil
 }
 
 func shareIDsOwners(ctx context.Context, a *app.App, spec string) ([]int64, map[int64]string, error) {
