@@ -82,20 +82,34 @@ func SameContent(sent []byte, server *ical.Calendar) (same bool) {
 	if err != nil || b.SkippedComponents > 0 {
 		return false
 	}
-	fa, okA := contentBytes(a)
-	fb, okB := contentBytes(b)
+	// A server that drops X- properties loses the chroncal fields, and
+	// the local row keeps them. Compare the fields only when both bodies
+	// carry X-CHRONCAL-EVENT-TYPE.
+	drop := !allTyped(a) || !allTyped(b)
+	fa, okA := contentBytes(a, drop)
+	fb, okB := contentBytes(b, drop)
 	return okA && okB && len(fa) > 0 && bytes.Equal(fa, fb)
+}
+
+// allTyped reports that each event of r carries X-CHRONCAL-EVENT-TYPE.
+func allTyped(r ImportResult) bool {
+	for _, e := range r.Events {
+		if e.EventType == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // contentBytes returns the export of the content form of each item of r,
 // in the order of the UID and the recurrence ID.
-func contentBytes(r ImportResult) ([]byte, bool) {
+func contentBytes(r ImportResult, dropChroncal bool) ([]byte, bool) {
 	events := make([]event.Event, 0, len(r.Events))
 	for _, e := range r.Events {
 		e = ContentEvent(e.WithStoreDefaults())
-		// A server that drops X- properties loses the chroncal fields.
-		// The local row keeps them, so they are no content here.
-		e.MeetingNote, e.EventType = "", ""
+		if dropChroncal {
+			e.MeetingNote, e.EventType = "", ""
+		}
 		e.Alarms = contentAlarms(e.Alarms)
 		events = append(events, e)
 	}

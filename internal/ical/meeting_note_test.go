@@ -77,3 +77,24 @@ func TestSameContentIgnoresChroncalProps(t *testing.T) {
 		t.Fatalf("SameContent = false for a body without the chroncal properties")
 	}
 }
+
+// TestSameContentComparesChroncalPropsOnBothSides checks that two bodies
+// that both carry the chroncal properties differ when the notes differ.
+func TestSameContentComparesChroncalPropsOnBothSides(t *testing.T) {
+	start := time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC)
+	base := event.Event{UID: "same-note", Title: "Focus", StartTime: start, EndTime: start.Add(time.Hour),
+		Status: "CONFIRMED", Transp: "OPAQUE", Class: "PUBLIC", EventType: "EVENT"}
+	a, b := base, base
+	a.MeetingNote, b.MeetingNote = "https://n.so/1", "https://n.so/2"
+	sent, err := ExportEvents([]event.Event{a}, "")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	server, err := ExportEvents([]event.Event{b}, "")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if SameContent(sent, decodeForTest(t, string(server))) {
+		t.Fatal("SameContent = true for two different meeting notes")
+	}
+}
