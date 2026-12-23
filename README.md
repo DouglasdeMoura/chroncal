@@ -839,7 +839,7 @@ chroncal config get KEY
 chroncal config set KEY VALUE       # or --key KEY --value VALUE
 ```
 
-`config` reads and writes the TUI view preferences in the TUI state file. Close the TUI before `config set`: an open TUI saves its own values over the change. The keys are `sidebar` (`on` or `off`), `week-numbers` (`on` or `off`), `week-start` (`sunday` or `monday`), and `view-mode` (`month`, `week`, `day`, or `agenda`). With no saved `week-start`, chroncal shows the `ui.week_start` value of `config.toml`.
+`config` reads and writes the TUI view preferences in the TUI state file. Close the TUI before `config set`: an open TUI saves its own values over the change. The keys are `sidebar` (`on` or `off`), `week-numbers` (`on` or `off`), `week-start` (`sunday` or `monday`), `view-mode` (`month`, `week`, `day`, or `agenda`), `weekends` (`on` or `off`), and `declined-events` (`on` or `off`). With no saved `week-start`, chroncal shows the `ui.week_start` value of `config.toml`.
 
 ### Alarms
 
@@ -1189,6 +1189,13 @@ The TUI ships two built-in themes:
 
 Override with `ui.theme = "default"` in `config.toml` or
 `CHRONCAL_UI_THEME=default`.
+
+### TUI view toggles
+
+The command palette has two view toggles with no key. Chroncal saves each choice in the TUI state file. `chroncal config` reads and writes the same values.
+
+- **Toggle Weekends** hides Saturday and Sunday in the week view. The cursor and the next and previous event keys skip the hidden days.
+- **Toggle Declined Events** hides the events that you declined, in every view. Chroncal finds your reply through the owner email of the calendar (`calendar update --email`). A calendar with no owner email shows all its events.
 
 ### TUI key bindings
 
