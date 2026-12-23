@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,11 +53,12 @@ This command never uploads or hosts a link. It stays local.`,
 				return errInvalidInputf("invalid --format %q (must be ics or text)", format)
 			}
 			now := time.Now()
-			from, err := parseShareTimeFlag("from", fromStr, now)
+			from, err := parseFreeBusyTime("from", fromStr, now, false)
 			if err != nil {
 				return err
 			}
-			to, err := parseShareTimeFlag("to", toStr, now)
+			// A date-only or relative --to includes that day, as in freebusy.
+			to, err := parseFreeBusyTime("to", toStr, now, true)
 			if err != nil {
 				return err
 			}
@@ -136,19 +139,6 @@ This command never uploads or hosts a link. It stays local.`,
 	return cmd
 }
 
-func parseShareTimeFlag(flag, input string, now time.Time) (time.Time, error) {
-	if t, ok := resolveRelativeDate(input, now, time.Local); ok {
-		return t, nil
-	}
-	if d, ok := parseCivilDate(input); ok {
-		return startOfDay(d, time.Local), nil
-	}
-	if t, err := time.Parse(time.RFC3339, input); err == nil {
-		return t, nil
-	}
-	return time.Time{}, errInvalidInputf("--%s: invalid value %q (expected YYYY-MM-DD, RFC3339, or a relative date like today)", flag, input)
-}
-
 func shareIDsOwners(ctx context.Context, a *app.App, spec string) ([]int64, map[int64]string, error) {
 	owners := map[int64]string{}
 	spec = strings.TrimSpace(spec)
@@ -196,10 +186,13 @@ func shareIDsOwners(ctx context.Context, a *app.App, spec string) ([]int64, map[
 	return ids, owners, nil
 }
 
+// shareOrganizer gives the owner email of the calendar with the lowest
+// ID, so each run names the same organizer.
 func shareOrganizer(owners map[int64]string) string {
-	for _, email := range owners {
-		if email != "" {
-			return email
+	ids := slices.Sorted(maps.Keys(owners))
+	for _, id := range ids {
+		if owners[id] != "" {
+			return owners[id]
 		}
 	}
 	return ""
