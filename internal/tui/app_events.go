@@ -142,16 +142,26 @@ func (m Model) loadEventsIncremental() tea.Cmd {
 // (full refresh).
 func (m Model) queryEventsRange(from, to time.Time, merge bool) tea.Cmd {
 	showDeclined := m.showDeclined
-	owners := make(map[int64]string, len(m.calendars))
-	for id, cal := range m.calendars {
-		if cal.OwnerEmail != "" {
-			owners[id] = cal.OwnerEmail
-		}
-	}
 	return func() tea.Msg {
+		ctx := context.Background()
+		// Read the owner emails from the store, not from m.calendars.
+		// The first load runs beside the calendar load, so m.calendars
+		// can still be empty, and each declined event would show.
+		owners := map[int64]string{}
+		if !showDeclined {
+			cals, err := m.app.Calendars.List(ctx)
+			if err != nil {
+				return eventsLoadedMsg{err: err, from: from, to: to, merge: merge}
+			}
+			for _, c := range cals {
+				if c.OwnerEmail != "" {
+					owners[c.ID] = c.OwnerEmail
+				}
+			}
+		}
 		// The rows carry their alarms, so the day dialog can show them
 		// (issue #912).
-		expanded, err := m.app.Recurrences.ListExpandedEvents(context.Background(), from, to, recurrence.WithAlarms())
+		expanded, err := m.app.Recurrences.ListExpandedEvents(ctx, from, to, recurrence.WithAlarms())
 		events := make([]event.Event, 0, len(expanded))
 		for _, e := range expanded {
 			if !showDeclined && ownerDeclinedExpanded(e, owners[e.CalendarID]) {
