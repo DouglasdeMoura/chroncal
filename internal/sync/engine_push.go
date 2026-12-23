@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -2244,6 +2245,11 @@ func (e *Engine) putAlreadyLanded(ctx context.Context, client *caldav.Client, pa
 	if err != nil {
 		return "", false
 	}
+	// A server that drops X- properties drops the chroncal fields of the
+	// sent body. The compare then leaves them out of the sent body too.
+	if serverRes.Data != nil && !hasChroncalType(serverRes.Data.Component) {
+		sent = &ical.Calendar{Component: withoutChroncalProps(sent.Component)}
+	}
 	sentBody, err := caldav.EncodeCalendar(sent)
 	if err != nil {
 		return "", false
@@ -2258,6 +2264,40 @@ func (e *Engine) putAlreadyLanded(ctx context.Context, client *caldav.Client, pa
 		return "", false
 	}
 	return serverRes.ETag, true
+}
+
+// chroncalProps are the properties that hold the event columns
+// meeting_note and event_type.
+var chroncalProps = []string{"X-CHRONCAL-MEETING-NOTE", "X-CHRONCAL-EVENT-TYPE"}
+
+// hasChroncalType reports that a component of the tree carries
+// X-CHRONCAL-EVENT-TYPE.
+func hasChroncalType(c *ical.Component) bool {
+	if c == nil {
+		return false
+	}
+	if len(c.Props["X-CHRONCAL-EVENT-TYPE"]) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(c.Children, hasChroncalType)
+}
+
+// withoutChroncalProps returns a copy of the tree without chroncalProps.
+// It does not change c.
+func withoutChroncalProps(c *ical.Component) *ical.Component {
+	if c == nil {
+		return nil
+	}
+	out := &ical.Component{Name: c.Name, Props: make(ical.Props, len(c.Props))}
+	for name, props := range c.Props {
+		if !slices.Contains(chroncalProps, name) {
+			out.Props[name] = props
+		}
+	}
+	for _, child := range c.Children {
+		out.Children = append(out.Children, withoutChroncalProps(child))
+	}
+	return out
 }
 
 // adoptGatedEditConflict settles the open edit conflict of a pushed row

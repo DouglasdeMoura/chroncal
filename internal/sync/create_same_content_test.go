@@ -101,3 +101,41 @@ func TestLinkClosesAnEarlierCreateConflict(t *testing.T) {
 		t.Fatalf("sync resource = %+v, %v; want a clean linked row", sr, err)
 	}
 }
+
+// TestCreateLinkKeepsTheServerBodyAndLocalFields covers a server copy of
+// the item with no X-CHRONCAL properties. The create links to the object
+// and does not write it: a full local body would roll back the SEQUENCE
+// and the alarm UIDs of the server. The local row keeps the meeting note
+// and the event type, and the next local edit sends them.
+func TestCreateLinkKeepsTheServerBodyAndLocalFields(t *testing.T) {
+	t.Parallel()
+	engine, q, srv, calA, _ := newICloudPairEngine(t)
+	ctx := context.Background()
+
+	uid := "same-item-focus"
+	path := "/cal/a/" + uid + ".ics"
+	srv.setRemoteBody(path, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//x//EN\r\nBEGIN:VEVENT\r\nUID:"+uid+
+		"\r\nDTSTAMP:20260403T100000Z\r\nSEQUENCE:5\r\nDTSTART:20260403T100000Z\r\nDTEND:20260403T110000Z\r\nSUMMARY:Same\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+	start := time.Date(2026, 4, 3, 10, 0, 0, 0, time.UTC)
+	if _, err := engine.events.UpsertByUID(ctx, event.UpsertParams{
+		UID: uid, CalendarID: calA, Title: "Same", StartTime: start, EndTime: start.Add(time.Hour),
+		EventType: "FOCUS", MeetingNote: "https://n.so/a",
+	}); err != nil {
+		t.Fatalf("UpsertByUID: %v", err)
+	}
+	if err := q.MarkResourceDirty(ctx, calA, uid, "event"); err != nil {
+		t.Fatalf("MarkResourceDirty: %v", err)
+	}
+
+	res, err := engine.PushLocalEdits(ctx, calA)
+	if err != nil || len(res.Errors) != 0 || res.Conflicts != 0 {
+		t.Fatalf("push = %+v, %v; want no conflict", res, err)
+	}
+	if body := srv.body(path); !strings.Contains(body, "SEQUENCE:5") || strings.Contains(body, "X-CHRONCAL") {
+		t.Fatalf("server body = %q, want the object unchanged", body)
+	}
+	got, err := engine.events.GetByCalendarUID(ctx, calA, uid)
+	if err != nil || got.EventType != "FOCUS" || got.MeetingNote != "https://n.so/a" {
+		t.Fatalf("local event = %+v, %v; want the note and the type kept", got, err)
+	}
+}
