@@ -227,7 +227,7 @@ func TestParseAttachmentsFieldRefusesNonFiles(t *testing.T) {
 	if !errors.Is(err, errAttachmentTooLarge) {
 		t.Fatalf("big file: err = %v, want errAttachmentTooLarge", err)
 	}
-	if got := attachmentErrorText(bad, err); got != big+" is larger than 10 MB" {
+	if got := attachmentErrorText(bad, err); got != big+" is larger than 1 MB; attach a link to it instead" {
 		t.Fatalf("message = %q", got)
 	}
 }

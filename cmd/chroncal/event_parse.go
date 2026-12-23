@@ -523,10 +523,25 @@ func parseAttachFlags(flags []string) ([]model.Attachment, error) {
 			// URI attachment
 			out = append(out, model.Attachment{URI: target, FmtType: fmttype})
 		} else {
-			// File path — read as blob
+			// File path: read as blob. Check the kind and the size before
+			// the read. An open of a named pipe blocks, and the import
+			// refuses an inline attachment over the limit.
+			info, err := os.Stat(target)
+			if err != nil {
+				return nil, fmt.Errorf("read attachment %q: %w", target, err)
+			}
+			if !info.Mode().IsRegular() {
+				return nil, errInvalidInputf("attachment %q is not a regular file", target)
+			}
+			if info.Size() > model.MaxInlineAttachmentBytes {
+				return nil, errInvalidInputf("attachment %q is larger than 1 MB; attach a link to it instead", target)
+			}
 			data, err := os.ReadFile(target)
 			if err != nil {
 				return nil, fmt.Errorf("read attachment %q: %w", target, err)
+			}
+			if len(data) > model.MaxInlineAttachmentBytes {
+				return nil, errInvalidInputf("attachment %q is larger than 1 MB; attach a link to it instead", target)
 			}
 			if fmttype == "" {
 				fmttype = mime.TypeByExtension(filepath.Ext(target))
