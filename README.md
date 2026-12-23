@@ -377,11 +377,13 @@ chroncal event prev           [--before DATE] [--calendar NAME]
 chroncal event jump           <date> [--calendar NAME]
 ```
 
-Event flags: `--date`, `--time`, `--end-time`, `--duration`, `--timezone`, `--location`, `--description`, `--calendar`, `--status`, `--class`, `--transparency`, `--busy`, `--free`, `--priority`, `--url`, `--categories`, `--geo`, `--rrule`, `--exdate`, `--rdate`, `--attach`, `--alarm`, `--attendee`, `--organizer`, `--contact`, `--resource`, `--comment`, `--related-to`
+Event flags: `--date`, `--time`, `--end-time`, `--duration`, `--timezone`, `--location`, `--description`, `--calendar`, `--status`, `--class`, `--transparency`, `--busy`, `--free`, `--priority`, `--url`, `--meeting-note`, `--type`, `--categories`, `--geo`, `--rrule`, `--exdate`, `--rdate`, `--attach`, `--alarm`, `--attendee`, `--organizer`, `--contact`, `--resource`, `--comment`, `--related-to`
 
 `--busy` sets `--transparency OPAQUE`, and `--free` sets `--transparency TRANSPARENT`. Chroncal refuses the two flags together.
 
 `event next` and `event prev` give the next or the previous event start, as the TUI palette jumps do. The search covers one year. An all-day event shows its date. With no event in the window, the text output is `No event found.`, and the JSON output is `{"found": false}`. `event jump <date>` lists the events of one day, as the TUI Go to Date action does.
+
+`--meeting-note URL` stores a link to the notes of a meeting, for example a Notion page. `--type` sets the event type: `event` (the default), `focus`, `ooo` (out of office), or `birthday`. Chroncal writes both values to the server as `X-CHRONCAL-MEETING-NOTE` and `X-CHRONCAL-EVENT-TYPE`, so your other devices get them. Do not put a private link in the meeting note of an event with guests. A server can copy the properties of an event into the invitations that it sends. A server that drops `X-` properties keeps neither value, and chroncal then keeps the local values.
 
 `event list --verbose` shows each event on a time rail, with its time, title, location, and description. A `|` starts each line of the description. The colors match the `--compact` table. Chroncal shows colors only on a terminal. Set `NO_COLOR` to turn them off.
 
@@ -1083,7 +1085,7 @@ chroncal --event standup-uid --at 2026-04-17T14:00:00Z
 
 **Views**: month, week, day, agenda. Switch with `m`, `w`, `d`, `a`. Press `W` to switch the first day of the week between Sunday and Monday. The TUI stores the choice, the same way it stores the view. `ui.week_start` in `config.toml` sets the default before a stored choice exists.
 
-The TUI can create, edit, view, and delete events. Event details include alarms, attendees, and attachments. The detail pane of the day dialog also lists the alarms of the selected event. The new-event form selects the default calendar (see `calendar set-default`). When the default calendar is hidden or does not accept events, the form selects the first calendar by name. Long titles wrap in the event details. Use `p` to copy event details. Use `u` to undo a delete, in the main view or in the day dialog.
+The TUI can create, edit, view, and delete events. Event details include alarms, attendees, and attachments. The event form has the fields Type, Meeting note, Link, and Attachments. The time row shows the time zone of the event. In Attachments, enter a comma-separated list of links (`https://...`) and file paths. Chroncal stores a file inline, up to 1 MiB, the import limit. For a larger file, attach a link. Chroncal refuses a path that is not a regular file. The CLI `--attach` flag uses the same rules. A saved attachment shows by its name and stays when you keep the name in the field. The detail pane of the day dialog also lists the alarms of the selected event. The new-event form selects the default calendar (see `calendar set-default`). When the default calendar is hidden or does not accept events, the form selects the first calendar by name. Long titles wrap in the event details. Use `p` to copy event details. Use `u` to undo a delete, in the main view or in the day dialog.
 
 The sidebar uses quiet, collapsible account sections. There is a separate **Local** section. Active calendars show an item-colored filled `●` circle. Hidden calendars show an outline `○` circle. Space or a click on the circle toggles visibility. Calendar colors stay on calendar rows, not on account headings.
 
