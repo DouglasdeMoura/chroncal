@@ -261,6 +261,30 @@ func TestEventService_ListByCalendarAndDateRange(t *testing.T) {
 	}
 }
 
+func TestEventService_ListByDateRangeZeroToStaysOpen(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	createEvent(t, svc) // April 1
+
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	events, err := svc.ListByDateRange(ctx, from, time.Time{})
+	if err != nil {
+		t.Fatalf("ListByDateRange: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("ListByDateRange with an open upper bound got %d events, want 1", len(events))
+	}
+
+	calendarEvents, err := svc.ListByCalendarAndDateRange(ctx, 1, from, time.Time{})
+	if err != nil {
+		t.Fatalf("ListByCalendarAndDateRange: %v", err)
+	}
+	if len(calendarEvents) != 1 {
+		t.Fatalf("ListByCalendarAndDateRange with an open upper bound got %d events, want 1", len(calendarEvents))
+	}
+}
+
 func TestEventService_Update(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
