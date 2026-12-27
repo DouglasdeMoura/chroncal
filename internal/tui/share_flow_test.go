@@ -182,7 +182,7 @@ func TestShareOverwriteConfirm(t *testing.T) {
 // A failed write returns the user to the dialog, with the cause under the
 // path. A dialog that the user opened in the meantime stays.
 func TestShareWriteFailureReturnsToTheDialog(t *testing.T) {
-	done := ShareExportDoneMsg{Err: &fs.PathError{Op: "open", Path: "/x/share.ics", Err: fs.ErrPermission}}
+	done := ShareExportDoneMsg{Path: "/x/share.ics", Err: &fs.PathError{Op: "open", Path: "/x/share.ics", Err: fs.ErrPermission}}
 	m := openShareModel(t, "/x/share.ics")
 	m.shareOpen = false
 	failed := updateModel(t, m, done)
@@ -190,6 +190,10 @@ func TestShareWriteFailureReturnsToTheDialog(t *testing.T) {
 		t.Fatalf("open=%v err=%v", failed.shareOpen, failed.err)
 	}
 	screenRow(t, failed, "Cannot write this file: permission denied")
+	// The export writes a text file beside the .ics file. Its path is not in
+	// the field, so the error names it.
+	second := ShareExportDoneMsg{Path: "/x/share.ics", Err: &fs.PathError{Op: "open", Path: "/x/share.ics.txt", Err: fs.ErrPermission}}
+	screenRow(t, updateModel(t, m, second), "Cannot write “share.ics.txt”: permission denied")
 	if got := failed.shareDialog.form.FormTextField(sharePathIdx).Value(); got != "/x/share.ics" {
 		t.Fatalf("path = %q", got)
 	}
@@ -207,5 +211,29 @@ func TestShareExportEndKeepsANewDialog(t *testing.T) {
 	m := updateModel(t, openShareModel(t, "next.ics"), ShareExportDoneMsg{Path: "/x/share.ics"})
 	if !m.shareOpen {
 		t.Fatal("the end of the export closed the new dialog")
+	}
+}
+
+// Each field has a label, the checkbox has a text, and the dialog has a
+// border and a help line. The dialog fits a small terminal with the range
+// note and an error on the screen.
+func TestShareDialogLabelsAndFrame(t *testing.T) {
+	m := openShareModel(t, "share.txt")
+	m = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	for _, want := range []string{"From", "To", "Only work hours, 09:00 to 17:00", "Calendars", "Save to", "esc cancel", "╭", "╰"} {
+		screenRow(t, m, want)
+	}
+
+	m.shareDialog.form.FormTextField(shareToIdx).SetValue("2026-07-01T17:00:00Z")
+	m, _ = pressExport(t, m)
+	screenRow(t, m, "Shares the first 31 days")
+	screenRow(t, m, "File path must end with .ics")
+	if _, h := m.shareDialog.BoxSize(); h > 24 {
+		t.Fatalf("height = %d, want at most 24", h)
+	}
+
+	m = updateModel(t, m, tea.WindowSizeMsg{Width: 60, Height: 24})
+	if w, _ := m.shareDialog.BoxSize(); w > 60 {
+		t.Fatalf("width = %d in a terminal of 60 columns", w)
 	}
 }

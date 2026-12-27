@@ -69,7 +69,7 @@ func shareTargetFiles(path string) ([]string, string) {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
-			return nil, sharePathFailure(err)
+			return nil, sharePathFailure(path, err)
 		case info.IsDir():
 			return nil, textsafe.Display(filepath.Base(target)) + " is a folder"
 		}
@@ -82,14 +82,19 @@ func shareTargetFiles(path string) ([]string, string) {
 // beside the .ics file.
 const shareTextSuffix = ".txt"
 
-// sharePathFailure returns the cause of a file error without the path. The
-// path is in the field above the error row.
-func sharePathFailure(err error) string {
+// sharePathFailure returns the text of a file error. path is the path in the
+// field above the error row, so the text does not repeat it. The text names
+// another file, because the export also writes a text file beside path.
+func sharePathFailure(path string, err error) string {
+	file := "this file"
 	var pathErr *fs.PathError
 	if errors.As(err, &pathErr) {
 		err = pathErr.Err
+		if pathErr.Path != path {
+			file = "“" + textsafe.Display(filepath.Base(pathErr.Path)) + "”"
+		}
 	}
-	return "Cannot write this file: " + err.Error()
+	return "Cannot write " + file + ": " + err.Error()
 }
 
 func shareOverwriteMessage(names []string) string {
@@ -194,7 +199,7 @@ func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
 		var pathErr *fs.PathError
 		if errors.As(msg.Err, &pathErr) && !m.anyOverlayOpen() {
 			var cmd tea.Cmd
-			m.shareDialog, cmd = m.shareDialog.WithFieldError(sharePathIdx, sharePathFailure(msg.Err))
+			m.shareDialog, cmd = m.shareDialog.WithFieldError(sharePathIdx, sharePathFailure(msg.Path, msg.Err))
 			m.shareOpen = true
 			return m, cmd
 		}

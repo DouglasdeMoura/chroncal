@@ -93,7 +93,7 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleShareExport(msg)
 
 	case ShareAvailabilityMsg:
-		m.shareDialog = NewShareDialogModel(m.theme)
+		m.shareDialog = NewShareDialogModel(m.theme).SetSize(m.width, m.height)
 		m.shareOpen = true
 		return m, nil
 

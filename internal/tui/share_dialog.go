@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -47,12 +48,14 @@ const (
 	sharePathIdx
 )
 
-// shareDialogWidth is the width of the overlay box of the share dialog.
+// shareDialogWidth is the largest width of the share dialog.
 const shareDialogWidth = 72
 
 // ShareDialogModel shows local share fields.
 type ShareDialogModel struct {
-	form Form
+	dialog Dialog
+	help   help.Model
+	form   Form
 	// note shows the range limit under the range fields. It is empty
 	// while the range fits the limit.
 	note *StaticField
@@ -65,16 +68,17 @@ func NewShareDialogModel(theme Theme) ShareDialogModel {
 	from := time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local)
 	to := time.Date(now.Year(), now.Month(), now.Day(), 17, 0, 0, 0, time.Local)
 
-	fromField := NewTextField("From (RFC3339)")
+	fromField := NewTextField("2026-04-01T09:00:00Z")
 	fromField.SetValue(from.Format(time.RFC3339))
-	toField := NewTextField("To (RFC3339)")
+	toField := NewTextField("2026-04-01T17:00:00Z")
 	toField.SetValue(to.Format(time.RFC3339))
-	calField := NewTextField("Calendars (All or name, name)")
+	calField := NewTextField("All, or names with commas between them")
 	calField.SetValue("All")
 	calField.SetCharLimit(0)
-	pathField := NewTextField("File path (.ics)")
+	pathField := NewTextField("availability.ics")
 	pathField.SetCharLimit(0)
-	workField := NewCheckboxField("Work hours", true)
+	workField := NewCheckboxField("", true)
+	workField.SetContent("Only work hours, 09:00 to 17:00")
 	fromField.SetValidate(func(v string) string {
 		if parseShareTime(v).IsZero() {
 			return shareTimeError
@@ -93,10 +97,17 @@ func NewShareDialogModel(theme Theme) ShareDialogModel {
 	})
 	pathField.SetValidate(sharePathError)
 	styles := DefaultFormStyles()
+	styles.LabelLayout = LabelInline
+	styles.ShowFocusMarker = true
 	note := NewStaticField("", func(s string) string { return styles.Note.Render(s) })
 
-	form := NewForm("Export", styles, FormItem{Field: fromField}, FormItem{Field: toField}, FormItem{Field: note}, FormItem{Field: workField}, FormItem{Field: calField}, FormItem{Field: pathField})
-	form.SetWidth(shareDialogWidth)
+	form := NewForm("Export", styles,
+		FormItem{Label: "From", Field: fromField},
+		FormItem{Label: "To", Field: toField},
+		FormItem{Field: note},
+		FormItem{Field: workField, AlignToFieldColumn: true},
+		FormItem{Label: "Calendars", Field: calField},
+		FormItem{Label: "Save to", Field: pathField})
 	form.OnCancel(func(*Form) tea.Cmd {
 		return func() tea.Msg { return ShareDialogClosedMsg{} }
 	})
@@ -105,9 +116,14 @@ func NewShareDialogModel(theme Theme) ShareDialogModel {
 			return ShareExportRequestedMsg{From: parseShareTime(stringFieldAt(f, shareFromIdx)), To: parseShareTime(stringFieldAt(f, shareToIdx)), WorkHours: boolFieldAt(f, shareWorkIdx), Calendars: strings.TrimSpace(stringFieldAt(f, shareCalIdx)), Path: strings.TrimSpace(stringFieldAt(f, sharePathIdx))}
 		}
 	})
-	m := ShareDialogModel{form: form, note: note}
+	m := ShareDialogModel{
+		dialog: NewDialog("Share Availability", DefaultDialogStyles()),
+		form:   form,
+		note:   note,
+		help:   newThemedHelp(theme),
+	}
 	m.refreshNote()
-	return m
+	return m.SetSize(shareDialogWidth, 0)
 }
 
 // refreshNote sets the range note from the From and To fields. The export
@@ -138,14 +154,19 @@ func shareRangeNote(from, to time.Time) string {
 		sharefreebusy.MaxRangeDays, start.Format(layout), end.Format(layout))
 }
 
+// SetSize fits the dialog to a terminal of w columns.
 func (m ShareDialogModel) SetSize(w, h int) ShareDialogModel {
+	w = min(w, shareDialogWidth)
+	m.dialog = m.dialog.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	m.dialog.SetWidth(w)
+	m.form.SetWidth(m.dialog.ContentWidth())
 	return m
 }
 
 // BoxSize returns the overlay box. The height follows the content, so the
 // range note or an error row never pushes the button row out of the box.
 func (m ShareDialogModel) BoxSize() (int, int) {
-	return shareDialogWidth, lipgloss.Height(m.View())
+	return lipgloss.Size(m.View())
 }
 
 // WithFieldError shows text under one field and moves the focus to it. The
@@ -169,7 +190,13 @@ func (m ShareDialogModel) Update(msg tea.Msg) (ShareDialogModel, tea.Cmd) {
 }
 
 func (m ShareDialogModel) View() string {
-	return "Share Availability\n\n" + m.form.View()
+	m.dialog.SetHelpFooter(m.help, []key.Binding{
+		key.NewBinding(key.WithKeys("tab", "up", "down"), key.WithHelp("tab/↑↓", "navigate fields")),
+		key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "toggle")),
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "confirm")),
+		key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+	})
+	return m.dialog.Box(m.form.View())
 }
 
 // stringFieldAt returns the text of a text field by index.
