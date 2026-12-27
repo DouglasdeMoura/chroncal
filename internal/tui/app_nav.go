@@ -198,14 +198,15 @@ func (m Model) showCalendarManager() Model {
 }
 
 // abandonPending drops the armed intent when the user leaves its flow: the
-// ctrl+c supersede and the close of the manager. A calendar move that runs
-// holds the sync gate with no dialog on the screen. Its finished message
-// then finds no intent and does nothing, so this function ends the
-// operation. A sync that is not part of the move keeps the gate.
+// ctrl+c supersede and the close of the manager. The discovery of a calendar
+// move holds the sync gate with no dialog on the screen. Its result then
+// finds no intent and does nothing, so this function ends the operation. The
+// write of a move goes on, so it keeps the gate, and finishCalendarMove
+// reports its result. A sync that is not part of the move keeps the gate.
 func (m Model) abandonPending() (Model, tea.Cmd) {
-	running := m.pending.moveRunning()
+	discovery := m.pending.moveRunning() && m.moveWrite == calendarMoveKey{}
 	m = m.clearPending()
-	if !running {
+	if !discovery {
 		return m, nil
 	}
 	m, queued := m.endSync()

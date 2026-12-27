@@ -250,6 +250,11 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case CalendarTransferClosedMsg:
 		m.calendarTransferGeneration++
 		m.calendarManager = m.calendarManager.CloseTransfer()
+		if m.transferRun.writes {
+			// The write goes on without the dialog, so it keeps the gate.
+			// Its finished message reports the result.
+			return m, nil
+		}
 		return m.endTransfer()
 
 	case CalendarImportPreviewRequestedMsg:

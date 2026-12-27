@@ -36,17 +36,10 @@ type gateMessage struct {
 // TestGateMessagesUseTheLifecyclePath refuses a type with no entry.
 func gateMessages() map[string]gateMessage {
 	failed := errors.New("server down")
-	move := func(kind pendingActionKind) func(*Model) {
-		return func(m *Model) {
-			m.pending = pendingAction{kind: kind, target: pendingTarget{move: &calendarMoveState{
-				sourceID: 1, account: account.Account{ID: 8}, running: true,
-			}}}
-		}
-	}
 	transfer := func(m *Model) {
 		m.calendarManager = m.calendarManager.OpenImport(3)
 		m.calendarTransferGeneration = 3
-		m.transferRunning = true
+		m.transferRun = transferRun{running: true, generation: 3}
 	}
 	return map[string]gateMessage{
 		"syncFinishedMsg": {msg: syncFinishedMsg{err: failed}},
@@ -85,14 +78,17 @@ func gateMessages() map[string]gateMessage {
 			msg:   accountManagementDiscoveryReadyMsg{accountID: 8, generation: 4, err: failed},
 		},
 		"calendarMoveDiscoveryReadyMsg": {
-			setup:      move(pendingActionCalendarMoveAccount),
+			setup: func(m *Model) {
+				m.pending = pendingAction{kind: pendingActionCalendarMoveAccount, target: pendingTarget{move: &calendarMoveState{
+					sourceID: 1, account: account.Account{ID: 8}, running: true,
+				}}}
+			},
 			msg:        calendarMoveDiscoveryReadyMsg{state: calendarMoveState{sourceID: 1, account: account.Account{ID: 8}}, err: failed},
 			ownsDialog: true,
 		},
 		"calendarMoveFinishedMsg": {
-			setup:      move(pendingActionCalendarMoveCollection),
-			msg:        calendarMoveFinishedMsg{sourceID: 1, account: account.Account{ID: 8}, err: failed},
-			ownsDialog: true,
+			setup: func(m *Model) { m.moveWrite = calendarMoveKey{sourceID: 1, accountID: 8} },
+			msg:   calendarMoveFinishedMsg{sourceID: 1, account: account.Account{ID: 8}, err: failed},
 		},
 		"plaintextOptInSavedMsg": {
 			setup:    func(m *Model) { m.plaintextSaving = true },

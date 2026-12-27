@@ -85,13 +85,16 @@ func TestEachOperationEndDrainsTheQueue(t *testing.T) {
 		m.pending = pendingAction{kind: kind, target: pendingTarget{move: &calendarMoveState{
 			sourceID: 1, account: account.Account{ID: 8}, running: true,
 		}}}
+		if kind == pendingActionCalendarMoveCollection {
+			m.moveWrite = calendarMoveKey{sourceID: 1, accountID: 8}
+		}
 	}
 	moveMsg := calendarMoveState{sourceID: 1, account: account.Account{ID: 8}, running: true}
 	transfer := func(m *Model) {
 		m.calendarManager = m.calendarManager.OpenImport(3)
 		m.calendarManagerOpen = true
 		m.calendarTransferGeneration = 3
-		m.transferRunning = true
+		m.transferRun = transferRun{running: true, generation: 3}
 	}
 	manage := func(m *Model) {
 		m.calendarManagerOpen = true
@@ -229,7 +232,7 @@ func TestDialogOperationRefusesWhileSyncRuns(t *testing.T) {
 			tc.setup(&m)
 			next, _ := m.Update(tc.msg)
 			m = next.(Model)
-			if m.syncStatus != "Syncing Personal…" || m.transferRunning || m.pending.moveRunning() {
+			if m.syncStatus != "Syncing Personal…" || m.transferRun.running || m.moveRunning() {
 				t.Fatalf("the operation started: status=%q", m.syncStatus)
 			}
 			shown := m.toast.reason

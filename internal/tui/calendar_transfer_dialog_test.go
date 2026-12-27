@@ -122,7 +122,7 @@ func TestCalendarManagerIgnoresStaleTransferCompletions(t *testing.T) {
 	m.calendarManagerOpen = true
 	m.calendarTransferGeneration = 8
 	m.syncing = true
-	m.transferRunning = true
+	m.transferRun = transferRun{running: true, generation: 8}
 
 	updated, _ := m.Update(calendarImportPreviewReadyMsg{
 		Generation: 7,
@@ -159,7 +159,7 @@ func TestCalendarImportRejectsPreviewWithoutImportableComponents(t *testing.T) {
 	m.calendarManagerOpen = true
 	m.calendarTransferGeneration = 3
 	m.syncing = true
-	m.transferRunning = true
+	m.transferRun = transferRun{running: true, generation: 3}
 
 	updated, _ := m.Update(calendarImportPreviewReadyMsg{
 		Generation: 3,
@@ -190,7 +190,7 @@ func TestCalendarTransferCancelInvalidatesPendingGeneration(t *testing.T) {
 	m.calendarManagerOpen = true
 	m.calendarTransferGeneration = 5
 	m.syncing = true
-	m.transferRunning = true
+	m.transferRun = transferRun{running: true, generation: 5}
 
 	manager, cmd := m.calendarManager.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	m.calendarManager = manager

@@ -75,6 +75,7 @@ func TestCalendarMoveAccountChoiceStartsDiscoveryAndCancelIsNonDestructive(t *te
 func TestCalendarMoveDiscoveryOffersOnlyWritableCollections(t *testing.T) {
 	m, _ := calendarMoveModel().beginCalendarMove(CalendarMoveToAccountRequestedMsg{ID: 1, Name: "Local"})
 	moveState(m).account = moveState(m).accounts[0]
+	moveState(m).running = true
 	m.syncing = true
 	state := *moveState(m)
 	discovery := account.Discovery{
@@ -124,6 +125,7 @@ func TestCalendarMoveFailureKeepsManagerAndSource(t *testing.T) {
 	m, _ := calendarMoveModel().beginCalendarMove(CalendarMoveToAccountRequestedMsg{ID: 1, Name: "Local"})
 	moveState(m).account = moveState(m).accounts[0]
 	m.syncing = true
+	m.moveWrite = calendarMoveKey{sourceID: 1, accountID: moveState(m).account.ID}
 	m, _ = m.finishCalendarMove(calendarMoveFinishedMsg{
 		sourceID: 1, account: moveState(m).account, err: errTestReauth,
 	})

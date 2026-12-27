@@ -564,9 +564,13 @@ type Model struct {
 	// the running operation. A re-authentication can end while a sync runs.
 	// endSync asks for the queued sync, and startQueuedAccountSync takes it.
 	pendingAccountSync syncTarget
-	// transferRunning is true while the iCal transfer dialog holds the sync
-	// gate. A close of the dialog then ends that operation only.
-	transferRunning bool
+	// transferRun is the operation of the iCal transfer dialog that holds the
+	// sync gate. The zero value means that no such operation runs.
+	transferRun transferRun
+	// moveWrite is the calendar move whose write holds the sync gate. It
+	// stays set after ctrl+c or a close of the manager, because neither
+	// stops the write. The zero value means that no write runs.
+	moveWrite calendarMoveKey
 
 	// pendingAccountManagementID and pendingDiscovery* above drain through
 	// their own lifecycles. They are not dialog wait state; see

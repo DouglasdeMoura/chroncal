@@ -98,7 +98,7 @@ func (m Model) discoverCalendarMove(state calendarMoveState) tea.Cmd {
 
 func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (Model, tea.Cmd) {
 	pending := m.pending.target.move
-	if !m.pending.isCalendarMove() || pending == nil ||
+	if m.pending.kind != pendingActionCalendarMoveAccount || !m.pending.moveRunning() ||
 		pending.sourceID != msg.state.sourceID ||
 		pending.account.ID != msg.state.account.ID {
 		return m, nil
@@ -148,6 +148,15 @@ func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (M
 	), queued
 }
 
+// calendarMoveKey names the write of one calendar move.
+type calendarMoveKey struct{ sourceID, accountID int64 }
+
+// moveRunning reports whether the discovery or the write of a calendar move
+// runs now. The write can run after the user left the move flow.
+func (m Model) moveRunning() bool {
+	return m.pending.moveRunning() || m.moveWrite != calendarMoveKey{}
+}
+
 func (m Model) migrateCalendarMove(pending calendarMoveState, path string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -158,20 +167,31 @@ func (m Model) migrateCalendarMove(pending calendarMoveState, path string) tea.C
 }
 
 func (m Model) finishCalendarMove(msg calendarMoveFinishedMsg) (Model, tea.Cmd) {
-	pending := m.pending.target.move
-	if !m.pending.isCalendarMove() || pending == nil ||
-		pending.sourceID != msg.sourceID ||
-		pending.account.ID != msg.account.ID {
+	if m.moveWrite != (calendarMoveKey{sourceID: msg.sourceID, accountID: msg.account.ID}) {
 		return m, nil
 	}
+	m.moveWrite = calendarMoveKey{}
 	m, queued := m.endSync()
-	m = m.clearPending()
+	if m.pending.isCalendarMove() {
+		// After ctrl+c, the quit prompt owns the armed action.
+		m = m.clearPending()
+	}
 	if msg.err != nil {
 		m.statusToken++
 		m.syncStatus = "Couldn't move calendar: " + msg.err.Error()
 		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
-	m.calendarManagerOpen = false
+	// The move removed the local calendar, so its form has nothing to save.
+	// The form closes, unless it holds typed values. Each other screen of the
+	// manager stays.
+	if form, ok := m.calendarManager.CalendarForm(); ok && form.localDraft != nil && form.localDraft.ID == msg.sourceID {
+		if form.dirtyMetadata() {
+			m.calendarManager = m.calendarManager.FormSetError(cdIdxName,
+				"This calendar moved to "+textsafe.Display(msg.account.DisplayName)+". Edit it there.")
+		} else {
+			m.calendarManagerOpen = false
+		}
+	}
 	m, upload := m.startAccountSync(msg.account.ID, msg.account.DisplayName)
 	m.syncStatus = "Uploading moved calendar to " + textsafe.Display(msg.account.DisplayName) + "…"
 	return m, tea.Batch(queued, upload, m.loadCalendars(), m.loadEvents())
@@ -212,6 +232,7 @@ func (m Model) calendarMoveChoice(act pendingAction, choice int) (tea.Model, tea
 		move.running = true
 		state := *move
 		m.syncing = true
+		m.moveWrite = calendarMoveKey{sourceID: state.sourceID, accountID: state.account.ID}
 		m.syncStatus = "Moving " + textsafe.Display(move.sourceName) + "…"
 		m.pending = pendingAction{
 			kind:   pendingActionCalendarMoveCollection,

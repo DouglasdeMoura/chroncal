@@ -157,16 +157,42 @@ func (m Model) refuseTransfer(transfer CalendarTransferDialogModel) Model {
 	return m
 }
 
+// transferRun names the running operation of the iCal transfer dialog. The
+// dialog can close while the operation runs, so the host keeps the name.
+type transferRun struct {
+	running    bool
+	generation uint64
+	// writes is true for an import and an export. Nothing stops them, so
+	// they keep the sync gate until the finished message arrives. A preview
+	// only reads a file, so a close of the dialog ends it.
+	writes bool
+}
+
+// is reports whether a result message belongs to the running operation.
+func (r transferRun) is(generation uint64) bool {
+	return r.running && r.generation == generation
+}
+
 // endTransfer ends the running operation of the transfer dialog. With no
 // such operation it does nothing, so a close of the dialog never ends a sync
 // that runs behind it.
 func (m Model) endTransfer() (Model, tea.Cmd) {
-	if !m.transferRunning {
+	if !m.transferRun.running {
 		return m, nil
 	}
-	m.transferRunning = false
+	m.transferRun = transferRun{}
 	m.syncStatus = ""
 	return m.endSync()
+}
+
+// openTransfer returns the transfer dialog when it still shows the operation
+// with this generation.
+func (m Model) openTransfer(generation uint64) (CalendarTransferDialogModel, bool) {
+	transfer, ok := m.calendarManager.Transfer()
+	if !ok || transfer.Generation() != generation {
+		return CalendarTransferDialogModel{}, false
+	}
+	return *transfer, true
 }
 
 func (m Model) handleCalendarImportPreviewRequested(msg CalendarImportPreviewRequestedMsg) (tea.Model, tea.Cmd) {
@@ -178,7 +204,7 @@ func (m Model) handleCalendarImportPreviewRequested(msg CalendarImportPreviewReq
 		return m.refuseTransfer(*transfer), nil
 	}
 	m.syncing = true
-	m.transferRunning = true
+	m.transferRun = transferRun{running: true, generation: msg.Generation}
 	m.syncStatus = "Reading iCal file…"
 	path := msg.Path
 	return m, func() tea.Msg {
@@ -188,11 +214,14 @@ func (m Model) handleCalendarImportPreviewRequested(msg CalendarImportPreviewReq
 }
 
 func (m Model) handleCalendarImportPreviewReady(msg calendarImportPreviewReadyMsg) (tea.Model, tea.Cmd) {
-	transfer, ok := m.calendarManager.Transfer()
-	if !ok || transfer.Generation() != msg.Generation {
+	if !m.transferRun.is(msg.Generation) {
 		return m, nil
 	}
 	m, queued := m.endTransfer()
+	transfer, open := m.openTransfer(msg.Generation)
+	if !open {
+		return m, queued
+	}
 	if msg.Err != nil {
 		next := transfer.WithError(msg.Err)
 		m.calendarManager = m.calendarManager.SetTransfer(next)
@@ -224,7 +253,7 @@ func (m Model) handleCalendarImportRequested(msg CalendarImportRequestedMsg) (te
 		return m.refuseTransfer(*transfer), nil
 	}
 	m.syncing = true
-	m.transferRunning = true
+	m.transferRun = transferRun{running: true, generation: msg.Generation, writes: true}
 	m.syncStatus = "Importing iCal file…"
 	request := msg
 	return m, func() tea.Msg {
@@ -273,22 +302,24 @@ func (m Model) handleCalendarImportRequested(msg CalendarImportRequestedMsg) (te
 }
 
 func (m Model) handleCalendarImportFinished(msg calendarImportFinishedMsg) (tea.Model, tea.Cmd) {
-	transfer, ok := m.calendarManager.Transfer()
-	if !ok || transfer.Generation() != msg.Generation {
+	if !m.transferRun.is(msg.Generation) {
 		return m, nil
 	}
 	m, queued := m.endTransfer()
+	transfer, open := m.openTransfer(msg.Generation)
+	m.statusToken++
 	if msg.Err != nil {
-		if transfer, ok := m.calendarManager.Transfer(); ok {
+		if open {
 			m.calendarManager = m.calendarManager.SetTransfer(transfer.WithError(msg.Err))
 		}
 		m.syncStatus = "iCal import failed: " + msg.Err.Error()
-		return m, queued
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
-	m.calendarManager = m.calendarManager.CompleteTransfer(msg.CalendarID)
+	if open {
+		m.calendarManager = m.calendarManager.CompleteTransfer(msg.CalendarID)
+	}
 	imported := len(msg.Summary.Events) + len(msg.Summary.Todos) + len(msg.Summary.Journals)
 	m.syncStatus = importStatus(imported, msg.Summary, msg.ImportWarnings)
-	m.statusToken++
 	return m, tea.Batch(queued, m.loadCalendars(), m.loadEvents(), m.expireStatusAfter(10*time.Second, m.statusToken))
 }
 
@@ -301,7 +332,7 @@ func (m Model) handleCalendarExportWriteRequested(msg CalendarExportWriteRequest
 		return m.refuseTransfer(*transfer), nil
 	}
 	m.syncing = true
-	m.transferRunning = true
+	m.transferRun = transferRun{running: true, generation: msg.Generation, writes: true}
 	m.syncStatus = "Exporting calendar…"
 	request := msg
 	return m, func() tea.Msg {
@@ -313,22 +344,24 @@ func (m Model) handleCalendarExportWriteRequested(msg CalendarExportWriteRequest
 }
 
 func (m Model) handleCalendarExportFinished(msg calendarExportFinishedMsg) (tea.Model, tea.Cmd) {
-	transfer, ok := m.calendarManager.Transfer()
-	if !ok || transfer.Generation() != msg.Generation {
+	if !m.transferRun.is(msg.Generation) {
 		return m, nil
 	}
 	m, queued := m.endTransfer()
+	transfer, open := m.openTransfer(msg.Generation)
+	m.statusToken++
 	if msg.Err != nil {
-		if transfer, ok := m.calendarManager.Transfer(); ok {
+		if open {
 			m.calendarManager = m.calendarManager.SetTransfer(transfer.WithError(msg.Err))
 		}
 		m.syncStatus = "Calendar export failed: " + msg.Err.Error()
-		return m, queued
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
-	m.calendarManager = m.calendarManager.CloseTransfer()
+	if open {
+		m.calendarManager = m.calendarManager.CloseTransfer()
+	}
 	m.syncStatus = fmt.Sprintf("Exported %d events, %d todos, %d journals to %s",
 		msg.Summary.Events, msg.Summary.Todos, msg.Summary.Journals, msg.Path)
-	m.statusToken++
 	return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 }
 
@@ -454,7 +487,7 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleCalendarKeepLocalRequested(msg CalendarKeepLocalRequestedMsg) (tea.Model, tea.Cmd) {
-	if m.pending.moveRunning() {
+	if m.moveRunning() {
 		// A new prompt replaces the armed move, and the move then never
 		// ends its operation.
 		return m, m.toast.Failed("Keep as local", syncBusyText)
@@ -528,7 +561,7 @@ func (m Model) armCalendarDeleteCount(id, promoteID int64, name string) Model {
 }
 
 func (m Model) handleCalendarDeleteRequested(msg CalendarDeleteRequestedMsg) (tea.Model, tea.Cmd) {
-	if m.pending.moveRunning() {
+	if m.moveRunning() {
 		// A new prompt replaces the armed move, and the move then never
 		// ends its operation.
 		return m, m.toast.Failed("Delete", syncBusyText)
