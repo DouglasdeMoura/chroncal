@@ -34,7 +34,7 @@ func TestModelClockTickReschedules(t *testing.T) {
 // highlight follows the day rollover. Otherwise month/agenda freeze on the
 // startup date until the user navigates.
 func TestModelClockTickReschedulesInEveryView(t *testing.T) {
-	for _, mode := range []viewMode{viewMonth, viewWeek, viewDay, viewAgenda} {
+	for _, mode := range []viewMode{viewMonth, viewWeek, viewDay, viewAgenda, viewYear} {
 		_, cmd := Model{viewMode: mode}.Update(clockTickMsg{})
 		if cmd == nil {
 			t.Fatalf("clockTickMsg did not reschedule in view mode %v", mode)
@@ -55,6 +55,7 @@ func TestModelClockTickRefreshesTodayAcrossMidnight(t *testing.T) {
 	m.week.today = stale
 	m.agenda.today = stale
 	m.calendar.today = stale
+	m.year.today = stale
 
 	next, _ := m.Update(clockTickMsg{})
 	got := next.(Model)
@@ -64,6 +65,7 @@ func TestModelClockTickRefreshesTodayAcrossMidnight(t *testing.T) {
 		"week":     got.week.today,
 		"agenda":   got.agenda.today,
 		"calendar": got.calendar.today,
+		"year":     got.year.today,
 	} {
 		if !sameDay(field, today) {
 			t.Errorf("%s.today = %v after clock tick, want %v", name, field, today)

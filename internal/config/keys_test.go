@@ -68,7 +68,7 @@ func TestValidateKeys_Errors(t *testing.T) {
 		{"duplicate with a default", "[keys]\nquit = [\"m\"]\n", `key "m" is bound to both quit and month_view`},
 		{"duplicate shift alias", "[keys]\nsync = [\"shift+w\"]\n", "bound to both week_start and sync"},
 		{"duplicate upper shift alias", "[keys]\nsync = [\"shift+W\"]\n", "bound to both week_start and sync"},
-		{"main view key", "[keys]\nsync = [\"j\"]\n", `keys.sync: chroncal reserves "j", because the month, week, day, and agenda views use it`},
+		{"main view key", "[keys]\nsync = [\"j\"]\n", `keys.sync: chroncal reserves "j", because the month, week, day, agenda, and year views use it`},
 		{"main view enter", "[keys]\ncreate = [\"enter\"]\n", `keys.create: chroncal reserves "enter"`},
 		{"agenda key", "[keys]\nundo = [\"o\"]\n", `keys.undo: chroncal reserves "o"`},
 		{"global key", "[keys]\nhelp = [\"esc\"]\n", `keys.help: chroncal reserves "esc"`},
@@ -237,5 +237,20 @@ func TestValidateKeys_OverrideTakesTheHourLinesDefault(t *testing.T) {
 	// A default of an older action still refuses a clash.
 	if err := ValidateKeys(map[string][]string{"quit": {"m"}}); err == nil {
 		t.Error("quit=m: ValidateKeys() = nil, want the clash with month_view")
+	}
+}
+
+// The year_view action came after the [keys] table too (issue #942). A
+// table that binds y to another action still loads.
+func TestValidateKeys_OverrideTakesTheYearViewDefault(t *testing.T) {
+	keys := map[string][]string{"week_view": {"y"}}
+	if err := ValidateKeys(keys); err != nil {
+		t.Fatalf("ValidateKeys() = %v, want no error", err)
+	}
+	if got := ResolveKeys(keys)["year_view"]; len(got) != 0 {
+		t.Errorf("year_view = %v, want no key", got)
+	}
+	if got := ResolveKeys(nil)["year_view"]; len(got) != 1 || got[0] != "y" {
+		t.Errorf("default year_view = %v, want y", got)
 	}
 }

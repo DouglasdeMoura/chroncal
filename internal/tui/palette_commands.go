@@ -28,7 +28,7 @@ type PrevEventMsg struct{}
 // ToggleSidebarMsg toggles the sidebar panel.
 type ToggleSidebarMsg struct{}
 
-// ToggleWeekNumbersMsg toggles the ISO week-number gutter in month/week views.
+// ToggleWeekNumbersMsg toggles the ISO week-number gutter in month/week/year views.
 type ToggleWeekNumbersMsg struct{}
 
 // ToggleHourLinesMsg turns the hour lines of the week and the day views
@@ -116,6 +116,13 @@ func buildPaletteCommands(m Model) []PaletteCommand {
 			Category: "View",
 			Shortcut: keyLabel(m.keys.AgendaView),
 			Action:   func() tea.Msg { return SwitchViewMsg{Mode: viewAgenda} },
+		},
+		PaletteCommand{
+			ID:       "view.year",
+			Title:    "Year View",
+			Category: "View",
+			Shortcut: keyLabel(m.keys.YearView),
+			Action:   func() tea.Msg { return SwitchViewMsg{Mode: viewYear} },
 		},
 		PaletteCommand{
 			ID:       "calendar.manage",

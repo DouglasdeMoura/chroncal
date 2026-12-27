@@ -25,7 +25,7 @@ chroncal keeps your calendar data local and portable. The data follows the calen
 
 ## Features
 
-- **Interactive TUI** with month, week, day, and agenda views. Launch it on a given event with `chroncal --event`.
+- **Interactive TUI** with month, week, day, agenda, and year views. Launch it on a given event with `chroncal --event`.
 - **Omarchy menu bar** through [Chroncal Bar](https://github.com/DouglasdeMoura/chroncal-bar)
 - **Full CLI** for scripts and automation
 - **iCal import/export** with broad RFC 5545 coverage (VEVENT, VTODO, VJOURNAL, VALARM, VTIMEZONE)
@@ -841,7 +841,7 @@ chroncal config get KEY
 chroncal config set KEY VALUE       # or --key KEY --value VALUE
 ```
 
-`config` reads and writes the TUI view preferences in the TUI state file. Close the TUI before `config set`: an open TUI saves its own values over the change. The keys are `sidebar` (`on` or `off`), `week-numbers` (`on` or `off`), `week-start` (`sunday` or `monday`), `view-mode` (`month`, `week`, `day`, or `agenda`), `weekends` (`on` or `off`), and `declined-events` (`on` or `off`). With no saved `week-start`, chroncal shows the `ui.week_start` value of `config.toml`.
+`config` reads and writes the TUI view preferences in the TUI state file. Close the TUI before `config set`: an open TUI saves its own values over the change. The keys are `sidebar` (`on` or `off`), `week-numbers` (`on` or `off`), `week-start` (`sunday` or `monday`), `view-mode` (`month`, `week`, `day`, `agenda`, or `year`), `weekends` (`on` or `off`), and `declined-events` (`on` or `off`). With no saved `week-start`, chroncal shows the `ui.week_start` value of `config.toml`.
 
 ### Alarms
 
@@ -1083,7 +1083,9 @@ chroncal --event standup-uid --at 2026-04-17T14:00:00Z
 
 `--at` accepts an RFC 3339 timestamp, `YYYY-MM-DD`, or a relative date word such as `tomorrow`. It selects an occurrence of a recurring series. A date selects the first occurrence that starts on that date, or else an occurrence that runs over that date. A date or a timestamp with no occurrence of the series gives an error. A timestamp selects the occurrence that starts at that time. The details show the times of that occurrence, not the series start. When an override replaces the occurrence, the TUI opens the override with its own fields. `--recurrence-id` also opens a stored override by the series UID. `--at` requires `--event` and excludes `--recurrence-id`.
 
-**Views**: month, week, day, agenda. Switch with `m`, `w`, `d`, `a`. Press `W` to switch the first day of the week between Sunday and Monday. The TUI stores the choice, the same way it stores the view. `ui.week_start` in `config.toml` sets the default before a stored choice exists.
+**Views**: month, week, day, agenda, year. Switch with `m`, `w`, `d`, `a`, `y`. Press `W` to switch the first day of the week between Sunday and Monday. The TUI stores the choice, the same way it stores the view. `ui.week_start` in `config.toml` sets the default before a stored choice exists.
+
+The year view shows 12 compact months. A day with an event in a visible calendar has an underline. The width of the window sets the number of columns, from four to one. When the year does not fit, the view shows a part of the year, and the header names the first and the last month. The arrow keys move by day and by week, and `[` and `]` move by year. `enter` or a double click opens the day view. A click selects a day. The mouse wheel goes to the next or the previous part of the year.
 
 The TUI can create, edit, view, and delete events. Event details include alarms, attendees, and attachments. The event form has the fields Type, Meeting note, Link, and Attachments. The time row shows the time zone of the event. In Attachments, enter a comma-separated list of links (`https://...`) and file paths. Chroncal stores a file inline, up to 1 MiB for one file and 4 MiB for all the files of one event. A larger event body fails the import of each pull. For a larger file, attach a link. In the form of one occurrence of a series, the scope "This event" keeps the links and any file that you add, but no copy of the files of the series. The prompt that asks for the scope says so. The occurrences of a series share one object on the server, so a copy of each file would grow that object. The scopes "This and following" and "All events" save the whole list of the field. Chroncal refuses a path that is not a regular file. The CLI `--attach` flag uses the same rules. A saved attachment shows by its name and stays when you keep the name in the field. The detail pane of the day dialog also lists the alarms of the selected event. The new-event form selects the default calendar (see `calendar set-default`). When the default calendar is hidden or does not accept events, the form selects the first calendar by name. Long titles wrap in the event details. Use `p` to copy event details. Use `u` to undo a delete, in the main view or in the day dialog.
 
@@ -1124,7 +1126,7 @@ Configuration loads in this order of precedence:
 | `db` | Path to SQLite database | `$XDG_DATA_HOME/chroncal/chroncal.db` |
 | `product_id` | iCal PRODID for export | `-//chroncal//chroncal//EN` |
 | `ui.theme` | Built-in TUI theme name under `internal/tui/themes/` (`system` or `default`; see [TUI themes](#tui-themes)) | `system` |
-| `ui.week_start` | First day of the week in the TUI month view, week view, and mini-calendar (`sunday` or `monday`) | `sunday` |
+| `ui.week_start` | First day of the week in the TUI month view, week view, year view, and mini-calendar (`sunday` or `monday`) | `sunday` |
 | `ui.list_format` | Default text format for list and search commands (`detail` or `compact`, in any case). `--compact` and `--detail` override it. An unknown value stops only the list and search commands. | `detail` |
 | `ui.event_list_days` | Number of days in the default forward window for `event list`. A value less than `1` stops `event list` when you do not pass `--to`. | `30` |
 | `ui.confirm_quit` | Set to `false` to make `q` and `ctrl+c` quit at once. The default `true` shows the "Quit chroncal?" prompt first. | `true` |
@@ -1219,6 +1221,7 @@ Write a key with its Bubble Tea name, for example `"x"`, `"ctrl+k"`, `"tab"`, `"
 | `week_view` | Show the week view | `w` |
 | `day_view` | Show the day view | `d` |
 | `agenda_view` | Show the agenda view | `a` |
+| `year_view` | Show the year view. When another action of the table uses `y`, this action has no key, and the help dialog shows "none". The command palette still shows the command | `y` |
 | `sidebar` | Show or hide the sidebar | `\` |
 | `week_numbers` | Show or hide the week numbers | `#` |
 | `hour_lines` | Show or hide the hour lines of the week and the day views. When another action of the table uses `H`, this action has no key, and the help dialog shows "none". The command palette still shows the command | `H` |
@@ -1237,7 +1240,7 @@ Chroncal checks the table when the TUI starts. Each of these conditions stops th
 - The table names an unknown action.
 - An action has an empty list or an empty key.
 - A key name has an uppercase letter that Bubble Tea never gives, for example `"Ctrl+Q"` or `"Tab"`. Write the name in lowercase. A single uppercase letter (`"W"`) and `"shift+W"` stay valid.
-- Two actions use the same key. Chroncal compares the keys after the table replaces the defaults. To swap two keys, set the two actions together. One exception applies: a table key wins over the default key of `hour_lines`, because that action came after the table. `hour_lines` then has no key.
+- Two actions use the same key. Chroncal compares the keys after the table replaces the defaults. To swap two keys, set the two actions together. One exception applies: a table key wins over the default key of `hour_lines` or `year_view`, because these two actions came after the table. The action then has no key.
 - An action uses a key that a view or a dialog uses. See the list below.
 
 An action key has priority over the keys of a view. Thus chroncal rejects these keys:
@@ -1245,7 +1248,7 @@ An action key has priority over the keys of a view. Thus chroncal rejects these 
 | Part of the TUI | Actions | Rejected keys |
 |-----------------|---------|---------------|
 | All parts | All actions | `esc`, `ctrl+c` |
-| Month, week, day, and agenda views | All actions | arrows, `h`, `j`, `k`, `l`, `[`, `]`, `pgup`, `pgdown`, `t`, `enter`, `space`, `e`, `ctrl+d`, `x`, `delete`, `o` |
+| Month, week, day, agenda, and year views | All actions | arrows, `h`, `j`, `k`, `l`, `[`, `]`, `pgup`, `pgdown`, `t`, `enter`, `space`, `e`, `ctrl+d`, `x`, `delete`, `o` |
 | Sidebar | All actions | arrows, `h`, `j`, `k`, `l`, `shift+up`, `shift+down`, `K`, `J`, `space`, `enter`, `[`, `]`, `t` |
 | Sidebar stops | All actions but `switch_focus` | `tab`, `shift+tab` |
 | Trash view | `help` | `r`, `x`, `delete`, `X`, `space`, `A` |
@@ -1258,7 +1261,7 @@ The rejected keys of a part never include the default key of an action that does
 
 The table does not change these keys:
 
-- The navigation keys of the month, week, day, and agenda views (arrows, `hjkl`, `[`, `]`, `t`, `enter`). The help dialog and the footer show them as groups, and the four views share them.
+- The navigation keys of the month, week, day, agenda, and year views (arrows, `hjkl`, `[`, `]`, `t`, `enter`). The help dialog and the footer show them as groups, and the five views share them.
 - The keys inside dialogs, forms, the sidebar, the command palette, and the trash list.
 - `ctrl+c` (force quit) and `esc`.
 

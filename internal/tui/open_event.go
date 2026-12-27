@@ -70,6 +70,7 @@ func (m Model) WithOpenEvent(ev event.Event) Model {
 	m.day.cursor = t
 	m.week.cursor = t
 	m.calendar.cursor = t
+	m.year.cursor = t
 	m.calendar.month = timeutil.StartOfMonth(t, t.Location())
 	m.agenda.cursor = t
 	m.agenda = m.agenda.ResetWindow(t)

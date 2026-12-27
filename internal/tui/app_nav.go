@@ -42,7 +42,7 @@ func (m Model) scheduleClockTick() (Model, tea.Cmd) {
 // fields. Without this they freeze on the date captured at startup once the
 // app is left open across midnight. Day view's grid and the sidebar mini-month
 // recompute today at render time and are already immune. A refresh of the
-// stored fields keeps week, month, and agenda current. A later view switch
+// stored fields keeps week, month, agenda, and year current. A later view switch
 // then carries the right date.
 func (m Model) refreshToday(now time.Time) Model {
 	today := timeutil.StartOfDay(now, now.Location())
@@ -50,6 +50,7 @@ func (m Model) refreshToday(now time.Time) Model {
 	m.week.today = today
 	m.agenda.today = today
 	m.calendar.today = today
+	m.year.today = today
 	return m
 }
 
@@ -65,6 +66,8 @@ func (m Model) navigateMainTo(t time.Time) Model {
 	case viewAgenda:
 		m.agenda.cursor = t
 		m.agenda = m.agenda.ResetWindow(t)
+	case viewYear:
+		m.year.cursor = t
 	default:
 		m.calendar.cursor = t
 		m.calendar.month = timeutil.StartOfMonth(t, t.Location())
@@ -73,8 +76,8 @@ func (m Model) navigateMainTo(t time.Time) Model {
 }
 
 // slotStartFromCursor returns slot start for create prefill.
-// Day and week use the cursor hour on a 30 min grid. Month and agenda
-// use day only. The start of a day returns zero for day only create.
+// Day and week use the cursor hour on a 30 min grid. Month, agenda, and
+// year use day only. The start of a day returns zero for day only create.
 func slotStartFromCursor(cursor time.Time, mode viewMode) time.Time {
 	if mode == viewDay || mode == viewWeek {
 		if cursor.Truncate(time.Minute).Equal(timeutil.StartOfDay(cursor, cursor.Location())) {
@@ -140,6 +143,7 @@ func (m Model) refreshCalendarViews() Model {
 	m.calendar = m.calendar.SetEvents(calEvents)
 	m.week = m.week.SetEvents(calEvents)
 	m.day = m.day.SetEvents(calEvents)
+	m.year = m.year.SetEvents(calEvents)
 	m.agenda = m.agenda.SetEvents(filterVisibleEvents(m.events, m.hiddenCalendars), m.calendars)
 	return m
 }

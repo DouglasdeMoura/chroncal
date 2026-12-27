@@ -163,7 +163,7 @@ func TestRemappedKeysShowInHelpFooterAndPalette(t *testing.T) {
 		{"this help", "H"},
 		{"new event", "n"},
 		{"quit", "x (main view)"},
-		{"month / week / day / agenda view", "m · v · d · a"},
+		{"month / week / day / agenda / year view", "m · v · d · a · y"},
 	} {
 		if got := helpEntryKeys(t, help, c.desc); got != c.want {
 			t.Errorf("help entry %q keys = %q, want %q", c.desc, got, c.want)

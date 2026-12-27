@@ -178,16 +178,16 @@ type helpSection struct {
 // the few keys whose meaning depends on focus (e.g. "enter (sidebar)").
 func (m HelpDialogModel) sections() []helpSection {
 	k := m.keys
-	views := strings.Join([]string{keyLabel(k.MonthView), keyLabel(k.WeekView), keyLabel(k.DayView), keyLabel(k.AgendaView)}, " · ")
+	views := strings.Join([]string{keyLabel(k.MonthView), keyLabel(k.WeekView), keyLabel(k.DayView), keyLabel(k.AgendaView), keyLabelOrNone(k.YearView)}, " · ")
 	return []helpSection{
 		{
 			title: "Getting Around",
 			entries: []helpEntry{
 				{"←→↑↓ · hjkl", "move cursor"},
-				{"[ · pgup", "previous week / month"},
-				{"] · pgdn", "next week / month"},
+				{"[ · pgup", "previous week / month / year"},
+				{"] · pgdn", "next week / month / year"},
 				{"t", "today"},
-				{views, "month / week / day / agenda view"},
+				{views, "month / week / day / agenda / year view"},
 				{"enter (mini calendar)", "jump main view to selected day"},
 				{"palette", "goto date · next / prev event"},
 			},

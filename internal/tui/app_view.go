@@ -65,11 +65,13 @@ func (m Model) mainDims() (int, int) {
 	return mainWidth, contentHeight
 }
 
+// calendarOffset returns the screen position of the top-left cell of the
+// main view. The sidebar has a border of one column on its right.
 func (m Model) calendarOffset() (int, int) {
 	padding := 1
 	x := padding
 	if m.showSidebar {
-		x += sidebarWidth
+		x += sidebarWidth + 1
 	}
 	return x, padding
 }
@@ -103,6 +105,8 @@ func (m Model) currentFooterContext() FooterContext {
 		return FooterWeek
 	case viewDay:
 		return FooterDay
+	case viewYear:
+		return FooterYear
 	default:
 		return FooterMonth
 	}
@@ -123,7 +127,7 @@ func (m Model) currentFooterHasRSVP() bool {
 // differs from today, making the `t today` footer hint actionable.
 func (m Model) currentFooterShowsTodayHint() bool {
 	switch m.currentFooterContext() {
-	case FooterMonth, FooterWeek, FooterDay, FooterAgendaEmpty:
+	case FooterMonth, FooterWeek, FooterDay, FooterAgendaEmpty, FooterYear:
 		cursor, today := m.viewCursorAndToday()
 		return !sameDay(cursor, today)
 	case FooterAgenda:
@@ -165,6 +169,8 @@ func (m Model) View() tea.View {
 		mainContent = m.week.View()
 	case viewAgenda:
 		mainContent = m.agenda.View()
+	case viewYear:
+		mainContent = m.year.View()
 	default:
 		mainContent = m.calendar.View()
 	}
@@ -394,6 +400,8 @@ func (m Model) viewCursorAndToday() (time.Time, time.Time) {
 		return m.week.Cursor(), m.week.today
 	case viewAgenda:
 		return m.agenda.cursor, m.agenda.today
+	case viewYear:
+		return m.year.cursor, m.year.today
 	default:
 		return m.calendar.cursor, m.calendar.today
 	}
@@ -433,6 +441,9 @@ func (m Model) switchToView(mode viewMode) (tea.Model, tea.Cmd) {
 		if sameDay(cursor, today) {
 			m.agenda = m.agenda.SelectCurrentOrNext(time.Now())
 		}
+	case viewYear:
+		m.year.cursor = cursor
+		m.year.today = today
 	}
 	cmds := []tea.Cmd{m.switchView()}
 	var cmd tea.Cmd
@@ -444,7 +455,7 @@ func (m Model) switchToView(mode viewMode) (tea.Model, tea.Cmd) {
 }
 
 // cycleView advances to the next view mode in the order month → week → day
-// → agenda → month. It keeps cursor/today across the switch.
+// → agenda → year → month. It keeps cursor/today across the switch.
 func (m Model) cycleView() (tea.Model, tea.Cmd) {
 	var next viewMode
 	switch m.viewMode {
@@ -454,6 +465,8 @@ func (m Model) cycleView() (tea.Model, tea.Cmd) {
 		next = viewDay
 	case viewDay:
 		next = viewAgenda
+	case viewAgenda:
+		next = viewYear
 	default:
 		next = viewMonth
 	}
@@ -475,6 +488,9 @@ func (m Model) goToToday() (tea.Model, tea.Cmd) {
 		m.agenda.cursor = today
 		m.agenda.today = today
 		m.agenda = m.agenda.ResetWindow(today)
+	case viewYear:
+		m.year.cursor = today
+		m.year.today = today
 	default:
 		m.calendar.cursor = today
 		m.calendar.today = today
@@ -485,11 +501,13 @@ func (m Model) goToToday() (tea.Model, tea.Cmd) {
 	return m, m.loadEvents()
 }
 
-// toggleWeekNumbers toggles the ISO week-number gutter in month/week views.
+// toggleWeekNumbers toggles the ISO week-number gutter in the month, week,
+// and year views.
 func (m Model) toggleWeekNumbers() (tea.Model, tea.Cmd) {
 	m.showWeekNumbers = !m.showWeekNumbers
 	m.calendar = m.calendar.SetShowWeekNumbers(m.showWeekNumbers)
 	m.week = m.week.SetShowWeekNumbers(m.showWeekNumbers)
+	m.year = m.year.SetShowWeekNumbers(m.showWeekNumbers)
 	m.saveUIState()
 	return m, nil
 }
@@ -529,6 +547,7 @@ func (m Model) toggleWeekStart() (tea.Model, tea.Cmd) {
 	}
 	m.calendar = m.calendar.SetWeekStart(m.weekStart)
 	m.week = m.week.SetWeekStart(m.weekStart)
+	m.year = m.year.SetWeekStart(m.weekStart)
 	m.sidebar = m.sidebar.SetWeekStart(m.weekStart)
 	m.saveUIState()
 	return m, m.loadEvents()
@@ -545,6 +564,7 @@ func (m Model) toggleSidebar() (tea.Model, tea.Cmd) {
 	m.week = m.week.SetSize(iw, ih)
 	m.day = m.day.SetSize(iw, ih)
 	m.agenda = m.agenda.SetSize(iw, ih)
+	m.year = m.year.SetSize(iw, ih)
 	m.saveUIState()
 	return m, nil
 }
@@ -573,6 +593,7 @@ func (m *Model) switchView() tea.Cmd {
 	m.week = m.week.SetSize(iw, ih)
 	m.day = m.day.SetSize(iw, ih)
 	m.agenda = m.agenda.SetSize(iw, ih)
+	m.year = m.year.SetSize(iw, ih)
 	m.saveUIState()
 	return m.loadEvents()
 }
@@ -586,6 +607,8 @@ func (m Model) saveUIState() {
 		vm = "day"
 	case viewAgenda:
 		vm = "agenda"
+	case viewYear:
+		vm = "year"
 	default:
 		vm = "month"
 	}

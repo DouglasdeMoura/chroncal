@@ -58,11 +58,12 @@ func TestReservedKeysMatchTUIKeymaps(t *testing.T) {
 
 	want := map[string][]string{
 		"the TUI uses it to cancel and to quit": {"esc", "ctrl+c"},
-		"the month, week, day, and agenda views use it": canonicalSet(
+		"the month, week, day, agenda, and year views use it": canonicalSet(
 			bindingKeys(t, defaultCalendarKeys()),
 			bindingKeys(t, defaultWeekKeys()),
 			bindingKeys(t, defaultDayKeys()),
 			bindingKeys(t, defaultAgendaKeys(), "Create"),
+			bindingKeys(t, defaultYearKeys()),
 		),
 		// The sidebar keys of the switch_focus action follow the app
 		// action, so they are not reserved.

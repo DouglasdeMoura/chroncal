@@ -30,6 +30,7 @@ const (
 	viewWeek
 	viewDay
 	viewAgenda
+	viewYear
 )
 
 type eventsLoadedMsg struct {
@@ -449,6 +450,7 @@ type Model struct {
 	week            WeekModel
 	day             DayModel
 	agenda          AgendaModel
+	year            YearModel
 	events          []event.Event
 	// loadedFrom/loadedTo track the [from, to) UTC range currently covered
 	// by m.events. Agenda expansion can then query only the new slice.
@@ -636,6 +638,8 @@ func newModel(a *app.App, themeName string, configWeekStart time.Weekday) Model 
 		vm = viewDay
 	case "agenda":
 		vm = viewAgenda
+	case "year":
+		vm = viewYear
 	}
 	weekStart := configWeekStart
 	if w, ok := config.ParseWeekStart(ui.WeekStart); ok {
@@ -654,6 +658,7 @@ func newModel(a *app.App, themeName string, configWeekStart time.Weekday) Model 
 		week:               NewWeekModel(now).SetShowWeekNumbers(ui.ShowWeekNumbers).SetWeekStart(weekStart).SetShowWeekends(ui.ShowWeekends).SetHideHourLines(ui.HideHourLines),
 		day:                NewDayModel(now).SetHideHourLines(ui.HideHourLines),
 		agenda:             newAgendaForStartup(now, vm, ui.AgendaShowEmptyDays),
+		year:               NewYearModel(now).SetShowWeekNumbers(ui.ShowWeekNumbers).SetWeekStart(weekStart),
 		showSidebar:        ui.ShowSidebar,
 		showWeekNumbers:    ui.ShowWeekNumbers,
 		hideHourLines:      ui.HideHourLines,

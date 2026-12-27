@@ -191,3 +191,17 @@ func TestConfigSetKeepsAnUnreadableState(t *testing.T) {
 		t.Fatalf("state = %q, want it kept", data)
 	}
 }
+
+func TestConfigSetViewModeYear(t *testing.T) {
+	setupCalendarCLITestEnv(t)
+	if _, stderr, err := runChroncalCommand(t, "config", "set", "view-mode", "year"); err != nil {
+		t.Fatalf("config set view-mode year: %v (stderr=%q)", err, stderr)
+	}
+	stdout, stderr, err := runChroncalCommand(t, "config", "get", "view-mode")
+	if err != nil || strings.TrimSpace(stdout) != "year" {
+		t.Fatalf("get view-mode = %q, %v (stderr=%q), want year", stdout, err, stderr)
+	}
+	if _, stderr, err = runChroncalCommand(t, "config", "set", "view-mode", "decade"); err == nil || !strings.Contains(stderr, "or year") {
+		t.Fatalf("set view-mode decade: %v (stderr=%q), want the list of the modes", err, stderr)
+	}
+}

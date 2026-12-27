@@ -66,6 +66,8 @@ func (m Model) handleEventsLoaded(msg eventsLoadedMsg) (tea.Model, tea.Cmd) {
 		// merge would rebuild the agenda rows with only the new
 		// slice. The events shown before would vanish.
 		m.agenda = m.agenda.SetEvents(filterVisibleEvents(m.events, m.hiddenCalendars), m.calendars)
+	case viewYear:
+		m.year = m.year.SetEvents(calEvents)
 	default:
 		m.calendar = m.calendar.SetEvents(calEvents)
 	}

@@ -294,13 +294,8 @@ func (m MiniMonthModel) HandleClick(x, y int) (MiniMonthModel, tea.Cmd) {
 	if col < 0 || col > 6 {
 		return m, nil
 	}
-	leading := weekdayOffset(m.displayMonth, m.weekStart)
-	dayIndex := gridY*7 + col - leading
-	if dayIndex < 0 {
-		return m, nil
-	}
-	candidate := timeutil.AddDays(m.displayMonth, dayIndex)
-	if candidate.Month() != m.displayMonth.Month() {
+	candidate, ok := miniMonthDay(m.displayMonth, m.weekStart, gridY, col)
+	if !ok {
 		return m, nil
 	}
 	m.cursor = candidate
@@ -369,23 +364,13 @@ func (m MiniMonthModel) View() string {
 		isEndpoint, isInRange := m.rangePosition(cur)
 		switch {
 		case isCursor:
-			// Explicit fg/bg so the cursor stays visible on terminals where
-			// Reverse(true) (SGR 7) and the ANSI 0/7 palette disagree with
-			// the OSC-10/11 defaults. The cursor case wins over today so
-			// today's red tint never shows on the selected cell.
-			cell = lipgloss.NewStyle().
-				Background(activeTheme.Text).
-				Foreground(activeTheme.Surface).
-				Bold(true).
-				Render(num)
+			// The cursor case wins over today so today's red tint never
+			// shows on the selected cell.
+			cell = miniCursorStyle().Render(num)
 		case isEndpoint:
 			// Endpoints use the same strong accent as the cursor so they read
 			// as the pinned start/end of the selection.
-			cell = lipgloss.NewStyle().
-				Background(activeTheme.Text).
-				Foreground(activeTheme.Surface).
-				Bold(true).
-				Render(num)
+			cell = miniCursorStyle().Render(num)
 		case isInRange:
 			// Middle days use the configured rangeColor so the interior of the
 			// selection is visually distinct from the endpoints. When rangeColor
@@ -397,14 +382,7 @@ func (m MiniMonthModel) View() string {
 					Render(num)
 			}
 		case isToday:
-			// Match the month view's today cell: red background with
-			// surface-color text. Explicit fg/bg (no Reverse) for the
-			// same OSC-10/11 reliability reason as the cursor case.
-			cell = lipgloss.NewStyle().
-				Background(activeTheme.Today).
-				Foreground(activeTheme.Surface).
-				Bold(true).
-				Render(num)
+			cell = miniTodayStyle().Render(num)
 		}
 		b.WriteString(cell)
 		col++
@@ -492,6 +470,34 @@ func (m MiniMonthModel) rangePosition(d time.Time) (isEndpoint, isInRange bool) 
 // ---------------------------------------------------------------------------
 // Shared calendar helpers
 // ---------------------------------------------------------------------------
+
+// miniMonthDay returns the day at a row and a column of the compact day grid
+// of the month that starts at first. ok is false for a cell outside the
+// month.
+func miniMonthDay(first time.Time, weekStart time.Weekday, row, col int) (day time.Time, ok bool) {
+	day = timeutil.AddDays(first, row*7+col-weekdayOffset(first, weekStart))
+	return day, day.Year() == first.Year() && day.Month() == first.Month()
+}
+
+// miniCursorStyle is the style of the cursor day in a compact month.
+// Explicit fg/bg keep the cursor visible on terminals where Reverse(true)
+// (SGR 7) and the ANSI 0/7 palette disagree with the OSC-10/11 defaults.
+func miniCursorStyle() lipgloss.Style {
+	return lipgloss.NewStyle().
+		Background(activeTheme.Text).
+		Foreground(activeTheme.Surface).
+		Bold(true)
+}
+
+// miniTodayStyle is the style of today in a compact month. It matches the
+// today cell of the month view: a red background with surface-color text.
+// It uses explicit fg/bg for the same reason as miniCursorStyle.
+func miniTodayStyle() lipgloss.Style {
+	return lipgloss.NewStyle().
+		Background(activeTheme.Today).
+		Foreground(activeTheme.Surface).
+		Bold(true)
+}
 
 // addMonthClamped shifts t by months. It clamps the day so it stays valid.
 func addMonthClamped(t time.Time, months int) time.Time {

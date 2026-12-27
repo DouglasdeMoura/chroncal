@@ -51,6 +51,15 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 				// A horizontal wheel does not scroll this view.
 			}
 			return m, cmd
+		case viewYear:
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				m.year = m.year.ScrollPage(-1)
+			case tea.MouseWheelDown:
+				m.year = m.year.ScrollPage(1)
+			default:
+				// A horizontal wheel does not scroll this view.
+			}
 		default:
 			// viewMonth: no wheel scrolling
 		}
@@ -63,7 +72,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	// Footer label hit-test: clicking the context label (MONTH/WEEK/DAY/
-	// AGENDA) cycles through views. The sweep in View() populates the
+	// AGENDA/YEAR) cycles through views. The sweep in View() populates the
 	// tracker with the footer label's zone whenever no overlay is open.
 	if target := MouseResolve(msg.X, msg.Y); target == "footer:label" {
 		return m.cycleView()
@@ -119,6 +128,10 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.agenda, cmd = m.agenda.HandleClick(msg.X-ox, msg.Y-oy)
 		return m, cmd
+	case viewYear:
+		var cmd tea.Cmd
+		m.year, cmd = m.year.HandleClick(msg.X-ox, msg.Y-oy, time.Now())
+		return m, cmd
 	default:
 		day, ok := m.calendar.DayAtPosition(msg.X-ox, msg.Y-oy)
 		if !ok {
@@ -143,6 +156,8 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.switchToView(viewDay)
 	case key.Matches(msg, m.keys.AgendaView):
 		return m.switchToView(viewAgenda)
+	case key.Matches(msg, m.keys.YearView):
+		return m.switchToView(viewYear)
 	case key.Matches(msg, m.keys.Sidebar):
 		return m.toggleSidebar()
 	case key.Matches(msg, m.keys.WeekNumbers):
@@ -188,6 +203,8 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			cursor = m.week.Cursor()
 		case viewAgenda:
 			cursor = m.agenda.SelectedDay()
+		case viewYear:
+			cursor = m.year.Cursor()
 		default:
 			cursor = m.calendar.Cursor()
 		}
@@ -208,6 +225,10 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case viewAgenda:
 			var cmd tea.Cmd
 			m.agenda, cmd = m.agenda.Update(msg)
+			return m, cmd
+		case viewYear:
+			var cmd tea.Cmd
+			m.year, cmd = m.year.Update(msg)
 			return m, cmd
 		default:
 			var cmd tea.Cmd
