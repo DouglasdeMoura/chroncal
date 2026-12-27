@@ -939,3 +939,39 @@ func TestServiceStoreCredentialClearsTheUnsavedSignInWarning(t *testing.T) {
 		t.Errorf("last_sync_error = %q after a new sign-in, want none", msg)
 	}
 }
+
+// A reconnect that fails puts the old credential back, so the warning about
+// that credential must come back too (issue #1030).
+func TestServiceFailedReconnectKeepsTheUnsavedSignInWarning(t *testing.T) {
+	db, q := testutil.NewTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	store := newMemoryCredentialStore()
+	svc := NewService(db, q)
+	account, err := svc.Create(ctx, CreateParams{
+		Name: "Work", ServerURL: "https://dav.example.com/", Username: "alice", AuthType: "basic",
+	}, auth.Credential{Username: "alice", Password: "old"}, store)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE calendars SET account_id = ? WHERE id = 1`, account.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.RecordTokenSave(ctx, q, account.ID, errors.New("keyring locked")); err != nil {
+		t.Fatal(err)
+	}
+	discoveryErr := errors.New("server down")
+	svc.discover = func(context.Context, Account, auth.Credential, func(auth.Credential) error) ([]caldav.RemoteCalendar, error) {
+		return nil, discoveryErr
+	}
+	if _, err := svc.DiscoverWithCredential(ctx, account.ID, auth.Credential{Username: "alice", Password: "new"}, store); !errors.Is(err, discoveryErr) {
+		t.Fatalf("DiscoverWithCredential error = %v, want %v", err, discoveryErr)
+	}
+	var msg string
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(last_sync_error, '') FROM calendars WHERE id = 1`).Scan(&msg); err != nil {
+		t.Fatal(err)
+	}
+	if want := "sign-in not saved: keyring locked"; msg != want {
+		t.Errorf("last_sync_error = %q after a failed reconnect, want %q", msg, want)
+	}
+}

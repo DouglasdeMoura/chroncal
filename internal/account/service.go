@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -292,6 +293,21 @@ func (s *Service) storeCredentialLocked(ctx context.Context, accountID int64, ex
 // next clean sync removes the warning.
 func (s *Service) signInSaved(ctx context.Context, accountID int64) {
 	_ = storage.RecordTokenSave(ctx, s.q, accountID, nil)
+}
+
+// unsavedSignIn returns the cause of the warning about an unsaved sign-in of
+// the account, or nil for no warning.
+func (s *Service) unsavedSignIn(ctx context.Context, accountID int64) (cause, err error) {
+	rows, err := s.q.ListCalendarsByAccount(ctx, &accountID)
+	if err != nil {
+		return nil, fmt.Errorf("list account calendars: %w", err)
+	}
+	for _, row := range rows {
+		if text, ok := storage.CutTokenSaveWarning(storage.NullableToString(row.LastSyncError)); ok {
+			return errors.New(text), nil
+		}
+	}
+	return nil, nil
 }
 
 // RemoveWithCalendars deletes an account and every local calendar attached to

@@ -60,6 +60,10 @@ func (s *Service) DiscoverWithCredential(ctx context.Context, accountID int64, r
 	if replacement.RefreshToken == "" {
 		replacement.RefreshToken = prior.Credential().RefreshToken
 	}
+	unsaved, err := s.unsavedSignIn(ctx, accountID)
+	if err != nil {
+		return Discovery{}, err
+	}
 	if err := store.Set(replacement); err != nil {
 		return Discovery{}, fmt.Errorf("store replacement account credentials: %w", err)
 	}
@@ -67,6 +71,11 @@ func (s *Service) DiscoverWithCredential(ctx context.Context, accountID int64, r
 	discovery, err := s.discoverLocked(ctx, accountID, store)
 	if err == nil {
 		return discovery, nil
+	}
+	// The rollback puts back the credential that the warning names, so the
+	// warning comes back too. A save of the discovery pass can have changed it.
+	if unsaved != nil {
+		_ = storage.RecordTokenSave(ctx, s.q, accountID, unsaved)
 	}
 	// The discovery pass refreshes the access token of whichever OAuth identity
 	// it runs on, and it persists a rotated refresh token. The rollback reads
