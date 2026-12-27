@@ -3,6 +3,7 @@ package ical
 import (
 	"encoding/base64"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 
@@ -247,16 +248,16 @@ func setAttendeeParams(prop *ical.Prop, att model.Attendee) {
 		prop.Params.Set(ical.ParamRSVP, "TRUE")
 	}
 	if att.SentBy != "" {
-		prop.Params.Set(ical.ParamSentBy, "mailto:"+att.SentBy)
+		prop.Params.Set(ical.ParamSentBy, calAddress(att.SentBy))
 	}
 	for _, v := range splitNonEmpty(att.DelegatedTo) {
-		prop.Params.Add(ical.ParamDelegatedTo, "mailto:"+v)
+		prop.Params.Add(ical.ParamDelegatedTo, calAddress(v))
 	}
 	for _, v := range splitNonEmpty(att.DelegatedFrom) {
-		prop.Params.Add(ical.ParamDelegatedFrom, "mailto:"+v)
+		prop.Params.Add(ical.ParamDelegatedFrom, calAddress(v))
 	}
 	for _, v := range splitNonEmpty(att.Member) {
-		prop.Params.Add(ical.ParamMember, "mailto:"+v)
+		prop.Params.Add(ical.ParamMember, calAddress(v))
 	}
 	if att.Dir != "" {
 		prop.Params.Set(ical.ParamDir, att.Dir)
@@ -269,7 +270,7 @@ func setAttendeeParams(prop *ical.Prop, att model.Attendee) {
 // setOrganizerParams adds applicable RFC 5545 parameters to an ORGANIZER property.
 func setOrganizerParams(prop *ical.Prop, att model.Attendee) {
 	if att.SentBy != "" {
-		prop.Params.Set(ical.ParamSentBy, "mailto:"+att.SentBy)
+		prop.Params.Set(ical.ParamSentBy, calAddress(att.SentBy))
 	}
 	if att.Dir != "" {
 		prop.Params.Set(ical.ParamDir, att.Dir)
@@ -372,10 +373,21 @@ func emitAttachment(props ical.Props, att model.Attachment) {
 	props.Add(p)
 }
 
-// calAddress returns email as a CAL-ADDRESS. The user can type the mailto:
-// scheme too, so it adds the scheme once only.
-func calAddress(email string) string {
-	return "mailto:" + stripMailto(strings.TrimSpace(email))
+// uriScheme matches a URI with a scheme (RFC 3986 section 3.1).
+var uriScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$`)
+
+// calAddress returns value as a CAL-ADDRESS. A server can use another URI
+// than mailto:, for example urn:uuid:, or the path of a principal. Such a
+// value stays as it is. Each other value gets the mailto: scheme once,
+// because the user can type the scheme too. Each property and parameter with
+// a CAL-ADDRESS uses it.
+func calAddress(value string) string {
+	value = strings.TrimSpace(value)
+	bare := stripMailto(value)
+	if bare == value && (strings.HasPrefix(value, "/") || uriScheme.MatchString(value)) {
+		return value
+	}
+	return "mailto:" + bare
 }
 
 // emitAttendees writes the ORGANIZER and ATTENDEE properties for one

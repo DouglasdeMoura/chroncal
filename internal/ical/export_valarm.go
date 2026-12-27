@@ -141,7 +141,7 @@ func buildValarm(alarm model.Alarm, recordTZ string) *ical.Component {
 
 	for _, att := range alarm.Attendees {
 		p := &ical.Prop{Name: ical.PropAttendee, Params: make(ical.Params)}
-		p.Value = "mailto:" + att.Email
+		p.Value = calAddress(att.Email)
 		if att.Name != "" {
 			p.Params.Set(ical.ParamCommonName, safeParamValue(att.Name))
 		}
