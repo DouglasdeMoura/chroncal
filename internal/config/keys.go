@@ -32,6 +32,7 @@ var keyActions = []KeyAction{
 	{Name: "week_view", Help: "week", Defaults: []string{"w"}},
 	{Name: "day_view", Help: "day", Defaults: []string{"d"}},
 	{Name: "agenda_view", Help: "agenda", Defaults: []string{"a"}},
+	{Name: "year_view", Help: "year", Defaults: []string{"y"}, YieldDefaults: true},
 	{Name: "sidebar", Help: "sidebar", Defaults: []string{"\\"}},
 	{Name: "week_numbers", Help: "week numbers", Defaults: []string{"#"}},
 	{Name: "hour_lines", Help: "hour lines", Defaults: []string{"H"}, YieldDefaults: true},
@@ -80,7 +81,7 @@ var reservedKeys = []ReservedKeys{
 	},
 	{
 		// handleKeyPress checks every app action before the view keys.
-		Use: "the month, week, day, and agenda views use it",
+		Use: "the month, week, day, agenda, and year views use it",
 		Keys: []string{
 			"up", "down", "left", "right", "h", "j", "k", "l",
 			"[", "]", "pgup", "pgdown", "t", "enter",

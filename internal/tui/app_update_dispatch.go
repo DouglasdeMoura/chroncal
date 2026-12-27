@@ -28,6 +28,13 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case DayChangedMsg:
 		return m, m.loadEvents()
 
+	case YearChangedMsg:
+		return m, m.loadEvents()
+
+	case YearDaySelectedMsg:
+		m.year.cursor = msg.Day
+		return m.switchToView(viewDay)
+
 	case AgendaCursorChangedMsg:
 		m.agenda = m.agenda.ResetWindow(msg.Day)
 		return m, m.loadEvents()

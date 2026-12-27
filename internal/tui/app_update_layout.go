@@ -60,6 +60,7 @@ func (m Model) handleWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	m.week = m.week.SetSize(iw, ih)
 	m.day = m.day.SetSize(iw, ih)
 	m.agenda = m.agenda.SetSize(iw, ih)
+	m.year = m.year.SetSize(iw, ih)
 	m.trash = m.trash.SetSize(m.width, m.height)
 	m.dialog = m.dialog.SetSize(m.width, m.height)
 	m.viewDialog = m.viewDialog.SetSize(m.width, m.height)

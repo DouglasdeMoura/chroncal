@@ -27,6 +27,9 @@ func (m Model) expectedEventRange() (time.Time, time.Time) {
 		return localSpanQueryRange(start, timeutil.AddDays(start, 7))
 	case viewAgenda:
 		return localSpanQueryRange(m.agenda.WindowStart(), m.agenda.WindowEnd())
+	case viewYear:
+		start := m.year.YearStart()
+		return localSpanQueryRange(start, m.year.monthStart(13))
 	default:
 		anchor := calendarGridAnchor(m.calendar.Month(), m.calendar.WeekStart())
 		return localSpanQueryRange(anchor, timeutil.AddDays(anchor, 42))

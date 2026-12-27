@@ -16,6 +16,7 @@ type appKeyMap struct {
 	WeekView     key.Binding
 	DayView      key.Binding
 	AgendaView   key.Binding
+	YearView     key.Binding
 	Sidebar      key.Binding
 	WeekNumbers  key.Binding
 	HourLines    key.Binding
@@ -44,6 +45,7 @@ func (k *appKeyMap) bindings() map[string]*key.Binding {
 		"week_view":    &k.WeekView,
 		"day_view":     &k.DayView,
 		"agenda_view":  &k.AgendaView,
+		"year_view":    &k.YearView,
 		"sidebar":      &k.Sidebar,
 		"week_numbers": &k.WeekNumbers,
 		"hour_lines":   &k.HourLines,
@@ -157,6 +159,14 @@ func keysLabel(b key.Binding) string {
 // config.KeyAction YieldDefaults). With no key, it returns "none".
 func keysLabelOrNone(b key.Binding) string {
 	if l := keysLabel(b); l != "" {
+		return l
+	}
+	return "none"
+}
+
+// keyLabelOrNone is keyLabel for an action that can have no key.
+func keyLabelOrNone(b key.Binding) string {
+	if l := keyLabel(b); l != "" {
 		return l
 	}
 	return "none"

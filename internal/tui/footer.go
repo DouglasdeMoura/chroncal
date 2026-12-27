@@ -17,6 +17,7 @@ const (
 	FooterDay
 	FooterAgenda
 	FooterAgendaEmpty
+	FooterYear
 	FooterEventPopup
 	FooterCalendarPopup
 	FooterSidebar
@@ -198,6 +199,8 @@ func footerPrefix(ctx FooterContext) string {
 		return "DAY"
 	case FooterAgenda, FooterAgendaEmpty:
 		return "AGENDA"
+	case FooterYear:
+		return "YEAR"
 	case FooterEventPopup:
 		return "EVENT"
 	case FooterCalendarPopup:
@@ -212,7 +215,7 @@ func footerHints(keys appKeyMap, ctx FooterContext, hasRSVP, showTodayHint bool)
 	create := keyLabel(keys.Create)
 	tail := []footerHint{{keyLabel(keys.TrashView), "recently deleted"}, {keyLabel(keys.Help), "help"}}
 	switch ctx {
-	case FooterMonth, FooterWeek, FooterDay:
+	case FooterMonth, FooterWeek, FooterDay, FooterYear:
 		hints := []footerHint{
 			{"↑↓←→", "move"},
 			{"[]", bracketDesc(ctx)},
@@ -287,6 +290,8 @@ func bracketDesc(ctx FooterContext) string {
 		return "week"
 	case FooterDay:
 		return "day"
+	case FooterYear:
+		return "year"
 	default:
 		// Other contexts don't use bracket navigation.
 		return ""
@@ -297,7 +302,7 @@ func bracketDesc(ctx FooterContext) string {
 // context when the footer has to collapse to near-nothing.
 func collapsedTopHint(keys appKeyMap, ctx FooterContext) footerHint {
 	switch ctx {
-	case FooterMonth, FooterWeek, FooterDay:
+	case FooterMonth, FooterWeek, FooterDay, FooterYear:
 		return footerHint{keyLabel(keys.Create), "new"}
 	case FooterAgenda:
 		return footerHint{"x", "delete"}

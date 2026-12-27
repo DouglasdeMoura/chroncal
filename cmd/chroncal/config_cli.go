@@ -102,7 +102,7 @@ func configSetCmd() *cobra.Command {
 		Short: "Write one view preference",
 		Long: `Write one view preference. Keys are sidebar, week-numbers, week-start, view-mode, weekends, declined-events.
 Boolean values are on, off, true, or false. Week start is sunday or monday.
-View mode is month, week, day, or agenda.
+View mode is month, week, day, agenda, or year.
 
 Close the TUI first. An open TUI saves its own values over this change.`,
 		Example: `  chroncal config set sidebar off
@@ -150,10 +150,10 @@ Close the TUI first. An open TUI saves its own values over this change.`,
 			case "view-mode", "view_mode", "viewmode":
 				lower := strings.ToLower(value)
 				switch lower {
-				case "month", "week", "day", "agenda":
+				case "month", "week", "day", "agenda", "year":
 					s.ViewMode = lower
 				default:
-					return errInvalidInputf("invalid value %q for %s (must be month, week, day, or agenda)", value, key)
+					return errInvalidInputf("invalid value %q for %s (must be month, week, day, agenda, or year)", value, key)
 				}
 			case "weekends", "weekend":
 				b, err := parseBoolPref(value)
@@ -181,7 +181,7 @@ Close the TUI first. An open TUI saves its own values over this change.`,
 		},
 	}
 	cmd.Flags().StringVar(&key, "key", "", "preference key (sidebar, week-numbers, week-start, view-mode, weekends, declined-events)")
-	cmd.Flags().StringVar(&value, "value", "", "value (on/off, sunday/monday, or month/week/day/agenda)")
+	cmd.Flags().StringVar(&value, "value", "", "value (on/off, sunday/monday, or month/week/day/agenda/year)")
 	return cmd
 }
 
