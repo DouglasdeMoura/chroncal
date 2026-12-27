@@ -44,7 +44,7 @@ Integration packages and infrastructure packages do not use the `NewService` sha
   - Each import of a server body sets the state in the transaction of the rows (`setImportState`). A path that drops the href of a row sets the state to complete.
   - A row from before migration 069 is not checked. `Engine.checkUnread` reads the object before the PUT or the source delete of a move. A partial object gives a conflict, and no write goes out.
   - Read a server object with `readServerObject` (`internal/sync/server_object.go`). `serverObject.unread` names what chroncal cannot read, also for a body that does not decode. A failed request is a plain error, and the next pass tries again.
-  - `recordUnreadConflict` handles such an object for the push and for the doctor push. The conflict stays open under each strategy, also under server-wins.
+  - `recordUnreadConflict` handles such an object for the push and for the doctor push. The conflict stays open under each strategy, also under server-wins. A server-wins pass that adopts a recorded server body checks it with `serverUnread` first.
   - A local pick sets the state to complete, because the user chose to replace the whole object.
   - A calendar that waits for a relink accepts the edit. The mark then sets the state to not checked.
 

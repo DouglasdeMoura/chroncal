@@ -88,10 +88,16 @@ func (e *Engine) recordUnreadConflict(ctx context.Context, client *caldav.Client
 	if _, err := e.recordConflictRow(ctx, client, calendarID, res, icalData, putPath, nil, object, false); err != nil {
 		return nil, err
 	}
+	return e.unreadConflictWarning(res.Uid, putPath, object), nil
+}
+
+// unreadConflictWarning is the warning of an edit conflict that stays open,
+// because chroncal cannot read object in full.
+func (e *Engine) unreadConflictWarning(uid, path string, object *serverObject) []ImportWarning {
 	warnings := []ImportWarning{{
-		Path: putPath, UID: res.Uid,
+		Path: path, UID: uid,
 		Message: "the local edit is not sent: " + (&unreadObjectError{object: object}).Error() + "; pick a side with chroncal sync resolve",
 	}}
 	logImportWarnings(e.logger, warnings)
-	return warnings, nil
+	return warnings
 }

@@ -2351,9 +2351,9 @@ func withoutChroncalProps(c *ical.Component) *ical.Component {
 // adoptGatedEditConflict settles the open edit conflict of a pushed row
 // that the organizer gate holds back, in a server-wins pass. It imports
 // the recorded server body, clears the dirty flag with the server etag,
-// and closes the conflict as server-auto. adopted is false when the body
-// has no importable data, or a local edit landed during the import: the
-// conflict then stays open (issue #841).
+// and closes the conflict as server-auto. adopted is false when chroncal
+// cannot read the body in full, the body has no importable data, or a local
+// edit landed during the import: the conflict then stays open (issue #841).
 func (e *Engine) adoptGatedEditConflict(ctx context.Context, calendarID int64, res storage.SyncResource) (bool, []ImportWarning, error) {
 	c, err := e.q.GetOpenSyncConflict(ctx, storage.GetOpenSyncConflictParams{CalendarID: calendarID, Uid: res.Uid})
 	if err != nil {
@@ -2361,6 +2361,11 @@ func (e *Engine) adoptGatedEditConflict(ctx context.Context, calendarID int64, r
 	}
 	if c.ServerIcal == "" {
 		return false, nil, fmt.Errorf("adopt the server body of %s: the conflict holds no server body; resolve the conflict by hand", res.Uid)
+	}
+	// Only a pick of the user settles a body that chroncal cannot read in
+	// full (issue #1022).
+	if unread := serverUnread(c); unread != "" {
+		return false, e.unreadConflictWarning(res.Uid, res.RemoteUrl, &serverObject{unread: unread}), nil
 	}
 	imported, revs, warnings, err := e.importICal(ctx, calendarID, c.ServerIcal)
 	if err != nil {

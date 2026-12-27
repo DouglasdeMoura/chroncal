@@ -147,3 +147,42 @@ func TestOrganizerGateAndTheAddressesOfTheUser(t *testing.T) {
 		})
 	}
 }
+
+// TestServerWinsKeepsTheConflictOfAnUnreadInvitation holds an open conflict
+// of an invitation. chroncal cannot read a part of the recorded server body,
+// so a server-wins pass imports nothing and the user picks (issue #1022).
+func TestServerWinsKeepsTheConflictOfAnUnreadInvitation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	engine, q, srv, calA, _ := newICloudPairEngine(t)
+	if err := q.UpdateCalendarOwnerEmail(ctx, storage.UpdateCalendarOwnerEmailParams{ID: calA, OwnerEmail: "me@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	evt := inviteOn(t, engine, srv, q, calA, "", "me@example.com")
+	path := "/cal/a/" + evt.UID + ".ics"
+	server := strings.Replace(srv.body(path), "SUMMARY:Dentist", "SUMMARY:Server title", 1)
+	server = strings.Replace(server, "END:VCALENDAR", unreadOverride(evt.UID)+"END:VCALENDAR", 1)
+	srv.setRemoteBody(path, server)
+	if _, err := q.CreateSyncConflict(ctx, storage.CreateSyncConflictParams{
+		CalendarID: calA, OwnerType: "event", OwnerID: evt.ID, Uid: evt.UID, LocalIcal: "x", ServerIcal: server, ServerEtag: strings.Trim(srv.etag(path), `"`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := engine.SyncCalendar(ctx, calA, ConflictServerWins)
+	if err != nil || len(res.Errors) != 0 || res.AutoResolved != 0 || res.SkippedConflicts != 1 {
+		t.Fatalf("sync = %+v, %v; want one skipped conflict", res, err)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, "sync resolve") {
+		t.Errorf("warnings = %v, want the reason and the command", res.Warnings)
+	}
+	if _, err := q.GetOpenSyncConflict(ctx, storage.GetOpenSyncConflictParams{CalendarID: calA, Uid: evt.UID}); err != nil {
+		t.Errorf("open conflict: %v", err)
+	}
+	if got, err := engine.events.Get(ctx, evt.ID); err != nil || got.Title != "Dentist" {
+		t.Errorf("event = %q, %v; want the local version", got.Title, err)
+	}
+	if sr := syncRow(t, q, calA, evt.UID); sr.Dirty == 0 {
+		t.Error("the row lost its dirty mark")
+	}
+}
