@@ -321,6 +321,21 @@ func isHostFunc(fn *ast.FuncDecl) bool {
 // case writes m.syncing or changes the running operation.
 func gateCases(t *testing.T, funcs map[string][]*ast.FuncDecl, dispatch string) []string {
 	t.Helper()
+	return dispatchCases(t, funcs, dispatch, writesGate)
+}
+
+func writesGate(field string, _ ast.Expr) bool { return field == "syncing" || field == "opCancel" }
+
+// opensDialog matches m.somethingOpen = value, except for the value false.
+func opensDialog(field string, value ast.Expr) bool {
+	ident, ok := value.(*ast.Ident)
+	return strings.HasSuffix(field, "Open") && (!ok || ident.Name != "false")
+}
+
+// dispatchCases returns the message types of the type switch in dispatch
+// whose case reaches an assignment to a field that match accepts.
+func dispatchCases(t *testing.T, funcs map[string][]*ast.FuncDecl, dispatch string, match func(string, ast.Expr) bool) []string {
+	t.Helper()
 	if len(funcs[dispatch]) != 1 {
 		t.Fatalf("found %d functions with the name %s", len(funcs[dispatch]), dispatch)
 	}
@@ -331,7 +346,7 @@ func gateCases(t *testing.T, funcs map[string][]*ast.FuncDecl, dispatch string) 
 			return true
 		}
 		body := &ast.BlockStmt{List: clause.Body}
-		if !touchesGate(body, funcs, map[string]bool{}) {
+		if !assigns(body, funcs, match, map[string]bool{}) {
 			return true
 		}
 		for _, expr := range clause.List {
@@ -344,7 +359,7 @@ func gateCases(t *testing.T, funcs map[string][]*ast.FuncDecl, dispatch string) 
 	return names
 }
 
-func touchesGate(node ast.Node, funcs map[string][]*ast.FuncDecl, seen map[string]bool) bool {
+func assigns(node ast.Node, funcs map[string][]*ast.FuncDecl, match func(string, ast.Expr) bool, seen map[string]bool) bool {
 	found := false
 	ast.Inspect(node, func(n ast.Node) bool {
 		if found {
@@ -352,8 +367,10 @@ func touchesGate(node ast.Node, funcs map[string][]*ast.FuncDecl, seen map[strin
 		}
 		switch n := n.(type) {
 		case *ast.AssignStmt:
-			for _, left := range n.Lhs {
-				if sel, ok := left.(*ast.SelectorExpr); ok && (sel.Sel.Name == "syncing" || sel.Sel.Name == "opCancel") {
+			for i, left := range n.Lhs {
+				// A call with several results has one value for all fields.
+				value := n.Rhs[min(i, len(n.Rhs)-1)]
+				if sel, ok := left.(*ast.SelectorExpr); ok && match(sel.Sel.Name, value) {
 					found = true
 				}
 			}
@@ -374,7 +391,7 @@ func touchesGate(node ast.Node, funcs map[string][]*ast.FuncDecl, seen map[strin
 			}
 			seen[name] = true
 			for _, fn := range funcs[name] {
-				if touchesGate(fn.Body, funcs, seen) {
+				if assigns(fn.Body, funcs, match, seen) {
 					found = true
 				}
 			}

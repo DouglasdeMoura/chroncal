@@ -187,6 +187,16 @@ func (m CalendarManagerModel) AccountSettings() (*AccountSettingsDialogModel, bo
 
 // showsAccount reports whether the account detail of accountID is the
 // active screen.
+// showsFormOtherThan reports whether the manager shows a form that is not the
+// form of this calendar: another calendar, Add Account, or an iCal transfer.
+func (m CalendarManagerModel) showsFormOtherThan(id int64) bool {
+	if _, transfer := m.Transfer(); transfer {
+		return true
+	}
+	form, ok := m.CalendarForm()
+	return ok && (form.localDraft == nil || form.localDraft.ID != id)
+}
+
 func (m CalendarManagerModel) showsAccount(accountID int64) bool {
 	settings, ok := m.AccountSettings()
 	return ok && settings.params.AccountID == accountID

@@ -25,6 +25,11 @@ func (m Model) handleAccountReauthReady(msg accountReauthReadyMsg) (tea.Model, t
 		m.syncStatus = "Re-authentication failed: " + msg.err.Error()
 		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
 	}
+	if !m.resultMayOpen() {
+		m.statusToken++
+		m.syncStatus = "Sign-in did not start · open the account and sign in again"
+		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
+	}
 	if msg.cred.OAuthClientID == "" || msg.cred.OAuthClientSecret == "" {
 		m.accountOAuthConfig = NewAccountOAuthConfigDialogModel(
 			msg.accountID, msg.name, msg.cred.OAuthClientID, m.theme,
@@ -397,16 +402,18 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 	// The user can leave the Add Account form while the discovery runs. The
 	// result must not replace the screen that the user is on now.
 	left := !m.calendarManager.AddAccountFormOpen() ||
-		(!m.calendarManagerOpen && m.dialogBlocksManager())
+		(!m.calendarManagerOpen && !m.resultMayOpen())
 	if msg.err != nil {
 		m.statusToken++
 		m.syncStatus = "Couldn’t add account: " + msg.err.Error()
 		if left {
+			m.syncStatus += " · open Add Account to try again"
 			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 		}
 		m.calendarManagerOpen = true
 		m.calendarManager = m.calendarManager.WithTestStatus(lipgloss.NewStyle().Foreground(m.theme.Error), "✗ "+msg.err.Error())
-		if msg.plaintextRetry != nil && errors.Is(msg.err, auth.ErrPlaintextRequired) {
+		if msg.plaintextRetry != nil && errors.Is(msg.err, auth.ErrPlaintextRequired) &&
+			m.resultMayOpen(overlayCalendarManager) {
 			m = m.offerPlaintextOptIn(*msg.plaintextRetry, accountAuthIsBearer(msg.plaintextRetry.AuthType))
 		}
 		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
@@ -677,7 +684,7 @@ func (m Model) handleOauthFlowDone(msg oauthFlowDoneMsg) (tea.Model, tea.Cmd) {
 		m.oauthFlowOpen = false
 		m.statusToken++
 		if m.oauthPurpose.calendarDiscovery {
-			m.calendarManagerOpen = true
+			m = m.showCalendarManager()
 			m.syncStatus = "Authorization cancelled"
 			return m, m.expireStatusAfter(6*time.Second, m.statusToken)
 		}

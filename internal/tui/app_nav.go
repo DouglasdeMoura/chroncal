@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -180,18 +181,28 @@ func (m Model) clearPending() Model {
 	return m
 }
 
-// dialogBlocksManager reports whether a dialog is open that the calendar
-// manager must not cover. The palette, the help, and the prompts are above
-// the manager in the stack, so the manager can open below them.
-func (m Model) dialogBlocksManager() bool {
-	return m.formOpen || m.shareOpen || m.viewDialogOpen || m.dialogOpen || m.trashOpen ||
-		m.accountRenameOpen || m.accountCredentialsOpen || m.accountOAuthConfigOpen || m.oauthFlowOpen
+// resultMayOpen reports whether the result of a background operation can open
+// a dialog or a prompt. The user can type in another dialog when the result
+// arrives. A prompt that opens then takes the next key, and one "y" confirms
+// it. So a result opens nothing over another dialog, and the status line
+// shows the result with the way back. own lists the overlays that the
+// operation starts from.
+func (m Model) resultMayOpen(own ...overlayKind) bool {
+	layers := m.overlayStack()
+	return len(layers) == 0 || slices.Contains(own, layers[0].kind)
+}
+
+// resultMayPromptForCalendar is resultMayOpen for a prompt that a calendar
+// form of the manager asks for. Another form of the manager keeps its keys.
+func (m Model) resultMayPromptForCalendar(id int64) bool {
+	return m.resultMayOpen(overlayCalendarManager) &&
+		(!m.calendarManagerOpen || !m.calendarManager.showsFormOtherThan(id))
 }
 
 // showCalendarManager opens the manager for the result of a background
 // operation. Another dialog that the user opened in the meantime stays.
 func (m Model) showCalendarManager() Model {
-	if !m.dialogBlocksManager() {
+	if m.resultMayOpen() {
 		m.calendarManagerOpen = true
 	}
 	return m

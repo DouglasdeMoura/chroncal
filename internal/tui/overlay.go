@@ -130,7 +130,6 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 		CalendarSetDefaultRequestedMsg,
 		AccountCalendarsImportRequestedMsg, AccountCalendarsReconcileRequestedMsg,
 		AccountCalendarPickerClosedMsg,
-		calendarDeleteCountMsg,
 		calendarMutationDoneMsg:
 		return true
 	default:
@@ -140,8 +139,7 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 
 func passFormHost(msg tea.Msg) bool {
 	switch msg.(type) {
-	case EventFormSaveMsg, EventFormClosedMsg,
-		eventCreatedMsg, eventUpdatedMsg:
+	case EventFormSaveMsg, EventFormClosedMsg:
 		return true
 	default:
 		return passHostBackground(msg)

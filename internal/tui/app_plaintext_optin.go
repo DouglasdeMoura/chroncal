@@ -46,12 +46,9 @@ func plaintextOptInMessage(noun string) string {
 // prompt does not open, and the status line gives the remedy. The caller
 // owns the status token and the expiry of the status line.
 //
-// The prompt does not replace a prompt that the user reads now. The status
-// line then gives the remedy.
+// The caller checks resultMayOpen first. The user can still type in the
+// refused form when the prompt opens, so the "y" key does not confirm it.
 func (m Model) offerPlaintextOptIn(retry tea.Msg, bearer bool) Model {
-	if m.confirmOpen || m.choiceOpen {
-		return m
-	}
 	if err := config.CheckAllowPlaintextEnv(); err != nil {
 		m.syncStatus = "Plaintext storage cannot turn on: " + err.Error()
 		return m
@@ -66,7 +63,8 @@ func (m Model) offerPlaintextOptIn(retry tea.Msg, bearer bool) Model {
 			target: pendingTarget{retry: retry},
 		},
 		NewConfirmDialogModel(plaintextOptInMessage(noun), "Store in Plaintext", m.theme).
-			Destructive(),
+			Destructive().
+			WithoutConfirmKey(),
 	)
 }
 

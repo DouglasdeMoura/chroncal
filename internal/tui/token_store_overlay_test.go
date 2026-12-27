@@ -66,16 +66,16 @@ func TestTokenStoreKeepsAddAccountForm(t *testing.T) {
 	}
 }
 
-// The sign-in modal covers the form and does not close it.
-func TestSignInModalKeepsAddAccountForm(t *testing.T) {
+// The sign-in does not start over the form. It would open a browser and take
+// the keys of the user.
+func TestSignInDoesNotOpenOverAddAccountForm(t *testing.T) {
 	m := updateModel(t, addAccountModel(t), accountReauthReadyMsg{
 		accountID: 7, name: "Personal",
 		cred: auth.Credential{OAuthClientID: "cid", OAuthClientSecret: "secret"},
 	})
-	if !m.oauthFlowOpen {
-		t.Fatal("the sign-in modal did not open")
+	if m.oauthFlowOpen || m.oauthPending || !strings.Contains(m.syncStatus, "sign in again") {
+		t.Fatalf("modal=%v pending=%v status=%q", m.oauthFlowOpen, m.oauthPending, m.syncStatus)
 	}
-	m = updateModel(t, m, oauthFlowClosedMsg{})
 	requireAddAccountForm(t, m)
 }
 

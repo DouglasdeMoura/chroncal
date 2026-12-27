@@ -169,6 +169,11 @@ func (m Model) handleEventEditLoaded(msg eventEditLoadedMsg) (tea.Model, tea.Cmd
 		m.err = msg.err
 		return m, nil
 	}
+	if !m.resultMayOpen(overlayDialog, overlayViewDialog) {
+		m.statusToken++
+		m.syncStatus = "Event form not opened · close this dialog and edit the event again"
+		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
+	}
 	// An edit keeps the calendar of the event unless the user picks another
 	// one, so the form always lists that calendar and needs no fallback.
 	form, cmd := NewEventFormModelForEditInstance(msg.event, msg.instanceTime, eventEditFormCalendars(m.calendars, msg.event.CalendarID), m.theme)
@@ -211,6 +216,9 @@ func (m Model) handleEventViewRequested(msg EventViewRequestedMsg) (tea.Model, t
 func (m Model) handleEventViewLoaded(msg eventViewLoadedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		m.err = msg.err
+		return m, nil
+	}
+	if !m.resultMayOpen(overlayDialog, overlayViewDialog) {
 		return m, nil
 	}
 	cal := m.calendars[msg.event.CalendarID]
@@ -410,6 +418,13 @@ func (m Model) handleEventCreated(msg eventCreatedMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleEventUpdated(msg eventUpdatedMsg) (tea.Model, tea.Cmd) {
+	if event.IsMoveRefusal(msg.err) && !m.resultMayOpen() {
+		// The user can type in a new event form now, and the model holds one
+		// form only. The error must not go to that form.
+		m.err = fmt.Errorf("event not saved: %w. Edit the event again", msg.err)
+		m.viewReturnEvent = event.Event{}
+		return m, nil
+	}
 	if event.IsMoveRefusal(msg.err) {
 		return m.reopenFormWithError(msg.err), nil
 	}

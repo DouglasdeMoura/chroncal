@@ -623,6 +623,17 @@ func (m Model) handleCalendarDeleteCount(msg calendarDeleteCountMsg) (tea.Model,
 	if m.pending.kind != pendingActionCalendarDelete || m.pending.target.calendarID != msg.id {
 		return m, nil
 	}
+	if m.confirmOpen {
+		// A second press of Delete gives a second count. The prompt of the
+		// first one is on the screen.
+		return m, nil
+	}
+	if !m.resultMayPromptForCalendar(msg.id) {
+		m = m.clearPending()
+		m.statusToken++
+		m.syncStatus = "Calendar not deleted · open it and press Delete again"
+		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
+	}
 	// Keep the edit dialog open behind the confirm. If the user
 	// cancels the confirm, they return to the edit dialog. They do
 	// not lose their in-progress changes. The confirm dialog takes

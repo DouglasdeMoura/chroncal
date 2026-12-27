@@ -129,6 +129,12 @@ func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (M
 	slices.SortFunc(collections, func(a, b account.DiscoveredCalendar) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
+	if !m.resultMayPromptForCalendar(state.sourceID) {
+		m = m.clearPending()
+		m.statusToken++
+		m.syncStatus = "Calendar not moved · open it and start the move again"
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
+	}
 	labels := make([]string, len(collections))
 	for i, remote := range collections {
 		labels[i] = textsafe.Display(remote.Name)

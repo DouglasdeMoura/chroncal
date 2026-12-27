@@ -64,7 +64,8 @@ func (m Model) finishAccountRename(msg accountRenameFinishedMsg) (Model, tea.Cmd
 	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
-		if m.accountRenameFromSettings {
+		_, settings := m.calendarManager.AccountSettings()
+		if m.accountRenameFromSettings && m.resultMayOpen(overlayCalendarManager) && (settings || !m.calendarManagerOpen) {
 			m.accountRename.form.SetError(0, msg.err.Error())
 			m.accountRenameOpen = true
 		}
@@ -174,7 +175,7 @@ func (m Model) finishAccountManagementDiscovery(
 		)
 	}
 	m.pendingAccountManagementID = 0
-	if !m.calendarManager.showsAccount(msg.accountID) {
+	if !m.calendarManagerOpen || !m.calendarManager.showsAccount(msg.accountID) {
 		// The user left the account screen while the discovery ran. The
 		// picker must not cover the screen that the user is on now.
 		m.statusToken++
@@ -182,7 +183,6 @@ func (m Model) finishAccountManagementDiscovery(
 		return m, tea.Batch(m.loadCalendars(), queued, m.expireStatusAfter(6*time.Second, m.statusToken))
 	}
 	m.calendarManager = m.calendarManager.OpenAccountCalendars(msg.discovery).SetSize(m.width, m.height)
-	m.calendarManagerOpen = true
 	m.syncStatus = ""
 	return m, tea.Batch(m.loadCalendars(), queued)
 }
@@ -409,7 +409,8 @@ func credentialForRotation(cred auth.Credential, err error) (auth.Credential, er
 
 // finishAccountCredentialStore lands the in-place rotation. Success reopens
 // Account Settings and syncs to confirm the new secret works; failure reopens
-// Settings with the error and leaves the previous credential intact.
+// Settings with the error and leaves the previous credential intact. While
+// another dialog is open, only the status line shows the result.
 func (m Model) finishAccountCredentialStore(msg accountCredentialStoredMsg) (Model, tea.Cmd) {
 	m, queued := m.endSync()
 	if msg.err != nil {
@@ -418,12 +419,15 @@ func (m Model) finishAccountCredentialStore(msg accountCredentialStoredMsg) (Mod
 			"Couldn't update credentials: %s — the previous sign-in is unchanged",
 			msg.err,
 		)
+		if !m.resultMayOpen() {
+			m.syncStatus += " · open the account to try again"
+		}
 		// A refused secret returns the user to the form that holds the
 		// typed secret, and the prompt offers the plaintext opt-in. A
 		// confirm saves the same secret again, so the user does not type
 		// it a second time.
 		if msg.plaintextRetry != nil && errors.Is(msg.err, auth.ErrPlaintextRequired) &&
-			m.accountCredentials.accountID == msg.accountID {
+			m.accountCredentials.accountID == msg.accountID && m.resultMayOpen() {
 			m.accountCredentials = m.accountCredentials.SetSecretError(plaintextRefusalFieldError)
 			m.accountCredentialsOpen = true
 			m = m.offerPlaintextOptIn(*msg.plaintextRetry, accountAuthIsBearer(m.accountCredentials.authType))

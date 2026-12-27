@@ -56,14 +56,8 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case EventEditMsg:
 		return m.handleEventEdit(msg)
 
-	case eventEditLoadedMsg:
-		return m.handleEventEditLoaded(msg)
-
 	case EventViewRequestedMsg:
 		return m.handleEventViewRequested(msg)
-
-	case eventViewLoadedMsg:
-		return m.handleEventViewLoaded(msg)
 
 	case EventViewClosedMsg:
 		m.viewDialogOpen = false
@@ -138,12 +132,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ToggleWeekStartMsg:
 		return m.toggleWeekStart()
-
-	case eventCreatedMsg:
-		return m.handleEventCreated(msg)
-
-	case eventUpdatedMsg:
-		return m.handleEventUpdated(msg)
 
 	case EventRSVPMsg:
 		return m.handleEventRSVP(msg)
@@ -289,9 +277,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case CalendarDeleteRequestedMsg:
 		return m.handleCalendarDeleteRequested(msg)
-
-	case calendarDeleteCountMsg:
-		return m.handleCalendarDeleteCount(msg)
 
 	case CalendarManagerClosedMsg:
 		return m.handleCalendarManagerClosed(msg)

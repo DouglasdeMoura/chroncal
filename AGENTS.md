@@ -191,6 +191,16 @@ The TUI background purge loop writes logs to the state-dir file `$XDG_STATE_HOME
 - The result of an operation does not replace a form that the user opened in the meantime. Use `showCalendarManager` to open the manager for a result.
 - The next step of an operation takes its data from the result message, not from an open dialog. The user can close the dialog before the result arrives.
 
+### TUI background results
+
+A result of a background operation never opens a dialog or a prompt while another dialog is open. The user can type in that dialog, and the prompt then takes the next key. The rules apply to each result message:
+
+- The handler asks `resultMayOpen` before it opens an overlay. The parameters name the overlays that the operation starts from.
+- When the answer is no, the status line shows the result and tells the user the way back.
+- `dispatchLifecycleMsg` handles the message, so no overlay takes it.
+- `openingResults` in `result_dialog_test.go` has an entry for it. `TestOpeningResultsAreInTheTable` reads the source and refuses a message with no entry.
+- A security prompt that can open over its own form uses `ConfirmDialogModel.WithoutConfirmKey`, so a typed "y" does not confirm it.
+
 ### TUI Buttons
 
 There are exactly two variants: `Button` (neutral default) and `ButtonDanger` (destructive). There is no Primary, no Secondary, and no Ghost.
