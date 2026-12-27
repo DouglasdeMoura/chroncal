@@ -2295,7 +2295,7 @@ func (s *Service) restoreFromInstance(ctx context.Context, meta UndoMeta) error 
 // It runs in the transaction of the restore, so the restore, the tombstone
 // delete, and the dirty mark commit together or not at all.
 func reconcileTx(ctx context.Context, qtx *storage.Queries, calendarID int64, uid string) error {
-	if err := qtx.ReconcileAfterRestore(ctx, calendarID, uid, "event", true); err != nil {
+	if err := qtx.ReconcileAfterRestore(ctx, calendarID, uid, "event", storage.RestoreEvent); err != nil {
 		return fmt.Errorf("reconcile sync after restore: %w", err)
 	}
 	return nil

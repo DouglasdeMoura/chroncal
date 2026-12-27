@@ -411,6 +411,98 @@ func TestPartialTodoAndJournalUndo(t *testing.T) {
 	}
 }
 
+// TestPartialRestoreInTheTrash restores one occurrence of a partial series
+// whose master is in the trash. The tombstone of the series stays until the
+// master comes back. The restore of an occurrence that an earlier delete hid
+// changes the series, so the lock refuses it and nothing changes (issue
+// #1022).
+func TestPartialRestoreInTheTrash(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	engine, q, srv, calA, _ := newICloudPairEngine(t)
+	const rec1, rec2 = "2026-05-19T09:00:00Z", "2026-05-20T09:00:00Z"
+	td, err := engine.todos.Create(ctx, todo.CreateParams{CalendarID: calA, Summary: "Todo", StartDate: "2026-05-18T09:00:00Z", RecurrenceRule: "FREQ=DAILY;COUNT=5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jn, err := engine.journals.Create(ctx, journal.CreateParams{CalendarID: calA, Summary: "Journal", StartDate: "2026-05-18T09:00:00Z", RecurrenceRule: "FREQ=DAILY;COUNT=5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overrides := map[string][2]int64{}
+	for i, rec := range []string{rec1, rec2} {
+		o, err := engine.todos.CreateOverride(ctx, td.UID, rec, todo.UpdateParams{Summary: "Override", StartDate: rec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := engine.journals.CreateOverride(ctx, jn.UID, rec, journal.UpdateParams{Summary: "Override", StartDate: rec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := overrides["todo"]
+		ids[i] = o.ID
+		overrides["todo"] = ids
+		ids = overrides["journal"]
+		ids[i] = p.ID
+		overrides["journal"] = ids
+	}
+	// The first occurrence goes alone, and the server knows it.
+	if err := errors.Join(engine.todos.Delete(ctx, overrides["todo"][0]), engine.journals.Delete(ctx, overrides["journal"][0])); err != nil {
+		t.Fatal(err)
+	}
+	cleanPush(t, engine, calA)
+
+	for _, d := range []struct {
+		name, uid string
+		master    int64
+		del       func(context.Context, string) error
+		byID      func(context.Context, int64) error
+	}{
+		{"todo", td.UID, td.ID, engine.todos.DeleteSeries, engine.todos.RestoreByID},
+		{"journal", jn.UID, jn.ID, engine.journals.DeleteSeries, engine.journals.RestoreByID},
+	} {
+		setState(t, q, calA, d.uid, storage.ImportPartial)
+		if err := d.del(ctx, d.uid); err != nil {
+			t.Fatalf("%s delete: %v", d.name, err)
+		}
+		tombstones := func() int {
+			ts, err := q.ListTombstonesByCalendar(ctx, calA)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(ts)
+		}
+		before := dumpDB(t, engine.db)
+		if err := d.byID(ctx, overrides[d.name][0]); !errors.Is(err, storage.ErrPartialItem) {
+			t.Errorf("%s restore of an earlier delete = %v, want ErrPartialItem", d.name, err)
+		}
+		if dumpDB(t, engine.db) != before {
+			t.Errorf("%s: the refused restore changed the database", d.name)
+		}
+		if err := d.byID(ctx, overrides[d.name][1]); err != nil {
+			t.Errorf("%s restore of the same delete = %v", d.name, err)
+		}
+		if n := tombstones(); n != 1 {
+			t.Errorf("%s: %d tombstones while the master is in the trash, want 1", d.name, n)
+		}
+		if err := d.byID(ctx, d.master); err != nil {
+			t.Errorf("%s restore of the master = %v", d.name, err)
+		}
+		if n := tombstones(); n != 0 {
+			t.Errorf("%s: %d tombstones after the restore of the master, want none", d.name, n)
+		}
+		if sr := syncRow(t, q, calA, d.uid); sr.Dirty != 0 {
+			t.Errorf("%s: the row is dirty after the undo", d.name)
+		}
+	}
+	cleanPush(t, engine, calA)
+	for _, uid := range []string{td.UID, jn.UID} {
+		if !srv.has("/cal/a/" + uid + ".ics") {
+			t.Errorf("the object of %s is gone from the server", uid)
+		}
+	}
+}
+
 // TestRepairedObjectUnlocksItem repairs the object on the server. The next
 // pull unlocks the item, and an edit then reaches the server.
 func TestRepairedObjectUnlocksItem(t *testing.T) {

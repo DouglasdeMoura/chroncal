@@ -104,6 +104,36 @@ func clearUnownedEdit(ctx context.Context, db DBTX, calendarID int64, uid, owner
 	return nil
 }
 
+// RestoreEffect tells ReconcileAfterRestore what a restore does to the series
+// of a partial item. It changes nothing for another item.
+type RestoreEffect int
+
+const (
+	// RestoreEvent is a restore of the event service. A tombstone that did
+	// not go out yet shows that the restore undoes the delete of the whole
+	// item. With no tombstone, the restore is an edit.
+	RestoreEvent RestoreEffect = iota
+	// RestoreUndo gives the series that the server has. The restore only
+	// drops the tombstone.
+	RestoreUndo
+	// RestoreEdit changes the series, so the lock refuses it.
+	RestoreEdit
+	// RestoreInTrash brings back a row of the series delete while the
+	// master stays in the trash. The delete of the item is still in force,
+	// so its tombstone stays. The restore of the master drops it.
+	RestoreInTrash
+)
+
+// itemLocked reports whether markCalendarDirty refuses an edit of uid in
+// calendarID by the user.
+func itemLocked(ctx context.Context, q *Queries, calendarID int64, uid string) (bool, error) {
+	state, err := q.GetSyncMarkState(ctx, GetSyncMarkStateParams{CalendarID: calendarID, Uid: uid})
+	if found, err := Found(err); !found {
+		return false, err
+	}
+	return state.ImportState == ImportPartial && CalendarLinked(Calendar{AccountID: state.AccountID}), nil
+}
+
 // ReconcileAfterRestore resets the sync state of uid in calendarID after a
 // restore. It drops the unsent tombstone of the calendar and marks the
 // resource dirty (see MarkResourceDirty). The two steps go together: the
@@ -113,12 +143,9 @@ func clearUnownedEdit(ctx context.Context, db DBTX, calendarID int64, uid, owner
 // object still gets its delete. A restore never leaves a dropped tombstone
 // with no dirty mark.
 //
-// A partial item (PartialItemError) gets no mark. The undo of a delete that
-// did not go out yet only drops the tombstone: the server object is the same.
-// changed reports that the restore changed the series itself: its EXDATE
-// list, or an override that comes back beside a live master. Such a restore
-// is an edit, so the lock refuses it.
-func ReconcileAfterRestore(ctx context.Context, db DBTX, calendarID int64, uid, ownerType string, changed bool) error {
+// A partial item (PartialItemError) gets no mark, and effect tells what the
+// restore does then.
+func ReconcileAfterRestore(ctx context.Context, db DBTX, calendarID int64, uid, ownerType string, effect RestoreEffect) error {
 	if calendarID == 0 || uid == "" {
 		return nil
 	}
@@ -139,8 +166,17 @@ func ReconcileAfterRestore(ctx context.Context, db DBTX, calendarID int64, uid, 
 		return nil
 	}
 	q := New(db)
-	undone := false
-	if target == calendarID {
+	undone := effect == RestoreUndo
+	if target == calendarID && effect == RestoreInTrash {
+		locked, err := itemLocked(ctx, q, calendarID, uid)
+		if err != nil {
+			return fmt.Errorf("get sync state after restore: %w", err)
+		}
+		if locked {
+			return nil
+		}
+	}
+	if target == calendarID && effect == RestoreEvent {
 		_, err := q.GetTombstoneByCalendarAndUID(ctx, GetTombstoneByCalendarAndUIDParams{CalendarID: calendarID, Uid: uid})
 		if undone, err = Found(err); err != nil {
 			return fmt.Errorf("get tombstone after restore: %w", err)
@@ -156,7 +192,7 @@ func ReconcileAfterRestore(ctx context.Context, db DBTX, calendarID int64, uid, 
 		}
 	}
 	err = markCalendarDirty(ctx, db, target, uid, ownerType)
-	if errors.Is(err, ErrPartialItem) && (undone || !changed) {
+	if errors.Is(err, ErrPartialItem) && undone {
 		return nil
 	}
 	return err
@@ -165,8 +201,8 @@ func ReconcileAfterRestore(ctx context.Context, db DBTX, calendarID int64, uid, 
 // ReconcileAfterRestore is ReconcileAfterRestore on the connection of q. A
 // restore with a tx-bound Queries then commits the restore, the tombstone
 // delete, and the dirty mark together.
-func (q *Queries) ReconcileAfterRestore(ctx context.Context, calendarID int64, uid, ownerType string, changed bool) error {
-	return ReconcileAfterRestore(ctx, q.db, calendarID, uid, ownerType, changed)
+func (q *Queries) ReconcileAfterRestore(ctx context.Context, calendarID int64, uid, ownerType string, effect RestoreEffect) error {
+	return ReconcileAfterRestore(ctx, q.db, calendarID, uid, ownerType, effect)
 }
 
 // markCalendarDirty marks uid dirty in calendarID when an account links the

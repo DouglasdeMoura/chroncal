@@ -48,11 +48,7 @@ func (s *Service) RestoreByID(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	// An override that comes back beside a live master changes the series.
-	// With the token of the master, the row belongs to the series delete that
-	// a restore of the master undid, so its restore completes that undo.
-	edited := r.RecurrenceID != "" && master.DeletedAt == nil &&
-		(r.DeleteToken == 0 || r.DeleteToken != master.DeleteToken)
+	effect := restoreEffect(r, master)
 	if err := qtx.RestoreJournal(ctx, id); err != nil {
 		return fmt.Errorf("restore journal: %w", err)
 	}
@@ -61,7 +57,7 @@ func (s *Service) RestoreByID(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	if err := reconcileSyncAfterRestore(ctx, qtx, r.CalendarID, r.Uid, master.Exdates, edited); err != nil {
+	if err := reconcileSyncAfterRestore(ctx, qtx, r.CalendarID, r.Uid, master.Exdates, effect); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -169,8 +165,7 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 	}
 	var recurrenceIDs []string
 	var n int64
-	// See RestoreByID for the rule.
-	edited := false
+	effect := storage.RestoreUndo // See restoreEffect for the rule.
 	if token := master.DeleteToken; found && master.DeletedAt != nil && token != 0 {
 		recurrenceIDs, err = qtx.ListDeletedJournalOverrideRecurrenceIDsSinceDeleteToken(ctx, storage.ListDeletedJournalOverrideRecurrenceIDsSinceDeleteTokenParams{Uid: uid, DeleteToken: token})
 		if err != nil {
@@ -187,7 +182,9 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 			if err != nil {
 				return 0, fmt.Errorf("count the deleted overrides: %w", err)
 			}
-			edited = others > 0
+			if others > 0 {
+				effect = storage.RestoreEdit
+			}
 		}
 		n, err = qtx.RestoreJournalsByUID(ctx, uid)
 	}
@@ -200,7 +197,7 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 		}
 	}
 	if found && n > 0 {
-		if err := reconcileSyncAfterRestore(ctx, qtx, master.CalendarID, uid, master.Exdates, edited); err != nil {
+		if err := reconcileSyncAfterRestore(ctx, qtx, master.CalendarID, uid, master.Exdates, effect); err != nil {
 			return 0, err
 		}
 	}
@@ -272,16 +269,40 @@ func (s *Service) PurgeByID(ctx context.Context, id int64) error {
 // reconcileSyncAfterRestore clears any tombstone queued for this UID and
 // marks the resource dirty, in the transaction of the restore. The next push
 // then re-CREATEs it on the server if the sync_resource was already swept
-// out. exdates is the EXDATE list of the master before the restore, and
-// edited reports an override that came back beside a live master. Each change
-// is an edit of the series: see storage.ReconcileAfterRestore for the restore
-// of a partial item.
-func reconcileSyncAfterRestore(ctx context.Context, qtx *storage.Queries, calendarID int64, uid string, exdates *string, edited bool) error {
+// out. exdates is the EXDATE list of the master before the restore. A
+// different list now is an edit of the series.
+func reconcileSyncAfterRestore(ctx context.Context, qtx *storage.Queries, calendarID int64, uid string, exdates *string, effect storage.RestoreEffect) error {
 	after, err := masterIncludingDeleted(ctx, qtx, uid)
 	if err != nil {
 		return err
 	}
-	return qtx.ReconcileAfterRestore(ctx, calendarID, uid, "journal", edited || storage.NullableToString(after.Exdates) != storage.NullableToString(exdates))
+	if storage.NullableToString(after.Exdates) != storage.NullableToString(exdates) {
+		effect = storage.RestoreEdit
+	}
+	return qtx.ReconcileAfterRestore(ctx, calendarID, uid, "journal", effect)
+}
+
+// restoreEffect returns what a restore of the row r alone does to its series.
+// master is the master of r before the restore, live or in the trash.
+//   - The master itself gives the series that the server has.
+//   - An override beside a live master changes the series. With the token of
+//     the master, the row belongs to the series delete that a restore of the
+//     master undid. The restore of the row then completes that undo.
+//   - With the master in the trash, an override with an older token than the
+//     master left the series before the series delete, so its return is an
+//     edit too. Any other override belongs to that delete.
+func restoreEffect(r, master storage.Journal) storage.RestoreEffect {
+	switch {
+	case r.RecurrenceID == "":
+		return storage.RestoreUndo
+	case master.DeletedAt == nil && (r.DeleteToken == 0 || r.DeleteToken != master.DeleteToken):
+		return storage.RestoreEdit
+	case master.DeletedAt == nil:
+		return storage.RestoreUndo
+	case r.DeleteToken < master.DeleteToken:
+		return storage.RestoreEdit
+	}
+	return storage.RestoreInTrash
 }
 
 // masterIncludingDeleted returns the master of uid, live or in the trash, or
