@@ -47,7 +47,8 @@ func TestTokenSaveNoticeWaitsForTheUndoToast(t *testing.T) {
 	m, _ := newDBBackedModel(t)
 	synctest.Test(t, func(t *testing.T) {
 		_ = m.toast.Deleted("Standup", false)
-		m, expire := updateWithCmd(m, tokenSaveFailed())
+		m, _ := updateWithCmd(m, tokenSaveFailed())
+		expire := m.expireTokenSaveNotice()
 		require.Contains(t, screenText(m), "Standup")
 		require.NotContains(t, screenText(m), tokenSaveNoticeStart)
 
@@ -114,4 +115,25 @@ func TestSyncHealthLinesNameAnUnsavedSignIn(t *testing.T) {
 	require.Len(t, lines, 3)
 	require.Equal(t, "⚠ Sign-in not saved: keyring locked", lines[0].text)
 	require.Equal(t, "Check your keyring, then sync again.", lines[2].text)
+}
+
+// A push of an edit reloads no calendars by itself. The event of a failed or
+// a good save must do it, so the ⚠ of the sidebar follows the sync health.
+func TestTokenSaveEventReloadsTheCalendars(t *testing.T) {
+	m, _ := newDBBackedModel(t)
+	for _, event := range []tokenSaveMsg{tokenSaveFailed(), tokenSaveMsg(caldav.TokenSaveEvent{AccountID: 7})} {
+		var cmd tea.Cmd
+		m, cmd = updateWithCmd(m, event)
+		require.NotNil(t, cmd)
+		cmds := []tea.Cmd{cmd}
+		if batch, ok := cmd().(tea.BatchMsg); ok {
+			cmds = batch[1:] // the first command is the notice timer
+		}
+		loaded := false
+		for _, c := range cmds {
+			_, ok := c().(calendarsLoadedMsg)
+			loaded = loaded || ok
+		}
+		require.True(t, loaded, "the event must reload the calendars")
+	}
 }

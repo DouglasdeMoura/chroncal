@@ -63,6 +63,7 @@ func (s *Service) DiscoverWithCredential(ctx context.Context, accountID int64, r
 	if err := store.Set(replacement); err != nil {
 		return Discovery{}, fmt.Errorf("store replacement account credentials: %w", err)
 	}
+	s.signInSaved(ctx, accountID)
 	discovery, err := s.discoverLocked(ctx, accountID, store)
 	if err == nil {
 		return discovery, nil
