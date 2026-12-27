@@ -22,7 +22,6 @@ type ConfirmDialogModel struct {
 	form         Form
 	help         help.Model
 	contentWidth *int // shared with styleFn closure for centering
-	noConfirmKey bool // see WithoutConfirmKey
 }
 
 func NewConfirmDialogModel(message, confirmLabel string, theme Theme) ConfirmDialogModel {
@@ -67,14 +66,6 @@ func (m ConfirmDialogModel) Destructive() ConfirmDialogModel {
 	return m
 }
 
-// WithoutConfirmKey turns off the "y" key. Use it for a prompt that the
-// result of a background operation opens over a form. A letter that the user
-// types for the form then never confirms the prompt.
-func (m ConfirmDialogModel) WithoutConfirmKey() ConfirmDialogModel {
-	m.noConfirmKey = true
-	return m
-}
-
 func (m ConfirmDialogModel) SetSize(w, h int) ConfirmDialogModel {
 	const maxWidth = 50
 	dw := w
@@ -110,9 +101,6 @@ func (m ConfirmDialogModel) Update(msg tea.Msg) (ConfirmDialogModel, tea.Cmd) {
 		// Y/N keyboard shortcuts.
 		switch msg.String() {
 		case "y", "Y":
-			if m.noConfirmKey {
-				return m, nil
-			}
 			return m, func() tea.Msg { return ConfirmDialogResultMsg{Confirmed: true} }
 		case "n", "N":
 			return m, func() tea.Msg { return ConfirmDialogResultMsg{Confirmed: false} }

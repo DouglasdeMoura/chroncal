@@ -11,7 +11,7 @@ import tea "charm.land/bubbletea/v2"
 // TestGateMessagesUseTheLifecyclePath checks this rule.
 //
 // Each result message that can open a dialog belongs here too, and its
-// handler asks resultMayOpen first. TestOpeningResultsAreInTheTable checks it.
+// handler asks resultMayOpen or resultMayRestore first. TestOpeningResultsAreInTheTable checks it.
 func (m Model) dispatchLifecycleMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case tea.ColorProfileMsg:

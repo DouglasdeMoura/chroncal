@@ -448,6 +448,28 @@ func newCalDAVConnectionForm(theme Theme, usernamePrefill string) Form {
 	return form
 }
 
+// fillCalDAVConnectionForm puts the values of req into the Add Account form.
+// It leaves the password, the token, and the client secret empty.
+func fillCalDAVConnectionForm(f *Form, req CalendarDiscoveryRequestedMsg) {
+	f.FormTextField(calDAVIdxServer).SetValue(req.ServerURL)
+	f.FormTextField(calDAVIdxUsername).SetValue(req.Username)
+	f.FormSelectField(calDAVIdxAuth).SetSelected(authOptionIndex(req.AuthType))
+	f.onRebuild(f) // mounts the rows of the auth type
+	layout := calDAVTailFor(req.AuthType)
+	switch layout {
+	case calDAVTailOAuth:
+		f.FormTextField(calDAVIdxOAuthClientID).SetValue(req.OAuthClientID)
+	case calDAVTailBearer:
+		// The token is the one more value, and it stays empty.
+	case calDAVTailBasic:
+		f.FormTextField(calDAVIdxSecretCommand).SetValue(req.SecretCommand)
+	}
+	if allow := f.FormCheckboxField(calDAVInsecureIdx(layout)); !allow.AutoChecked() {
+		allow.SetChecked(req.AllowInsecure)
+		f.onRebuild(f) // shows the note of the checkbox
+	}
+}
+
 // localLocationLabel is the value of the Location row of a local calendar.
 // A calendar that a directory of .ics files feeds (issue #809) shows that
 // directory after "Local", so the user can see where the events come from.

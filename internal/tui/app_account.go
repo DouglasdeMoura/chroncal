@@ -64,12 +64,17 @@ func (m Model) finishAccountRename(msg accountRenameFinishedMsg) (Model, tea.Cmd
 	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
-		_, settings := m.calendarManager.AccountSettings()
-		if m.accountRenameFromSettings && m.resultMayOpen(overlayCalendarManager) && (settings || !m.calendarManagerOpen) {
-			m.accountRename.form.SetError(0, msg.err.Error())
-			m.accountRenameOpen = true
-		}
 		m.syncStatus = "Account rename failed: " + msg.err.Error()
+		if m.accountRenameFromSettings {
+			m.accountRename.form.SetError(0, msg.err.Error())
+			if m.resultMayRestore() {
+				m.accountRename = m.accountRename.SetSize(m.width, m.height)
+				m.accountRenameOpen = true
+			} else {
+				m.accountRenameDraft = m.accountRename.accountID
+				m.syncStatus += " · open the account and rename it again"
+			}
+		}
 		return m, tea.Batch(
 			queued,
 			m.toast.Failed("Rename", msg.err.Error()),
@@ -77,6 +82,7 @@ func (m Model) finishAccountRename(msg accountRenameFinishedMsg) (Model, tea.Cmd
 		)
 	}
 	m.accountRenameFromSettings = false
+	m.accountRenameDraft = 0
 	if m.accounts == nil {
 		m.accounts = make(map[int64]account.Account)
 	}
@@ -335,6 +341,9 @@ func (m Model) finishOAuthCredentialStore(msg oauthCredentialStoredMsg) (Model, 
 			"Authorized, but storing the tokens failed: %s — re-authenticating again is safe",
 			msg.err,
 		)
+		if errors.Is(msg.err, auth.ErrPlaintextRequired) {
+			m.syncStatus = "Authorized, but the tokens were not saved: " + signInNeedsStore
+		}
 		m = m.reopenAccountSettings(msg.accountID)
 		return m, tea.Batch(m.loadCalendars(), m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
@@ -375,11 +384,7 @@ func (m Model) updateAccountCredentials(configured account.Account, secret, secr
 		fingerprint := configured.CredentialFingerprint()
 		if secret != "" {
 			if err := auth.EnsureCanStoreSecret(credStore, configured.ID, fingerprint); err != nil {
-				refused := storedMsg(err)
-				refused.plaintextRetry = &AccountCredentialsUpdateSubmittedMsg{
-					AccountID: configured.ID, Secret: secret, SecretCommand: secretCommand,
-				}
-				return refused
+				return storedMsg(err)
 			}
 		}
 		cred, err := credentialForRotation(credStore.Get(configured.ID, fingerprint))
@@ -419,19 +424,28 @@ func (m Model) finishAccountCredentialStore(msg accountCredentialStoredMsg) (Mod
 			"Couldn't update credentials: %s — the previous sign-in is unchanged",
 			msg.err,
 		)
+		// A refused secret returns the user to the form that holds the
+		// typed secret. The form shows the error and the plaintext button.
+		refused := errors.Is(msg.err, auth.ErrPlaintextRequired) && m.accountCredentials.accountID == msg.accountID
+		if refused && !m.resultMayRestore() {
+			// The form holds the secret only, so nothing is worth a draft.
+			if !m.accountCredentialsOpen {
+				m.accountCredentials = AccountCredentialsDialogModel{}
+			}
+			m.syncStatus = "Credentials not saved: no keyring is available · open the account and choose Update Credentials"
+			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
+		}
+		if refused {
+			var offer bool
+			m, offer = m.plaintextOffer()
+			m.accountCredentials = m.accountCredentials.
+				WithPlaintextRefusal(plaintextRefusalText(m.accountCredentials.authType), offer).
+				SetSize(m.width, m.height)
+			m.accountCredentialsOpen = true
+			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
+		}
 		if !m.resultMayOpen() {
 			m.syncStatus += " · open the account to try again"
-		}
-		// A refused secret returns the user to the form that holds the
-		// typed secret, and the prompt offers the plaintext opt-in. A
-		// confirm saves the same secret again, so the user does not type
-		// it a second time.
-		if msg.plaintextRetry != nil && errors.Is(msg.err, auth.ErrPlaintextRequired) &&
-			m.accountCredentials.accountID == msg.accountID && m.resultMayOpen() {
-			m.accountCredentials = m.accountCredentials.SetSecretError(plaintextRefusalFieldError)
-			m.accountCredentialsOpen = true
-			m = m.offerPlaintextOptIn(*msg.plaintextRetry, accountAuthIsBearer(m.accountCredentials.authType))
-			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 		}
 		m = m.reopenAccountSettings(msg.accountID)
 		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
@@ -517,7 +531,7 @@ func (m Model) connectAndDiscoverCalendar(parent context.Context, req CalendarDi
 		}
 		if existing, ok := existingCalendarDiscoveryAccount(configured, req); ok {
 			if err := ensureDiscoveryCanStoreSecret(store, cred, existing.ID, existing.CredentialFingerprint()); err != nil {
-				return discoveryRefusal(req, err)
+				return accountDiscoveryReadyMsg{err: err}
 			}
 			discovery, err := m.app.Accounts.DiscoverWithCredential(ctx, existing.ID, cred, store)
 			if err != nil {
@@ -531,7 +545,7 @@ func (m Model) connectAndDiscoverCalendar(parent context.Context, req CalendarDi
 		// cannot keep the secret reports the remedy instead of a store
 		// error from deep inside Create (issue #777).
 		if err := ensureDiscoveryCanStoreSecret(store, cred, 0, discoveryFingerprint(req)); err != nil {
-			return discoveryRefusal(req, err)
+			return accountDiscoveryReadyMsg{err: err}
 		}
 		created, err := m.app.Accounts.Create(ctx, account.CreateParams{
 			Name:          calendarDiscoveryAccountName(configured, req.Username),
@@ -570,20 +584,6 @@ func ensureDiscoveryCanStoreSecret(
 		return nil
 	}
 	return auth.EnsureCanStoreSecret(store, accountID, fingerprint)
-}
-
-// discoveryRefusal returns the message for an Add Account request that the
-// credential store refused. A password or a token can go to the plaintext
-// store after an opt-in, so the message keeps the request for a retry. An
-// OAuth request does not get a retry: the retry would open the browser again,
-// and the OAuth preflight already refuses before the consent.
-func discoveryRefusal(req CalendarDiscoveryRequestedMsg, err error) accountDiscoveryReadyMsg {
-	msg := accountDiscoveryReadyMsg{err: err}
-	if !calendarAuthIsOAuth(req.AuthType) {
-		retry := req
-		msg.plaintextRetry = &retry
-	}
-	return msg
 }
 
 // discoveryFingerprint returns the credential identity of one Add Account

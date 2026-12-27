@@ -57,10 +57,20 @@ func (m Model) handleChoiceDialogResult(msg ChoiceDialogResultMsg) (tea.Model, t
 		}
 	case pendingActionEditScope:
 		save := act.target.save
-		editID := m.form.editID
+		// The model can hold another form now: a refused edit comes back
+		// below this prompt.
+		form := act.target.form
+		if form == nil {
+			form = &m.form
+		}
 		choice := msg.Choice + act.target.scopeOffset
 		return m, func() tea.Msg {
-			return m.dispatchEditScope(editID, choice, save)
+			result := m.dispatchEditScope(form.editID, choice, save)
+			if updated, ok := result.(eventUpdatedMsg); ok {
+				updated.form = form
+				return updated
+			}
+			return result
 		}
 	case pendingActionEventDeleteScope:
 		ev := act.target.ev

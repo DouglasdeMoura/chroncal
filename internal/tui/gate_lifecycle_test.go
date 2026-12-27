@@ -239,6 +239,7 @@ var gateRequests = []string{
 	"AccountRenameRequestedMsg",
 	"AccountCredentialsUpdateSubmittedMsg",
 	"CalendarDiscoveryRequestedMsg",
+	"PlaintextOptInRequestedMsg",
 	"AccountCalendarPickerClosedMsg",
 	"AccountCalendarsImportRequestedMsg",
 	"AccountCalendarsReconcileRequestedMsg",

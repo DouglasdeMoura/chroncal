@@ -28,6 +28,10 @@ type openingResult struct {
 	// own lists the overlays that the operation starts from. The result can
 	// open its dialog over them.
 	own []overlayKind
+	// restores is true when the dialog is the form or the picker that the
+	// operation came from. It comes back below a prompt, the palette, and the
+	// help, and only another form with input blocks it.
+	restores bool
 	// quiet is true when the user loses nothing and has nothing to do.
 	quiet bool
 }
@@ -56,9 +60,8 @@ func openingResults() map[string]openingResult {
 			setup: func(m *Model) {
 				m.accountCredentials = NewAccountCredentialsDialogModel(8, "Work", "basic", "dana", m.theme)
 			},
-			msg: accountCredentialStoredMsg{accountID: 8, err: refused,
-				plaintextRetry: &AccountCredentialsUpdateSubmittedMsg{AccountID: 8, Secret: "hunter2"}},
-			opens: overlayConfirm,
+			msg:   accountCredentialStoredMsg{accountID: 8, err: refused},
+			opens: overlayCredentials, restores: true,
 		},
 		"failed credential update": {
 			msgType: "accountCredentialStoredMsg",
@@ -70,7 +73,7 @@ func openingResults() map[string]openingResult {
 				m.accountRename = newAccountRenameDialogModel(work, m.theme)
 				m.accountRenameFromSettings = true
 			},
-			msg: accountRenameFinishedMsg{err: failed}, opens: overlayRename, own: manager,
+			msg: accountRenameFinishedMsg{err: failed}, opens: overlayRename, restores: true,
 		},
 		"sign-in without a client": {
 			msgType: "accountReauthReadyMsg",
@@ -93,25 +96,25 @@ func openingResults() map[string]openingResult {
 				m.oauthFlow.state = OAuthFlowCancelled
 				m.oauthPurpose = oauthFlowPurpose{calendarDiscovery: true}
 			},
-			msg: oauthFlowDoneMsg{err: failed}, opens: overlayCalendarManager, own: []overlayKind{overlayOAuth},
+			msg: oauthFlowDoneMsg{err: failed}, opens: overlayCalendarManager, own: []overlayKind{overlayOAuth}, restores: true,
 		},
 		"refused new account": {
 			msgType: "accountDiscoveryReadyMsg", setup: hiddenAddAccount,
-			msg:   accountDiscoveryReadyMsg{err: refused, plaintextRetry: &CalendarDiscoveryRequestedMsg{Secret: "hunter2"}},
-			opens: overlayConfirm, own: manager,
+			msg:   accountDiscoveryReadyMsg{err: refused},
+			opens: overlayCalendarManager, restores: true,
 		},
 		"discovered calendars": {
 			msgType: "accountDiscoveryReadyMsg", setup: hiddenAddAccount,
 			msg:   accountDiscoveryReadyMsg{discovery: account.Discovery{Account: work}},
-			opens: overlayCalendarManager,
+			opens: overlayCalendarManager, restores: true,
 		},
 		"failed import": {
 			msgType: "accountImportFinishedMsg", setup: hiddenPicker,
-			msg: accountImportFinishedMsg{err: failed}, opens: overlayCalendarManager,
+			msg: accountImportFinishedMsg{err: failed}, opens: overlayCalendarManager, restores: true,
 		},
 		"failed selection": {
 			msgType: "accountSelectionFinishedMsg", setup: hiddenPicker,
-			msg: accountSelectionFinishedMsg{err: failed}, opens: overlayCalendarManager,
+			msg: accountSelectionFinishedMsg{err: failed}, opens: overlayCalendarManager, restores: true,
 		},
 		"failed removal": {
 			msgType: "accountRemovalFinishedMsg",
@@ -150,7 +153,7 @@ func openingResults() map[string]openingResult {
 			setup: func(m *Model) {
 				m.form, _ = NewEventFormModel(day, testEventFormCalendars(), m.theme)
 			},
-			msg: eventUpdatedMsg{calendarID: 1, err: event.ErrMoveTargetHasUID}, opens: overlayForm,
+			msg: eventUpdatedMsg{calendarID: 1, err: event.ErrMoveTargetHasUID}, opens: overlayForm, restores: true,
 		},
 		"failed share export": {
 			msgType: "ShareExportDoneMsg",
@@ -159,15 +162,19 @@ func openingResults() map[string]openingResult {
 				m.shareDialog.form.FormTextField(sharePathIdx).SetValue("/x/a.ics")
 			},
 			msg:   ShareExportDoneMsg{Path: "/x/a.ics", Err: &fs.PathError{Path: "/x/a.ics", Err: fs.ErrPermission}},
-			opens: overlayShare,
+			opens: overlayShare, restores: true,
 		},
 	}
 }
 
+// inputOverlays hold input of the user, so no other form comes back.
+var inputOverlays = []overlayKind{overlayCredentials, overlayOAuthConfig, overlayRename, overlayForm, overlayShare}
+
 // A result arrives while the user types in another dialog. A prompt that
 // opens then takes the next key, and one "y" confirms it. So a result opens
-// nothing while another dialog is open, and the user reads the result in the
-// status line.
+// nothing new while another dialog is open, and the user reads the result in
+// the status line. A form that the user filled in comes back, but never above
+// a prompt and never beside another form.
 func TestResultOpensNoDialogOverAnother(t *testing.T) {
 	overlays := overlaySetups()
 	for name, tc := range openingResults() {
@@ -200,8 +207,13 @@ func TestResultOpensNoDialogOverAnother(t *testing.T) {
 			t.Run(name+"/"+kindName(kind), func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					before, after, m := run(t, open)
-					if !slices.Equal(before, after) {
-						t.Fatalf("overlays = %v, want %v", after, before)
+					want := before
+					if tc.restores && !slices.Contains(inputOverlays, kind) && !slices.Contains(before, tc.opens) {
+						want = append(slices.Clone(before), tc.opens)
+						slices.Sort(want) // the kinds are in the order of the stack
+					}
+					if !slices.Equal(want, after) {
+						t.Fatalf("overlays = %v, want %v", after, want)
 					}
 					if kind == overlayForm && !tc.quiet && m.syncStatus == "" && m.err == nil {
 						t.Fatal("the user cannot read the result")
@@ -238,30 +250,6 @@ func TestResultOpensNoPromptOverAnotherManagerForm(t *testing.T) {
 				})
 			})
 		}
-	}
-}
-
-// The plaintext prompt can open while the user types in its own Add Account
-// form. A typed "y" is then text for the form, not an answer.
-func TestTypedKeyDoesNotConfirmPlaintext(t *testing.T) {
-	tc := openingResults()["refused new account"]
-	m := syncGateModel()
-	openAddAccountForTest(&m)
-	m = updateModel(t, m, tc.msg)
-	if !m.confirmOpen || m.pending.kind != pendingActionPlaintextOptIn {
-		t.Fatal("the prompt did not open over its own form")
-	}
-	for _, k := range []string{"y", "Y"} {
-		next, cmd := m.Update(keyPressMsg(k))
-		m = next.(Model)
-		if cmd != nil {
-			if res, ok := cmd().(ConfirmDialogResultMsg); ok && res.Confirmed {
-				t.Fatalf("%q confirmed plaintext storage", k)
-			}
-		}
-	}
-	if !m.confirmOpen {
-		t.Fatal("the prompt closed")
 	}
 }
 

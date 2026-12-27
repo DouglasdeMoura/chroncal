@@ -26,8 +26,41 @@ func optInConfigPath(t *testing.T) string {
 	return filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "chroncal", "config.toml")
 }
 
+// pressPlaintextButton moves the focus with Tab to the plaintext button of the
+// form on the screen and presses Enter. The prompt must then be open.
+func pressPlaintextButton(t *testing.T, m Model) Model {
+	t.Helper()
+	form := func() Form {
+		if m.accountCredentialsOpen {
+			return m.accountCredentials.form
+		}
+		return m.calendarManager.calendarForm.form
+	}
+	i := form().actionButton(plaintextButtonLabel)
+	if i < 0 {
+		t.Fatal("the refused form has no plaintext button")
+	}
+	if form().Focused() == form().actionIndex(i) {
+		t.Fatal("the plaintext button took the focus")
+	}
+	for range form().totalCount() {
+		if form().Focused() == form().actionIndex(i) {
+			break
+		}
+		m = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+	}
+	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	next, cmd = next.(Model).Update(findMsg[plaintextPressedMsg](t, cmd))
+	m = updateModel(t, next.(Model), findMsg[PlaintextOptInRequestedMsg](t, cmd))
+	if !m.confirmOpen || m.pending.kind != pendingActionPlaintextOptIn {
+		t.Fatalf("confirmOpen = %v, pending = %v; want the plaintext prompt", m.confirmOpen, m.pending.kind)
+	}
+	return m
+}
+
 // refusedAddAccount runs a basic-auth Add Account request with a password
-// against the secretless store and feeds the refusal back to the model.
+// against the secretless store, feeds the refusal back to the model, and
+// presses the plaintext button.
 func refusedAddAccount(t *testing.T) (Model, CalendarDiscoveryRequestedMsg) {
 	t.Helper()
 	secretlessEnv(t)
@@ -50,8 +83,13 @@ func refusedAddAccount(t *testing.T) (Model, CalendarDiscoveryRequestedMsg) {
 	if !errors.Is(ready.err, auth.ErrPlaintextRequired) {
 		t.Fatalf("connectAndDiscoverCalendar err = %v, want ErrPlaintextRequired", ready.err)
 	}
-	updated, _ := m.Update(ready)
-	return updated.(Model), req
+	m.calendarManager = m.calendarManager.FillAccountConnection(req)
+	m.calendarManager.calendarForm.form.FormTextField(calDAVIdxSecret).SetValue(req.Secret)
+	m = updateModel(t, m, ready)
+	if m.confirmOpen {
+		t.Fatal("the refusal opened the prompt by itself")
+	}
+	return pressPlaintextButton(t, m), req
 }
 
 func TestAddAccountRefusalOffersPlaintextOptIn(t *testing.T) {
@@ -172,8 +210,8 @@ func TestPlaintextOptInConfirmWritesConfigAndRetriesAddAccount(t *testing.T) {
 
 // refusedRotation runs a password rotation of a basic-auth account
 // against the secretless store and feeds the refusal back to the model. The
-// model then shows the plaintext opt-in prompt over the Update Credentials
-// form.
+// press of the plaintext button then shows the prompt over the Update
+// Credentials form.
 func refusedRotation(t *testing.T) (Model, *app.App, account.Account) {
 	t.Helper()
 	secretlessEnv(t)
@@ -196,6 +234,7 @@ func refusedRotation(t *testing.T) (Model, *app.App, account.Account) {
 	m.accounts = map[int64]account.Account{created.ID: created}
 	m.accountCredentials = NewAccountCredentialsDialogModel(
 		created.ID, created.DisplayName, created.AuthType, created.Username, m.theme)
+	m.accountCredentials.form.FormTextField(credentialsIdxSecret).SetValue("hunter2")
 	m.accountCredentialsOpen = true
 
 	submit := AccountCredentialsUpdateSubmittedMsg{AccountID: created.ID, Secret: "hunter2"}
@@ -207,9 +246,10 @@ func refusedRotation(t *testing.T) (Model, *app.App, account.Account) {
 	}
 	updated, _ = m.Update(stored)
 	m = updated.(Model)
-	if !m.confirmOpen || m.pending.kind != pendingActionPlaintextOptIn {
-		t.Fatal("the refused rotation did not offer the plaintext opt-in")
+	if m.confirmOpen || !m.accountCredentialsOpen {
+		t.Fatalf("prompt = %v, form = %v; want the form alone", m.confirmOpen, m.accountCredentialsOpen)
 	}
+	m = pressPlaintextButton(t, m)
 	if !m.accountCredentialsOpen {
 		t.Fatal("the credentials form closed behind the prompt")
 	}
@@ -384,8 +424,8 @@ func TestPlaintextOptInPromptSkippedUnderFalseEnvOverride(t *testing.T) {
 	}
 	updated, _ := m.Update(ready)
 	m = updated.(Model)
-	if m.confirmOpen {
-		t.Fatal("the plaintext prompt opened under a false env override")
+	if form := m.calendarManager.calendarForm.form; m.confirmOpen || form.actionButton(plaintextButtonLabel) >= 0 {
+		t.Fatal("the form offers plaintext storage under a false env override")
 	}
 	if !strings.Contains(m.syncStatus, "unset CHRONCAL_SECURITY_ALLOW_PLAINTEXT") {
 		t.Fatalf("status = %q, want the remedy", m.syncStatus)

@@ -193,13 +193,15 @@ The TUI background purge loop writes logs to the state-dir file `$XDG_STATE_HOME
 
 ### TUI background results
 
-A result of a background operation never opens a dialog or a prompt while another dialog is open. The user can type in that dialog, and the prompt then takes the next key. The rules apply to each result message:
+A result of a background operation never opens a new dialog or a prompt while another dialog is open. The user can type in that dialog, and the prompt then takes the next key. The rules apply to each result message:
 
-- The handler asks `resultMayOpen` before it opens an overlay. The parameters name the overlays that the operation starts from.
+- The handler asks `resultMayOpen` before it opens a new overlay. The parameters name the overlays that the operation starts from.
+- The handler asks `resultMayRestore` before it brings back the form that the operation came from. Only another form with input of the user blocks it. The palette, the help, and a prompt stay on top and keep the keys.
+- A blocked form keeps its typed values for the next time that the user opens it: `addAccountDraft`, `accountRenameDraft`, and `eventDraft`. A draft never holds a password, a token, or a client secret.
 - When the answer is no, the status line shows the result and tells the user the way back.
 - `dispatchLifecycleMsg` handles the message, so no overlay takes it.
 - `openingResults` in `result_dialog_test.go` has an entry for it. `TestOpeningResultsAreInTheTable` reads the source and refuses a message with no entry.
-- A security prompt that can open over its own form uses `ConfirmDialogModel.WithoutConfirmKey`, so a typed "y" does not confirm it.
+- A result never opens the plaintext prompt. The refused form shows the error and the button **Store in Plaintext…**, and the button does not take the focus (`Form.offerPlaintext`). Only a press of that button opens the prompt.
 
 ### TUI Buttons
 

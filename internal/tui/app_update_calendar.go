@@ -410,7 +410,7 @@ func (m Model) handleCalendarManagerRequested(msg CalendarManagerRequestedMsg) (
 		m.calendarManager = m.calendarManager.OpenCalendar(params).SetSize(m.width, m.height)
 	case CalendarManagerTargetAccountConnect:
 		m.calendarManager = m.calendarManager.CloseDetail()
-		m.calendarManager = m.calendarManager.OpenAccountConnection().SetSize(m.width, m.height)
+		m = m.openAddAccount()
 	case CalendarManagerTargetImport:
 		m.calendarManager = m.calendarManager.CloseDetail()
 		m.calendarTransferGeneration++

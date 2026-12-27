@@ -96,7 +96,8 @@ func passOAuthConfigHost(msg tea.Msg) bool {
 
 func passCredentialsHost(msg tea.Msg) bool {
 	switch msg.(type) {
-	case AccountCredentialsUpdateSubmittedMsg, AccountCredentialsUpdateClosedMsg:
+	case AccountCredentialsUpdateSubmittedMsg, AccountCredentialsUpdateClosedMsg,
+		PlaintextOptInRequestedMsg:
 		return true
 	default:
 		return passHostBackground(msg)
@@ -116,7 +117,7 @@ func passRenameHost(msg tea.Msg) bool {
 func passCalendarManagerHost(msg tea.Msg) bool {
 	switch msg.(type) {
 	case CalendarManagerClosedMsg, CalendarManagerRequestedMsg, CalendarTransferClosedMsg,
-		CalendarSavedMsg, CalendarDiscoveryRequestedMsg,
+		CalendarSavedMsg, CalendarDiscoveryRequestedMsg, PlaintextOptInRequestedMsg,
 		CalendarDeleteRequestedMsg, CalendarKeepLocalRequestedMsg, CalendarMoveToAccountRequestedMsg, CalendarTestRequestedMsg,
 		CalendarVisibilityToggledMsg, CalendarReorderedMsg, AccountReorderedMsg,
 		CalendarAlarmsMuteToggledMsg,

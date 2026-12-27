@@ -149,6 +149,8 @@ func TestAppCalendarDiscoveryCancelSchedulesTemporaryAccountCleanup(t *testing.T
 
 func TestAppOAuthCalendarDiscoveryCancelReturnsToConnectionStep(t *testing.T) {
 	m := NewModel(nil, "")
+	openAddAccountForTest(&m)
+	m.calendarManagerOpen = false // the sign-in window hides the form
 	m.oauthFlowOpen = true
 	m.oauthFlow.state = OAuthFlowWaiting
 	m.oauthPurpose.calendarDiscovery = true

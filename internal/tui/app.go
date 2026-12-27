@@ -164,8 +164,9 @@ type pendingTarget struct {
 	defaultCands []accountDefaultCandidate
 	entries      []trash.Entry // purgeEntries
 	move         *calendarMoveState
-	retry        tea.Msg     // plaintextOptIn: the refused request
-	share        shareExport // shareOverwrite: the checked request
+	form         *EventFormModel // editScope: the form of the save
+	retry        tea.Msg         // plaintextOptIn: the refused request
+	share        shareExport     // shareOverwrite: the checked request
 }
 
 // isCalendarMove reports whether the armed action drives the calendar
@@ -196,6 +197,9 @@ type eventUpdatedMsg struct {
 	// split into another calendar leaves a change there, so the push after
 	// the edit pushes it too.
 	fromCalendarID int64
+	// form is the form that the user saved. The user can open another event
+	// form while the write runs, so a refused edit brings back this one.
+	form *EventFormModel
 	// uid is the UID of the edited event, or of the master of a scope
 	// edit. The source push of a move checks the target state of that UID
 	// first.
@@ -349,9 +353,6 @@ type accountCredentialStoredMsg struct {
 	accountID int64
 	name      string
 	err       error
-	// plaintextRetry holds the refused rotation when the secretless store
-	// refused the secret. The handler then offers the plaintext opt-in.
-	plaintextRetry *AccountCredentialsUpdateSubmittedMsg
 }
 
 type accountDiscoveryReadyMsg struct {
@@ -363,10 +364,6 @@ type accountDiscoveryReadyMsg struct {
 	// failed cleanup does not leave the row and the credential behind in
 	// silence.
 	orphanAccountID int64
-	// plaintextRetry holds the refused Add Account request when the
-	// secretless store refused the secret. The handler then offers the
-	// plaintext opt-in.
-	plaintextRetry *CalendarDiscoveryRequestedMsg
 }
 
 type accountManagementDiscoveryReadyMsg struct {
@@ -525,13 +522,23 @@ type Model struct {
 	hiddenCalendars map[int64]bool
 	clickedEventID  int64
 
-	sidebar                     SidebarModel
-	calendarManager             CalendarManagerModel
-	calendarManagerOpen         bool
-	calendarTransferGeneration  uint64
-	accountRename               AccountRenameDialogModel
-	accountRenameOpen           bool
-	accountRenameFromSettings   bool
+	sidebar                    SidebarModel
+	calendarManager            CalendarManagerModel
+	calendarManagerOpen        bool
+	calendarTransferGeneration uint64
+	accountRename              AccountRenameDialogModel
+	accountRenameOpen          bool
+	accountRenameFromSettings  bool
+	// accountRenameDraft is the account whose failed rename could not come
+	// back. accountRename still holds the typed name.
+	accountRenameDraft int64
+	// addAccountSent is the running Add Account request, and addAccountDraft
+	// is a failed one whose form could not come back. Neither holds a
+	// password, a token, or a client secret.
+	addAccountSent  *addAccountDraft
+	addAccountDraft *addAccountDraft
+	// eventDraft is the form of a refused edit that could not come back.
+	eventDraft                  *EventFormModel
 	accountOAuthConfig          AccountOAuthConfigDialogModel
 	accountOAuthConfigOpen      bool
 	accountCredentials          AccountCredentialsDialogModel

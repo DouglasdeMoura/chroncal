@@ -179,6 +179,7 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case accountRenameCancelledMsg:
 		m.accountRenameOpen = false
 		m.accountRenameFromSettings = false
+		m.accountRenameDraft = 0
 		return m, nil
 
 	case AccountSettingsRequestedMsg:
@@ -219,6 +220,9 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case CalendarDiscoveryRequestedMsg:
 		return m.handleCalendarDiscoveryRequested(msg)
+
+	case PlaintextOptInRequestedMsg:
+		return m.handlePlaintextOptInRequested(msg)
 
 	case AccountCalendarPickerClosedMsg:
 		return m.handleAccountCalendarPickerClosed(msg)

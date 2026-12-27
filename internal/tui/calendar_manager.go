@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 
 	"charm.land/bubbles/v2/help"
 	tea "charm.land/bubbletea/v2"
@@ -185,8 +186,6 @@ func (m CalendarManagerModel) AccountSettings() (*AccountSettingsDialogModel, bo
 	return nil, false
 }
 
-// showsAccount reports whether the account detail of accountID is the
-// active screen.
 // showsFormOtherThan reports whether the manager shows a form that is not the
 // form of this calendar: another calendar, Add Account, or an iCal transfer.
 func (m CalendarManagerModel) showsFormOtherThan(id int64) bool {
@@ -197,6 +196,19 @@ func (m CalendarManagerModel) showsFormOtherThan(id int64) bool {
 	return ok && (form.localDraft == nil || form.localDraft.ID != id)
 }
 
+// showsInput reports whether the active screen holds input of the user: a
+// calendar form, Add Account, a calendar selection, or an iCal transfer.
+func (m CalendarManagerModel) showsInput() bool {
+	switch m.screen {
+	case CalendarManagerScreenCalendar, CalendarManagerScreenAccountCalendars, CalendarManagerScreenTransfer:
+		return true
+	default:
+		return false
+	}
+}
+
+// showsAccount reports whether the account detail of accountID is the
+// active screen.
 func (m CalendarManagerModel) showsAccount(accountID int64) bool {
 	settings, ok := m.AccountSettings()
 	return ok && settings.params.AccountID == accountID
@@ -275,6 +287,51 @@ func (m CalendarManagerModel) WithTestStatus(status lipgloss.Style, text string)
 	if m.calendarForm != nil {
 		cp := *m.calendarForm
 		cp.testStatus = status.Render(text)
+		m.calendarForm = &cp
+	}
+	return m.sizeActiveInspector()
+}
+
+// WithPlaintextRefusal shows the refusal of a secret in the Add Account form.
+// See Form.offerPlaintext for offer.
+func (m CalendarManagerModel) WithPlaintextRefusal(text string, offer bool) CalendarManagerModel {
+	if m.calendarForm != nil {
+		cp := *m.calendarForm
+		if offer {
+			cp.form.offerPlaintext()
+		}
+		m.calendarForm = &cp
+	}
+	// Each sentence has its own line, because the pane cuts a long line.
+	text = strings.ReplaceAll(text, ". ", ".\n  ")
+	return m.WithTestStatus(lipgloss.NewStyle().Foreground(m.theme.Error), "✗ "+text)
+}
+
+// ClearSubmitStatus removes the message and the plaintext button of an
+// earlier request from the Add Account form.
+func (m CalendarManagerModel) ClearSubmitStatus() CalendarManagerModel {
+	if m.calendarForm != nil {
+		cp := *m.calendarForm
+		cp.form.HideAction(plaintextButtonLabel)
+		m.calendarForm = &cp
+	}
+	return m.WithTestStatus(lipgloss.NewStyle(), "")
+}
+
+// addAccountAuthType returns the selected auth type of the Add Account form.
+func (m CalendarManagerModel) addAccountAuthType() string {
+	if !m.AddAccountFormOpen() {
+		return ""
+	}
+	return m.calendarForm.form.FormSelectField(calDAVIdxAuth).Value()
+}
+
+// FillAccountConnection puts the values of an earlier request into the Add
+// Account form. The request holds no password, token, or client secret.
+func (m CalendarManagerModel) FillAccountConnection(req CalendarDiscoveryRequestedMsg) CalendarManagerModel {
+	if m.AddAccountFormOpen() {
+		cp := *m.calendarForm
+		fillCalDAVConnectionForm(&cp.form, req)
 		m.calendarForm = &cp
 	}
 	return m.sizeActiveInspector()

@@ -182,7 +182,8 @@ func (m Model) clearPending() Model {
 }
 
 // resultMayOpen reports whether the result of a background operation can open
-// a dialog or a prompt. The user can type in another dialog when the result
+// a new dialog or a prompt. resultMayRestore is the rule for a form that the
+// user already filled in. The user can type in another dialog when the result
 // arrives. A prompt that opens then takes the next key, and one "y" confirms
 // it. So a result opens nothing over another dialog, and the status line
 // shows the result with the way back. own lists the overlays that the
@@ -199,10 +200,21 @@ func (m Model) resultMayPromptForCalendar(id int64) bool {
 		(!m.calendarManagerOpen || !m.calendarManager.showsFormOtherThan(id))
 }
 
-// showCalendarManager opens the manager for the result of a background
-// operation. Another dialog that the user opened in the meantime stays.
+// resultMayRestore reports whether the result of a background operation can
+// bring back the form that the operation came from. The palette, the help,
+// and a prompt stay on top of the form and keep the keys, so the form comes
+// back below them. Only another form with input of the user blocks it.
+func (m Model) resultMayRestore() bool {
+	return !m.accountCredentialsOpen && !m.accountOAuthConfigOpen && !m.accountRenameOpen &&
+		!m.formOpen && !m.shareOpen &&
+		(!m.calendarManagerOpen || !m.calendarManager.showsInput())
+}
+
+// showCalendarManager brings back the manager with its form or its picker for
+// the result of a background operation. Another form that the user opened in
+// the meantime stays.
 func (m Model) showCalendarManager() Model {
-	if m.resultMayOpen() {
+	if m.resultMayRestore() {
 		m.calendarManagerOpen = true
 	}
 	return m

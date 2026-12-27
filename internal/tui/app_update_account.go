@@ -23,6 +23,9 @@ func (m Model) handleAccountReauthReady(msg accountReauthReadyMsg) (tea.Model, t
 		m = m.reopenAccountSettings(msg.accountID)
 		m.statusToken++
 		m.syncStatus = "Re-authentication failed: " + msg.err.Error()
+		if errors.Is(msg.err, auth.ErrPlaintextRequired) {
+			m.syncStatus = "Re-authentication failed: " + signInNeedsStore
+		}
 		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
 	}
 	if !m.resultMayOpen() {
@@ -154,8 +157,12 @@ func (m Model) handleAccountSettingsRenameRequested(msg AccountSettingsRenameReq
 	if !ok {
 		return m, nil
 	}
-	m.accountRename = newAccountRenameDialogModel(configured, m.theme).
-		SetSize(m.width, m.height)
+	// The dialog of a failed rename still holds the typed name.
+	if m.accountRenameDraft != msg.AccountID {
+		m.accountRename = newAccountRenameDialogModel(configured, m.theme)
+	}
+	m.accountRenameDraft = 0
+	m.accountRename = m.accountRename.SetSize(m.width, m.height)
 	m.accountRenameFromSettings = true
 	m.accountRenameOpen = true
 	return m, nil
@@ -327,8 +334,10 @@ func (m Model) handleCalendarDiscoveryRequested(msg CalendarDiscoveryRequestedMs
 	}
 	if m.calendarManagerOpen {
 		// Remove the message of an earlier blocked request.
-		m.calendarManager = m.calendarManager.WithTestStatus(lipgloss.NewStyle(), "")
+		m.calendarManager = m.calendarManager.ClearSubmitStatus()
 	}
+	m.addAccountSent = newAddAccountDraft(msg)
+	m.addAccountDraft = nil
 	if calendarAuthIsOAuth(msg.AuthType) {
 		m.oauthPurpose = oauthFlowPurpose{
 			calendarDiscovery:    true,
@@ -373,9 +382,9 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 	cancelled := m.opCancelled
 	m, queued := m.endSync()
 	if cancelled {
-		// esc stopped the discovery. The account manager stays open so the
+		// esc stopped the discovery. The Add Account form comes back, so the
 		// user can try again or leave.
-		m = m.showCalendarManager()
+		m = m.returnToAddAccount("", false)
 		// The discovery can finish before the cancel arrives, and the
 		// removal of the account that it created can fail. The row and the
 		// credential are on disk in both cases, and the user reads a
@@ -401,23 +410,22 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 	}
 	// The user can leave the Add Account form while the discovery runs. The
 	// result must not replace the screen that the user is on now.
-	left := !m.calendarManager.AddAccountFormOpen() ||
-		(!m.calendarManagerOpen && !m.resultMayOpen())
+	left := !m.addAccountMayReturn()
 	if msg.err != nil {
 		m.statusToken++
 		m.syncStatus = "Couldn’t add account: " + msg.err.Error()
+		refused := errors.Is(msg.err, auth.ErrPlaintextRequired)
 		if left {
+			if refused {
+				// The full error is long and hides the way back.
+				m.syncStatus = "Couldn’t add account: no keyring is available"
+			}
 			m.syncStatus += " · open Add Account to try again"
-			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 		}
-		m.calendarManagerOpen = true
-		m.calendarManager = m.calendarManager.WithTestStatus(lipgloss.NewStyle().Foreground(m.theme.Error), "✗ "+msg.err.Error())
-		if msg.plaintextRetry != nil && errors.Is(msg.err, auth.ErrPlaintextRequired) &&
-			m.resultMayOpen(overlayCalendarManager) {
-			m = m.offerPlaintextOptIn(*msg.plaintextRetry, accountAuthIsBearer(msg.plaintextRetry.AuthType))
-		}
+		m = m.returnToAddAccount(msg.err.Error(), refused)
 		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
+	m.addAccountSent = nil
 	m.pendingDiscoveryAccountID = msg.discovery.Account.ID
 	m.pendingDiscoveryCreated = msg.createdAccount
 	if !left {
@@ -684,7 +692,7 @@ func (m Model) handleOauthFlowDone(msg oauthFlowDoneMsg) (tea.Model, tea.Cmd) {
 		m.oauthFlowOpen = false
 		m.statusToken++
 		if m.oauthPurpose.calendarDiscovery {
-			m = m.showCalendarManager()
+			m = m.returnToAddAccount("", false)
 			m.syncStatus = "Authorization cancelled"
 			return m, m.expireStatusAfter(6*time.Second, m.statusToken)
 		}
@@ -704,7 +712,13 @@ func (m Model) handleOauthFlowDone(msg oauthFlowDoneMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleOauthFlowClosed(msg oauthFlowClosedMsg) (tea.Model, tea.Cmd) {
 	m.oauthFlowOpen = false
 	if m.oauthPurpose.calendarDiscovery {
-		m.calendarManagerOpen = true
+		// The modal showed the error, and the form shows a refusal again with
+		// the plaintext button.
+		m = m.returnToAddAccount("", m.oauthFlow.refused)
+		if m.oauthFlow.refused {
+			m.statusToken++
+			return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		}
 	} else {
 		m = m.reopenAccountSettings(m.oauthPurpose.accountID)
 	}

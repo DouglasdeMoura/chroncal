@@ -350,6 +350,7 @@ func TestCancelledDiscoveryWithNoAccountKeepsItsStatus(t *testing.T) {
 	// the fake clock.
 	synctest.Test(t, func(t *testing.T) {
 		m := Model{syncing: true, syncSpinner: spinner.New()}
+		openAddAccountForTest(&m)
 		m, _ = m.beginCancellableOp()
 		m, _ = m.cancelRunningOp()
 
