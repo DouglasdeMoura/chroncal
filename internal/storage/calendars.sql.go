@@ -32,6 +32,19 @@ func (q *Queries) AdoptCalendarRemoteName(ctx context.Context, arg AdoptCalendar
 	return err
 }
 
+const clearAccountTokenUnsaved = `-- name: ClearAccountTokenUnsaved :exec
+UPDATE calendars SET
+    last_sync_error = '',
+    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE account_id = ?1
+  AND last_sync_error LIKE 'sign-in not saved: %'
+`
+
+func (q *Queries) ClearAccountTokenUnsaved(ctx context.Context, accountID *int64) error {
+	_, err := q.db.ExecContext(ctx, clearAccountTokenUnsaved, accountID)
+	return err
+}
+
 const clearCalendarColorDirty = `-- name: ClearCalendarColorDirty :exec
 UPDATE calendars SET
     remote_color = ?,
@@ -718,6 +731,26 @@ WHERE account_id = ?
 
 func (q *Queries) MarkAccountCalendarsMissing(ctx context.Context, accountID *int64) error {
 	_, err := q.db.ExecContext(ctx, markAccountCalendarsMissing, accountID)
+	return err
+}
+
+const markAccountTokenUnsaved = `-- name: MarkAccountTokenUnsaved :exec
+UPDATE calendars SET
+    last_sync_error = ?1,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE account_id = ?2
+  AND (COALESCE(last_sync_error, '') = '' OR last_sync_error LIKE 'sign-in not saved: %')
+`
+
+type MarkAccountTokenUnsavedParams struct {
+	Warning   *string
+	AccountID *int64
+}
+
+// Record a failed save of a refreshed sign-in (issue #1030). A sync error
+// stays, because it is the more important fact. See RecordTokenSave.
+func (q *Queries) MarkAccountTokenUnsaved(ctx context.Context, arg MarkAccountTokenUnsavedParams) error {
+	_, err := q.db.ExecContext(ctx, markAccountTokenUnsaved, arg.Warning, arg.AccountID)
 	return err
 }
 

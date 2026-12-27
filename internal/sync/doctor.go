@@ -131,6 +131,7 @@ func (e *Engine) DoctorPush(ctx context.Context, calendarID int64, uid string, d
 	if err != nil {
 		return nil, err
 	}
+	defer client.Finish()
 	if remoteCalendarIsReadOnly(cal) {
 		return nil, fmt.Errorf("calendar %d is read-only", calendarID)
 	}

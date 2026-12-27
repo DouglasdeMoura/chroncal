@@ -56,7 +56,10 @@ type eventsLoadedMsg struct {
 type calendarsLoadedMsg struct {
 	calendars map[int64]CalendarInfo
 	accounts  map[int64]account.Account
-	err       error
+	// accountsErr is the error of the account query. The accounts map is
+	// then empty, and that does not mean that the accounts are gone.
+	accountsErr error
+	err         error
 }
 
 type eventRSVPUpdatedMsg struct {
@@ -572,6 +575,9 @@ type Model struct {
 	statusToken int
 	syncing     bool
 	syncSpinner spinner.Model
+	// tokenSave is the notice for a sign-in that the credential store did
+	// not save.
+	tokenSave tokenSaveNotice
 	// opCancel stops the running sync or account discovery. esc calls it
 	// while the spinner holds the screen. It is nil while no cancellable
 	// operation runs. opCancelled records that the user pressed esc, so the
@@ -797,6 +803,8 @@ func Run(a *app.App, themeName string, opts RunOptions) error {
 	if bg != nil {
 		go func() { p.Send(tea.BackgroundColorMsg{Color: bg}) }()
 	}
+
+	reportTokenSaves(p.Send)
 
 	_, err = p.Run()
 	return err

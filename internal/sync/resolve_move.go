@@ -991,6 +991,7 @@ func (s *Service) fetchSourceObject(ctx context.Context, sourceID int64, tombsto
 	if err != nil {
 		return nil, fmt.Errorf("connect to the source calendar: %w", &sourceClientError{err: err})
 	}
+	defer client.Finish()
 	path, err := client.CanonicalObjectRef(remoteURL, tombstone.RemoteUrl)
 	if err != nil {
 		return nil, fmt.Errorf("validate the source href of %q: %w", tombstone.Uid, err)

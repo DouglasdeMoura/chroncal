@@ -36,6 +36,8 @@ Integration packages and infrastructure packages do not use the `NewService` sha
   - While an unsent change of a pushed item exists, a server-wins pass uses the prompt strategy (`Engine.relinkStrategy`).
   - A clean pass with no unsent change clears the flag (`Engine.settleRelink`).
 - **caldav** - Low-level CalDAV client (discovery, REPORT, PROPFIND, VFREEBUSY). Constructor: `NewClient`
+
+  A refresh of an OAuth token can work while its save fails. The request then uses the new token. `unsavedTokens` in `token_save.go` keeps the token for the life of the process, because the server can refuse the stored refresh token. Each new client reads it (`newTokenSource`) and tries the save again. Make each OAuth client from the credential in the store, and hold the account lock (`synclock.Account`). The user learns of the failure through `caldav.SetTokenSaveReporter`: the CLI prints on stderr, and the TUI shows a footer notice. Each `persist` function also calls `storage.RecordTokenSave`. It keeps a warning in `last_sync_error` of each calendar of the account until a save works. Call `Client.Finish` at the end of an operation: it tries the save a last time. Never put a token in an event, a log, or an error.
 - **freebusy** - Local free/busy results plus a remote CalDAV query. Plain functions (`Compute`)
 - **auth** - Credential store (OS keyring, optional plaintext). OAuth2 PKCE. Plain functions
 - **maintenance** - Background purge loop for soft-deleted rows. Constructor: `NewPurger`

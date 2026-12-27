@@ -22,7 +22,7 @@ func (m Model) loadCalendars() tea.Cmd {
 		// Pre-fetch accounts once so linked rows carry their user-facing group
 		// name, server URL, normalized auth type, and order without an account
 		// query per calendar.
-		accounts, _ := m.app.Accounts.List(ctx)
+		accounts, accountsErr := m.app.Accounts.List(ctx)
 		info := buildCalendarInfoMap(cals, accounts, func(calendarID int64) (int64, error) {
 			return m.app.Events.CountByCalendar(ctx, calendarID)
 		})
@@ -30,7 +30,7 @@ func (m Model) loadCalendars() tea.Cmd {
 		for _, configured := range accounts {
 			accountByID[configured.ID] = configured
 		}
-		return calendarsLoadedMsg{calendars: info, accounts: accountByID}
+		return calendarsLoadedMsg{calendars: info, accounts: accountByID, accountsErr: accountsErr}
 	}
 }
 

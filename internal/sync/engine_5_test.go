@@ -590,7 +590,7 @@ END:VCALENDAR
 		t.Fatalf("victim etag = %q, want old preserved (persist failed)", res.Etag)
 	}
 
-	if err := engine.updateSyncHealth(ctx, calendarID, "2026-04-03T12:00:00Z", &SyncResult{Errors: result.errors}, nil); err != nil {
+	if err := engine.updateSyncHealth(ctx, calendarID, 0, "2026-04-03T12:00:00Z", &SyncResult{Errors: result.errors}, nil); err != nil {
 		t.Fatalf("updateSyncHealth: %v", err)
 	}
 	calRow, err := q.GetCalendar(ctx, calendarID)

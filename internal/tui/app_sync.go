@@ -184,6 +184,12 @@ func (m Model) finishSync(msg syncFinishedMsg) (Model, tea.Cmd) {
 	if msg.reload {
 		cmds = append(cmds, m.loadEvents())
 	}
+	// The sync tried the save of an unsaved sign-in again. Tell the user
+	// when that failed too.
+	m, notice := m.showTokenSaveNotice()
+	if notice != nil {
+		cmds = append(cmds, notice)
+	}
 	if m.pendingSyncCalendar.ID != 0 {
 		next := m.pendingSyncCalendar
 		m.pendingSyncCalendar = syncTarget{}

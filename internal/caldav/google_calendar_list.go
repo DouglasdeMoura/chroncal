@@ -49,6 +49,7 @@ func DiscoverGoogleCalendars(ctx context.Context, cred auth.Credential, persist 
 	if err != nil {
 		return nil, err
 	}
+	defer finishTokenSave(httpClient)
 
 	calendars := make([]RemoteCalendar, 0)
 	seenTokens := map[string]struct{}{"": {}}

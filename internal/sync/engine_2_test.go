@@ -263,7 +263,7 @@ func TestEnginePullIncompletePullMarksCalendarUnhealthy(t *testing.T) {
 	sr := &SyncResult{CalendarID: calendarID}
 	sr.Errors = append(sr.Errors, result.errors...)
 	attemptedAt := time.Now().UTC().Format(time.RFC3339)
-	if err := engine.updateSyncHealth(ctx, calendarID, attemptedAt, sr, nil); err != nil {
+	if err := engine.updateSyncHealth(ctx, calendarID, 0, attemptedAt, sr, nil); err != nil {
 		t.Fatalf("updateSyncHealth: %v", err)
 	}
 
@@ -1021,7 +1021,7 @@ func TestUpdateSyncHealthRecordsAFailureWithNoText(t *testing.T) {
 	t.Parallel()
 	engine, _, q := newTestEngine(t)
 	ctx := context.Background()
-	if err := engine.updateSyncHealth(ctx, 1, "2026-10-20T08:00:00Z", &SyncResult{Errors: []error{errors.New("")}}, nil); err != nil {
+	if err := engine.updateSyncHealth(ctx, 1, 0, "2026-10-20T08:00:00Z", &SyncResult{Errors: []error{errors.New("")}}, nil); err != nil {
 		t.Fatalf("updateSyncHealth: %v", err)
 	}
 	row, err := q.GetCalendar(ctx, 1)
