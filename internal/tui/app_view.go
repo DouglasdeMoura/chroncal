@@ -11,6 +11,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/douglasdemoura/chroncal/internal/config"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 const sidebarWidth = 24
@@ -417,7 +418,7 @@ func (m Model) switchToView(mode viewMode) (tea.Model, tea.Cmd) {
 		m.calendar.cursor = cursor
 		m.calendar.today = today
 		if m.calendar.cursor.Year() != m.calendar.month.Year() || m.calendar.cursor.Month() != m.calendar.month.Month() {
-			m.calendar.month = time.Date(cursor.Year(), cursor.Month(), 1, 0, 0, 0, 0, cursor.Location())
+			m.calendar.month = timeutil.StartOfMonth(cursor, cursor.Location())
 		}
 	case viewWeek:
 		m.week.cursor = cursor
@@ -462,7 +463,7 @@ func (m Model) cycleView() (tea.Model, tea.Cmd) {
 // goToToday moves the cursor in the active view to today and reloads events.
 func (m Model) goToToday() (tea.Model, tea.Cmd) {
 	now := time.Now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := timeutil.StartOfDay(now, now.Location())
 	switch m.viewMode {
 	case viewDay:
 		m.day.cursor = today
@@ -478,7 +479,7 @@ func (m Model) goToToday() (tea.Model, tea.Cmd) {
 		m.calendar.cursor = today
 		m.calendar.today = today
 		if m.calendar.month.Year() != today.Year() || m.calendar.month.Month() != today.Month() {
-			m.calendar.month = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
+			m.calendar.month = timeutil.StartOfMonth(today, today.Location())
 		}
 	}
 	return m, m.loadEvents()

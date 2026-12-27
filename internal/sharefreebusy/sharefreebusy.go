@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/douglasdemoura/chroncal/internal/freebusy"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // Free marks a free period type.
@@ -95,7 +96,7 @@ func CapRange(from, to time.Time) (time.Time, time.Time, bool) {
 	if !to.After(from) {
 		return from, to, false
 	}
-	limit := from.AddDate(0, 0, MaxRangeDays)
+	limit := timeutil.AddDays(from, MaxRangeDays)
 	if to.After(limit) {
 		return from, limit, true
 	}
@@ -108,7 +109,7 @@ func CapRange(from, to time.Time) (time.Time, time.Time, bool) {
 func ClampWorkHours(free []freebusy.Period) []freebusy.Period {
 	out := make([]freebusy.Period, 0, len(free))
 	for _, p := range free {
-		for day := startDayLocal(p.Start); day.Before(p.End); day = day.AddDate(0, 0, 1) {
+		for day := startDayLocal(p.Start); day.Before(p.End); day = timeutil.AddDays(day, 1) {
 			ws := time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, time.Local)
 			we := time.Date(day.Year(), day.Month(), day.Day(), 17, 0, 0, 0, time.Local)
 			s := maxTime(p.Start, ws)
@@ -124,7 +125,7 @@ func ClampWorkHours(free []freebusy.Period) []freebusy.Period {
 
 func startDayLocal(t time.Time) time.Time {
 	l := t.In(time.Local)
-	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.Local)
+	return timeutil.StartOfDay(l, time.Local)
 }
 
 func maxTime(a, b time.Time) time.Time {

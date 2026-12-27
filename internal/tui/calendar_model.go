@@ -6,6 +6,8 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // CalendarDaySelectedMsg is emitted when the user presses Enter on a day.
@@ -73,7 +75,7 @@ type CalendarModel struct {
 
 func NewCalendarModel(today time.Time) CalendarModel {
 	t := today.Local()
-	month := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
+	month := timeutil.StartOfMonth(t, t.Location())
 	return CalendarModel{
 		month:     month,
 		cursor:    t,
@@ -162,7 +164,7 @@ func (m CalendarModel) hitCell(x, y int) (cellHit, bool) {
 	}
 
 	return cellHit{
-		Day:   anchor.AddDate(0, 0, week*7+col),
+		Day:   timeutil.AddDays(anchor, week*7+col),
 		Line:  tableY - cellTop,
 		CellH: cellHs[week],
 	}, true
@@ -215,7 +217,7 @@ func (m CalendarModel) moveCursor(day time.Time) (CalendarModel, tea.Cmd) {
 	if m.cursor.Year() == prevMonth.Year() && m.cursor.Month() == prevMonth.Month() {
 		return m, nil
 	}
-	m.month = time.Date(m.cursor.Year(), m.cursor.Month(), 1, 0, 0, 0, 0, m.cursor.Location())
+	m.month = timeutil.StartOfMonth(m.cursor, m.cursor.Location())
 	month := m.month
 	return m, func() tea.Msg { return CalendarMonthChangedMsg{Month: month} }
 }
@@ -239,13 +241,13 @@ func (m CalendarModel) Update(msg tea.Msg) (CalendarModel, tea.Cmd) {
 	var target time.Time
 	switch {
 	case key.Matches(keyMsg, m.keys.Up):
-		target = m.cursor.AddDate(0, 0, -7)
+		target = timeutil.AddDays(m.cursor, -7)
 	case key.Matches(keyMsg, m.keys.Down):
-		target = m.cursor.AddDate(0, 0, 7)
+		target = timeutil.AddDays(m.cursor, 7)
 	case key.Matches(keyMsg, m.keys.Left):
-		target = m.cursor.AddDate(0, 0, -1)
+		target = timeutil.AddDays(m.cursor, -1)
 	case key.Matches(keyMsg, m.keys.Right):
-		target = m.cursor.AddDate(0, 0, 1)
+		target = timeutil.AddDays(m.cursor, 1)
 	case key.Matches(keyMsg, m.keys.PrevMonth):
 		target = addMonthClamped(m.cursor, -1)
 	case key.Matches(keyMsg, m.keys.NextMonth):

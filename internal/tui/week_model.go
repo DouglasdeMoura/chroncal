@@ -6,6 +6,8 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 type WeekChangedMsg struct{ Week time.Time }
@@ -84,7 +86,7 @@ func NewWeekModel(today time.Time) WeekModel {
 
 func (m WeekModel) WeekStartDate() time.Time {
 	d := m.cursor
-	return time.Date(d.Year(), d.Month(), d.Day()-weekdayOffset(d, m.weekStart), 0, 0, 0, 0, d.Location())
+	return timeutil.AddDays(timeutil.StartOfDay(d, d.Location()), -weekdayOffset(d, m.weekStart))
 }
 
 // Cursor returns the selected day. With weekends hidden, a cursor on a
@@ -115,9 +117,9 @@ func (m WeekModel) visibleCursor() time.Time {
 // stepCursor moves the cursor one shown day in the direction of step
 // (1 or -1). With weekends hidden it skips Saturday and Sunday.
 func (m WeekModel) stepCursor(step int) time.Time {
-	d := m.cursor.AddDate(0, 0, step)
+	d := timeutil.AddDays(m.cursor, step)
 	for i := 0; i < 2 && !m.showWeekends && isWeekend(d); i++ {
-		d = d.AddDate(0, 0, step)
+		d = timeutil.AddDays(d, step)
 	}
 	return d
 }
@@ -311,9 +313,9 @@ func (m WeekModel) Update(msg tea.Msg) (WeekModel, tea.Cmd) {
 	case key.Matches(keyMsg, m.keys.Right):
 		m.cursor = m.stepCursor(1)
 	case key.Matches(keyMsg, m.keys.PrevWeek):
-		m.cursor = m.cursor.AddDate(0, 0, -7)
+		m.cursor = timeutil.AddDays(m.cursor, -7)
 	case key.Matches(keyMsg, m.keys.NextWeek):
-		m.cursor = m.cursor.AddDate(0, 0, 7)
+		m.cursor = timeutil.AddDays(m.cursor, 7)
 	case key.Matches(keyMsg, m.keys.Today):
 		m.cursor = m.today
 		m.cursor = m.visibleCursor()

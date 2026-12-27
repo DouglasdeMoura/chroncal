@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 func (m Model) handleEventsLoaded(msg eventsLoadedMsg) (tea.Model, tea.Cmd) {
@@ -380,7 +381,7 @@ func parseGotoDate(query string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	if t, err := time.Parse("2006-01-02", q); err == nil {
-		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local), true
+		return timeutil.StartOfDay(t, time.Local), true
 	}
 	if t, err := time.Parse(time.RFC3339, q); err == nil {
 		return t.Local(), true
@@ -492,7 +493,7 @@ func (m Model) handleDialogDayChanged(msg DialogDayChangedMsg) (tea.Model, tea.C
 	}
 	m.calendar.cursor = msg.Day
 	if msg.Day.Year() != m.calendar.month.Year() || msg.Day.Month() != m.calendar.month.Month() {
-		m.calendar.month = time.Date(msg.Day.Year(), msg.Day.Month(), 1, 0, 0, 0, 0, msg.Day.Location())
+		m.calendar.month = timeutil.StartOfMonth(msg.Day, msg.Day.Location())
 		m.dialog = m.newDayDialog(msg.Day, nil)
 		return m, m.loadEvents()
 	}

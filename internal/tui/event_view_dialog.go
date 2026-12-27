@@ -13,6 +13,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
 	"github.com/douglasdemoura/chroncal/internal/textsafe"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // EventViewRequestedMsg requests the read-only event view dialog.
@@ -673,7 +674,7 @@ func formatEventDateRange(ev event.Event) string {
 		end = end.Local()
 	}
 	if ev.AllDay && !end.IsZero() && end.After(start) {
-		end = end.AddDate(0, 0, -1)
+		end = timeutil.AddDays(end, -1)
 	}
 	if end.IsZero() || sameDay(start, end) {
 		return start.Format("Mon, Jan 2, 2006")

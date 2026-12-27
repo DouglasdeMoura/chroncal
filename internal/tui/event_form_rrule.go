@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"time"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // parseRecurrenceRule matches a recurrence rule against the form presets and
@@ -54,7 +56,7 @@ func parseRRuleUntil(val string) (time.Time, bool) {
 		// A date-only UNTIL is a floating calendar date, not an absolute
 		// instant; reinterpret the wall-clock date in the local zone so it is
 		// not shifted a day by the parser's UTC default.
-		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local), true
+		return timeutil.StartOfDay(t, time.Local), true
 	}
 	return time.Time{}, false
 }

@@ -6,6 +6,8 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 func nextClockTickDelay(now time.Time) time.Duration {
@@ -43,7 +45,7 @@ func (m Model) scheduleClockTick() (Model, tea.Cmd) {
 // stored fields keeps week, month, and agenda current. A later view switch
 // then carries the right date.
 func (m Model) refreshToday(now time.Time) Model {
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := timeutil.StartOfDay(now, now.Location())
 	m.day.today = today
 	m.week.today = today
 	m.agenda.today = today
@@ -65,7 +67,7 @@ func (m Model) navigateMainTo(t time.Time) Model {
 		m.agenda = m.agenda.ResetWindow(t)
 	default:
 		m.calendar.cursor = t
-		m.calendar.month = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
+		m.calendar.month = timeutil.StartOfMonth(t, t.Location())
 	}
 	return m
 }

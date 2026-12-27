@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // attachmentLabels gives the form value of each attachment: its URI, or
@@ -418,10 +419,10 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 
 	if m.allDayField.Checked() {
 		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-		end := start.AddDate(0, 0, 1)
+		end := timeutil.AddDays(start, 1)
 		if m.rangeHasEnd {
 			endDay := time.Date(m.rangeEndDate.Year(), m.rangeEndDate.Month(), m.rangeEndDate.Day(), 0, 0, 0, 0, time.UTC)
-			end = endDay.AddDate(0, 0, 1)
+			end = timeutil.AddDays(endDay, 1)
 		}
 		return func() tea.Msg {
 			return EventFormSaveMsg{
@@ -487,16 +488,16 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 		// to exclusive midnight of the following day, so re-add the day
 		// here to keep the save path symmetric with the display path and
 		// avoid silently shifting the end back 24h (issue #208). Mirrors
-		// the all-day branch's endDay.AddDate(0, 0, 1).
+		// the all-day branch's timeutil.AddDays(endDay, 1).
 		if et.Hour() == 0 && et.Minute() == 0 {
-			endDay = endDay.AddDate(0, 0, 1)
+			endDay = timeutil.AddDays(endDay, 1)
 		}
 	}
 	end := time.Date(endDay.Year(), endDay.Month(), endDay.Day(),
 		et.Hour(), et.Minute(), 0, 0, loc).UTC()
 	// Same-day cross-midnight fallback (HH:MM→HH:MM where end ≤ start).
 	if !m.rangeHasEnd && !end.After(start) {
-		end = end.AddDate(0, 0, 1)
+		end = timeutil.AddDays(end, 1)
 	}
 
 	desc := strings.TrimSpace(m.descField.Value())
