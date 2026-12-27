@@ -45,7 +45,13 @@ func plaintextOptInMessage(noun string) string {
 // config.CheckAllowPlaintextEnv). A confirm then cannot take effect, so the
 // prompt does not open, and the status line gives the remedy. The caller
 // owns the status token and the expiry of the status line.
+//
+// The prompt does not replace a prompt that the user reads now. The status
+// line then gives the remedy.
 func (m Model) offerPlaintextOptIn(retry tea.Msg, bearer bool) Model {
+	if m.confirmOpen || m.choiceOpen {
+		return m
+	}
 	if err := config.CheckAllowPlaintextEnv(); err != nil {
 		m.syncStatus = "Plaintext storage cannot turn on: " + err.Error()
 		return m

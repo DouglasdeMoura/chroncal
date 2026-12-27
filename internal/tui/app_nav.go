@@ -180,6 +180,23 @@ func (m Model) clearPending() Model {
 	return m
 }
 
+// dialogBlocksManager reports whether a dialog is open that the calendar
+// manager must not cover. The palette, the help, and the prompts are above
+// the manager in the stack, so the manager can open below them.
+func (m Model) dialogBlocksManager() bool {
+	return m.formOpen || m.shareOpen || m.viewDialogOpen || m.dialogOpen || m.trashOpen ||
+		m.accountRenameOpen || m.accountCredentialsOpen || m.accountOAuthConfigOpen || m.oauthFlowOpen
+}
+
+// showCalendarManager opens the manager for the result of a background
+// operation. Another dialog that the user opened in the meantime stays.
+func (m Model) showCalendarManager() Model {
+	if !m.dialogBlocksManager() {
+		m.calendarManagerOpen = true
+	}
+	return m
+}
+
 // abandonPending drops the armed intent when the user leaves its flow: the
 // ctrl+c supersede and the close of the manager. A calendar move that runs
 // holds the sync gate with no dialog on the screen. Its finished message

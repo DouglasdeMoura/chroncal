@@ -123,7 +123,6 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 		calendarOrderSavedMsg, accountOrderSavedMsg,
 		CalendarExportRequestedMsg, CalendarImportPreviewRequestedMsg,
 		CalendarImportRequestedMsg, CalendarExportWriteRequestedMsg,
-		calendarImportPreviewReadyMsg, calendarImportFinishedMsg, calendarExportFinishedMsg,
 		AccountSettingsRequestedMsg, AccountSettingsClosedMsg, AccountSettingsManageRequestedMsg, AccountSettingsSyncRequestedMsg,
 		AccountSettingsRenameRequestedMsg, AccountSettingsReauthRequestedMsg,
 		AccountSettingsUpdateCredentialsRequestedMsg,
@@ -131,8 +130,6 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 		CalendarSetDefaultRequestedMsg,
 		AccountCalendarsImportRequestedMsg, AccountCalendarsReconcileRequestedMsg,
 		AccountCalendarPickerClosedMsg,
-		accountDiscoveryReadyMsg, accountImportFinishedMsg, accountSelectionFinishedMsg,
-		calendarDiscoveryDiscardedMsg,
 		calendarDeleteCountMsg,
 		calendarMutationDoneMsg:
 		return true

@@ -4,6 +4,11 @@ import tea "charm.land/bubbletea/v2"
 
 // dispatchLifecycleMsg handles async finish messages that must run even
 // when an overlay is open. The overlay stack must not swallow them.
+//
+// Each result message of an operation that holds the sync gate belongs here:
+// one lost message keeps the gate closed for the session. Do not add such a
+// message to dispatchAppMsg or to a host filter.
+// TestGateMessagesUseTheLifecyclePath checks this rule.
 func (m Model) dispatchLifecycleMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case tea.ColorProfileMsg:
@@ -22,6 +27,40 @@ func (m Model) dispatchLifecycleMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return next, cmd, true
 	case queuedAccountSyncMsg:
 		next, cmd := m.startQueuedAccountSync()
+		return next, cmd, true
+	case oauthFlowStartedMsg:
+		var cmd tea.Cmd
+		m.oauthFlow, cmd = m.oauthFlow.Update(msg)
+		return m, cmd, true
+	case syncAllPlannedMsg:
+		next, cmd := m.handleSyncAllPlanned(msg)
+		return next, cmd, true
+	case syncCalendarFinishedMsg:
+		next, cmd := m.handleSyncCalendarFinished(msg)
+		return next, cmd, true
+	case oauthFlowDoneMsg:
+		next, cmd := m.handleOauthFlowDone(msg)
+		return next, cmd, true
+	case accountDiscoveryReadyMsg:
+		next, cmd := m.handleAccountDiscoveryReady(msg)
+		return next, cmd, true
+	case calendarDiscoveryDiscardedMsg:
+		next, cmd := m.handleCalendarDiscoveryDiscarded(msg)
+		return next, cmd, true
+	case accountImportFinishedMsg:
+		next, cmd := m.handleAccountImportFinished(msg)
+		return next, cmd, true
+	case accountSelectionFinishedMsg:
+		next, cmd := m.handleAccountSelectionFinished(msg)
+		return next, cmd, true
+	case calendarImportPreviewReadyMsg:
+		next, cmd := m.handleCalendarImportPreviewReady(msg)
+		return next, cmd, true
+	case calendarImportFinishedMsg:
+		next, cmd := m.handleCalendarImportFinished(msg)
+		return next, cmd, true
+	case calendarExportFinishedMsg:
+		next, cmd := m.handleCalendarExportFinished(msg)
 		return next, cmd, true
 	case oauthCredentialStoredMsg:
 		next, cmd := m.finishOAuthCredentialStore(msg)

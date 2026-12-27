@@ -129,7 +129,7 @@ func TestDiscoveryReadyReloadsCalendars(t *testing.T) {
 		width:  80,
 		height: 24,
 	}
-	openCalendarManagerForTest(&m, CalendarDialogParams{})
+	openAddAccountForTest(&m)
 	discovery := account.Discovery{Account: account.Account{ID: 1, Name: "Test"}}
 
 	updated, cmd := m.Update(accountDiscoveryReadyMsg{discovery: discovery})

@@ -370,7 +370,7 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 	if cancelled {
 		// esc stopped the discovery. The account manager stays open so the
 		// user can try again or leave.
-		m.calendarManagerOpen = true
+		m = m.showCalendarManager()
 		// The discovery can finish before the cancel arrives, and the
 		// removal of the account that it created can fail. The row and the
 		// credential are on disk in both cases, and the user reads a
@@ -394,10 +394,17 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 		m.syncStatus = cancelledDiscoveryStatus
 		return m, m.expireStatusAfter(6*time.Second, m.statusToken)
 	}
+	// The user can leave the Add Account form while the discovery runs. The
+	// result must not replace the screen that the user is on now.
+	left := !m.calendarManager.AddAccountFormOpen() ||
+		(!m.calendarManagerOpen && m.dialogBlocksManager())
 	if msg.err != nil {
-		m.calendarManagerOpen = true
 		m.statusToken++
 		m.syncStatus = "Couldn’t add account: " + msg.err.Error()
+		if left {
+			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
+		}
+		m.calendarManagerOpen = true
 		m.calendarManager = m.calendarManager.WithTestStatus(lipgloss.NewStyle().Foreground(m.theme.Error), "✗ "+msg.err.Error())
 		if msg.plaintextRetry != nil && errors.Is(msg.err, auth.ErrPlaintextRequired) {
 			m = m.offerPlaintextOptIn(*msg.plaintextRetry, accountAuthIsBearer(msg.plaintextRetry.AuthType))
@@ -406,7 +413,9 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 	}
 	m.pendingDiscoveryAccountID = msg.discovery.Account.ID
 	m.pendingDiscoveryCreated = msg.createdAccount
-	m.calendarManager = m.calendarManager.ShowDiscovery(msg.discovery).SetSize(m.width, m.height)
+	if !left {
+		m.calendarManager = m.calendarManager.ShowDiscovery(msg.discovery).SetSize(m.width, m.height)
+	}
 	paths := make([]string, 0, len(msg.discovery.Calendars))
 	linkedElsewhere := false
 	for _, remote := range msg.discovery.Calendars {
@@ -423,13 +432,23 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 	// stays open, so its detail tells the user why nothing was added
 	// (issue #874).
 	if msg.createdAccount && (len(paths) > 0 || !linkedElsewhere) {
-		m.calendarManagerOpen = false
+		if !left {
+			m.calendarManagerOpen = false
+		}
 		m.syncing = true
 		m.syncStatus = "Importing and syncing all calendars…"
 		return m, tea.Batch(
 			m.syncSpinner.Tick,
 			m.importAndSyncAccountCalendars(paths),
 		)
+	}
+	if left {
+		// No picker is open, so no close of it can remove the account.
+		m.pendingDiscoveryAccountID = 0
+		m.pendingDiscoveryCreated = false
+		m.statusToken++
+		m.syncStatus = "Calendars found · open the account to manage them"
+		return m, tea.Batch(m.loadCalendars(), queued, m.expireStatusAfter(6*time.Second, m.statusToken))
 	}
 	m.calendarManagerOpen = true
 	m.syncStatus = ""
@@ -541,7 +560,15 @@ func (m Model) handleAccountImportFinished(msg accountImportFinishedMsg) (tea.Mo
 	m.statusToken++
 	switch {
 	case msg.err != nil:
-		m.calendarManagerOpen = m.calendarManager.DiscoveryPicker() != nil
+		if m.calendarManager.DiscoveryPicker() != nil {
+			m = m.showCalendarManager()
+		}
+		if m.calendarManager.DiscoveryPicker() == nil || !m.calendarManagerOpen {
+			// No picker is on the screen, so no close of it can remove the
+			// account. The account stays in the list.
+			m.pendingDiscoveryAccountID = 0
+			m.pendingDiscoveryCreated = false
+		}
 		m.syncStatus = "Calendar import failed: " + msg.err.Error()
 	case msg.created == 0 && msg.existing == 0:
 		m.syncStatus = "No calendars selected"
@@ -584,10 +611,8 @@ func (m Model) handleAccountSelectionFinished(msg accountSelectionFinishedMsg) (
 	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
-		if msg.accountManagement {
-			m.calendarManagerOpen = m.calendarManager.DiscoveryPicker() != nil
-		} else {
-			m.calendarManagerOpen = m.calendarManager.DiscoveryPicker() != nil
+		if m.calendarManager.DiscoveryPicker() != nil {
+			m = m.showCalendarManager()
 		}
 		m.syncStatus = "Calendar changes failed: " + msg.err.Error()
 		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
@@ -595,12 +620,17 @@ func (m Model) handleAccountSelectionFinished(msg accountSelectionFinishedMsg) (
 
 	m.pendingDiscoveryAccountID = 0
 	m.pendingDiscoveryCreated = false
-	if msg.accountManagement {
+	// Without the picker, the user is on another screen of the manager, and
+	// that screen stays.
+	if m.calendarManager.DiscoveryPicker() != nil {
 		m.calendarManager = m.calendarManager.HideDiscovery()
-		m.calendarManagerOpen = !msg.accountRemoved
-	} else {
-		m.calendarManager = m.calendarManager.HideDiscovery()
-		m.calendarManagerOpen = !msg.removedCurrent && !msg.accountRemoved
+		if msg.accountRemoved || (msg.removedCurrent && !msg.accountManagement) {
+			m.calendarManagerOpen = false
+		} else {
+			m = m.showCalendarManager()
+		}
+	} else if _, settings := m.calendarManager.AccountSettings(); settings && msg.accountRemoved {
+		m.calendarManagerOpen = false
 	}
 	if draft := m.calendarManager.LocalDraft(); draft != nil &&
 		slices.Contains(msg.removedIDs, draft.ID) {

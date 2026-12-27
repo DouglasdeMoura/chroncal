@@ -186,6 +186,8 @@ The TUI background purge loop writes logs to the state-dir file `$XDG_STATE_HOME
 - Each path that ends an operation calls `endSync` and returns its command. Do not set `m.syncing = false` in another place.
 - An account sync starts through `startAccountSync`. While the gate is closed, that function queues the account in `pendingAccountSync`.
 - A message of an operation that no longer holds the gate does nothing.
+- `dispatchLifecycleMsg` handles each result message of such an operation, so no overlay takes it. `TestGateMessagesUseTheLifecyclePath` reads the source and refuses a result message in `dispatchAppMsg`. `gateMessages` in `gate_lifecycle_test.go` has one entry for each type.
+- The result of an operation does not replace a form that the user opened in the meantime. Use `showCalendarManager` to open the manager for a result.
 
 ### TUI Buttons
 

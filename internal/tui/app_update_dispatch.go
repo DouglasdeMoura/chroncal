@@ -232,9 +232,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case CalendarDiscoveryRequestedMsg:
 		return m.handleCalendarDiscoveryRequested(msg)
 
-	case accountDiscoveryReadyMsg:
-		return m.handleAccountDiscoveryReady(msg)
-
 	case AccountCalendarPickerClosedMsg:
 		return m.handleAccountCalendarPickerClosed(msg)
 
@@ -243,15 +240,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case AccountCalendarsReconcileRequestedMsg:
 		return m.handleAccountCalendarsReconcileRequested(msg)
-
-	case calendarDiscoveryDiscardedMsg:
-		return m.handleCalendarDiscoveryDiscarded(msg)
-
-	case accountImportFinishedMsg:
-		return m.handleAccountImportFinished(msg)
-
-	case accountSelectionFinishedMsg:
-		return m.handleAccountSelectionFinished(msg)
 
 	case CalendarExportRequestedMsg:
 		m.calendarTransferGeneration++
@@ -267,34 +255,17 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case CalendarImportPreviewRequestedMsg:
 		return m.handleCalendarImportPreviewRequested(msg)
 
-	case calendarImportPreviewReadyMsg:
-		return m.handleCalendarImportPreviewReady(msg)
-
 	case CalendarImportRequestedMsg:
 		return m.handleCalendarImportRequested(msg)
 
-	case calendarImportFinishedMsg:
-		return m.handleCalendarImportFinished(msg)
-
 	case CalendarExportWriteRequestedMsg:
 		return m.handleCalendarExportWriteRequested(msg)
-
-	case calendarExportFinishedMsg:
-		return m.handleCalendarExportFinished(msg)
 
 	case CalendarManagerRequestedMsg:
 		return m.handleCalendarManagerRequested(msg)
 
 	case CalendarSavedMsg:
 		return m.handleCalendarSaved(msg)
-
-	case oauthFlowStartedMsg:
-		var cmd tea.Cmd
-		m.oauthFlow, cmd = m.oauthFlow.Update(msg)
-		return m, cmd
-
-	case oauthFlowDoneMsg:
-		return m.handleOauthFlowDone(msg)
 
 	case oauthFlowClosedMsg:
 		return m.handleOauthFlowClosed(msg)
@@ -334,12 +305,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case SyncAllRequestedMsg:
 		return m.handleSyncAllRequested(msg)
-
-	case syncAllPlannedMsg:
-		return m.handleSyncAllPlanned(msg)
-
-	case syncCalendarFinishedMsg:
-		return m.handleSyncCalendarFinished(msg)
 
 	case spinner.TickMsg:
 		return m.handleTick(msg)
