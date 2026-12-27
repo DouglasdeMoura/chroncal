@@ -45,7 +45,7 @@ func NewEventFormModel(day time.Time, calendars map[int64]CalendarInfo, theme Th
 	m := EventFormModel{
 		day:       day,
 		calendars: calOpts,
-		endsDate:  day.AddDate(0, 1, 0),
+		endsDate:  timeutil.AddMonths(day, 1),
 		theme:     theme,
 		help:      newThemedHelp(theme),
 		keys: eventFormKeyMap{
@@ -203,9 +203,10 @@ func multiDayEndDate(ev event.Event) (time.Time, bool) {
 	e := ev.EndTime.In(displayLoc)
 	startDay := timeutil.StartOfDay(s, s.Location())
 	endDay := timeutil.StartOfDay(e, e.Location())
-	// If the end instant is exactly midnight of the next day, the event
-	// doesn't actually touch that day (exclusive semantics).
-	if e.Equal(endDay) && !endDay.Equal(startDay) {
+	// If the end is 00:00 on the clock, the event does not touch that day
+	// (exclusive semantics). The save path adds the day back for 00:00 only,
+	// so a day that starts at 01:00 (issue #1043) stays the end day.
+	if e.Hour() == 0 && e.Equal(endDay) && !endDay.Equal(startDay) {
 		endDay = timeutil.AddDays(endDay, -1)
 	}
 	if endDay.After(startDay) {

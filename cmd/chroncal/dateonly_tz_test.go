@@ -63,3 +63,30 @@ func TestTodoDueAlarmToDueAlarm_DateOnly(t *testing.T) {
 		}
 	})
 }
+
+// A one-day all-day event shows one date when a clock change skips its
+// midnight (issue #1043).
+func TestAllDayEventOutput_SkippedMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = prev })
+
+	e := event.Event{
+		Title: "Holiday", AllDay: true,
+		StartTime: time.Date(2026, 9, 6, 0, 0, 0, 0, time.UTC),
+		EndTime:   time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC),
+	}
+	if date, _ := compactEventDateColumns(e); date != "2026-09-06" {
+		t.Errorf("compact = %q, want 2026-09-06", date)
+	}
+	if got := formatEventDetailWhen(e.LocalStart(), e.LocalEnd(), true); got != "Sun, Sep 6 2026 (all day)" {
+		t.Errorf("detail = %q", got)
+	}
+	if got := formatEventListTime(e.LocalStart(), e.LocalEnd(), true); got != "all day" {
+		t.Errorf("list = %q", got)
+	}
+}

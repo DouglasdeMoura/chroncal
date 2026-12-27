@@ -30,9 +30,9 @@ func (m AgendaModel) Update(msg tea.Msg) (AgendaModel, tea.Cmd) {
 	case key.Matches(kp, m.keys.NextDay):
 		return m.moveCursor(timeutil.AddDays(m.cursor, 1))
 	case key.Matches(kp, m.keys.PrevMonth):
-		return m.moveCursor(firstOfMonth(firstOfMonth(m.cursor).AddDate(0, -1, 0)))
+		return m.moveCursor(timeutil.AddMonths(firstOfMonth(m.cursor), -1))
 	case key.Matches(kp, m.keys.NextMonth):
-		return m.moveCursor(firstOfMonth(firstOfMonth(m.cursor).AddDate(0, 1, 0)))
+		return m.moveCursor(timeutil.AddMonths(firstOfMonth(m.cursor), 1))
 	case key.Matches(kp, m.keys.Today):
 		// Unconditional: the cursor stays at today during scroll. A
 		// gate on sameDay(cursor, today) would make `t` a no-op even

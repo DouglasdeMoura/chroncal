@@ -82,13 +82,13 @@ func LocalDay(t time.Time) time.Time {
 // The result has the same wall clock in the local location. For example,
 // 2026-10-28T00:00:00Z gives local midnight at the start of October 28.
 // A daylight saving change can skip that wall clock. If the result then
-// falls on another date, it is the zone transition (see inZone).
+// falls on another date, it is the zone transition (see InZone).
 // The zero time stays zero, so an IsZero test of the caller still works.
 func FloatingLocal(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
 	}
-	return inZone(t.UTC(), time.Local)
+	return InZone(t.UTC(), time.Local)
 }
 
 // StartOfDay returns the first instant of the calendar date of civil in
@@ -97,7 +97,7 @@ func FloatingLocal(t time.Time) time.Time {
 // change, the result is the zone transition.
 func StartOfDay(civil time.Time, loc *time.Location) time.Time {
 	year, month, day := civil.Date()
-	return inZone(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), loc)
+	return InZone(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), loc)
 }
 
 // StartOfMonth returns the first instant of the calendar month of civil in
@@ -112,21 +112,31 @@ func StartOfMonth(civil time.Time, loc *time.Location) time.Time {
 // clock. t.AddDate(0, 0, n) gives the day before the target day when a
 // daylight saving change skips midnight, so a loop over days or a day
 // cursor uses AddDays.
-func AddDays(t time.Time, n int) time.Time {
+func AddDays(t time.Time, n int) time.Time { return addDate(t, 0, n) }
+
+// AddMonths returns t moved by n calendar months in its own location, with
+// the rule of AddDays for the clock time. A day that the target month does
+// not have moves into the next month, as time.AddDate does.
+func AddMonths(t time.Time, n int) time.Time { return addDate(t, n, 0) }
+
+// addDate does the calendar arithmetic of AddDays and AddMonths in UTC,
+// where each midnight exists.
+func addDate(t time.Time, months, days int) time.Time {
 	loc := t.Location()
 	year, month, day := t.Date()
+	target := time.Date(year, month+time.Month(months), day+days, 0, 0, 0, 0, time.UTC)
 	if t.Equal(StartOfDay(t, loc)) {
-		return StartOfDay(time.Date(year, month, day+n, 0, 0, 0, 0, time.UTC), loc)
+		return StartOfDay(target, loc)
 	}
-	return inZone(time.Date(year, month, day+n, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC), loc)
+	return InZone(time.Date(target.Year(), target.Month(), target.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC), loc)
 }
 
-// inZone returns the wall clock of u in loc. u must be in UTC. A daylight
+// InZone returns the wall clock of u in loc. u must be in UTC. A daylight
 // saving change can skip that wall clock. time.Date can then move it to the
 // day before. In that case the result is the zone transition, which keeps
 // the date of u. A result on a later date stays: its zone ends months
 // later, so that transition is not the skipped hour.
-func inZone(u time.Time, loc *time.Location) time.Time {
+func InZone(u time.Time, loc *time.Location) time.Time {
 	year, month, day := u.Date()
 	t := time.Date(year, month, day, u.Hour(), u.Minute(), u.Second(), u.Nanosecond(), loc)
 	y, m, d := t.Date()

@@ -185,7 +185,7 @@ func (m MiniMonthModel) moveCursor(dx, dy int) (MiniMonthModel, tea.Cmd) {
 }
 
 func (m MiniMonthModel) shiftMonth(delta int) (MiniMonthModel, tea.Cmd) {
-	m.displayMonth = timeutil.StartOfMonth(m.displayMonth.AddDate(0, delta, 0), m.displayMonth.Location())
+	m.displayMonth = timeutil.AddMonths(m.displayMonth, delta)
 	// Snap the cursor to the first of the new month so that when Tab
 	// arrives at the day grid after a chevron shift, the selection is the
 	// first day of the newly displayed month instead of a date that's no

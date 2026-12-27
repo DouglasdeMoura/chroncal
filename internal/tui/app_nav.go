@@ -74,10 +74,10 @@ func (m Model) navigateMainTo(t time.Time) Model {
 
 // slotStartFromCursor returns slot start for create prefill.
 // Day and week use the cursor hour on a 30 min grid. Month and agenda
-// use day only. A zero hour returns zero for day only create.
+// use day only. The start of a day returns zero for day only create.
 func slotStartFromCursor(cursor time.Time, mode viewMode) time.Time {
 	if mode == viewDay || mode == viewWeek {
-		if cursor.Hour() == 0 && cursor.Minute() == 0 {
+		if cursor.Truncate(time.Minute).Equal(timeutil.StartOfDay(cursor, cursor.Location())) {
 			return time.Time{}
 		}
 		minute := 0
