@@ -138,6 +138,7 @@ func writeSyncResult(outW, errW io.Writer, r *syncPkg.SyncResult) {
 	for _, err := range r.Errors {
 		fmt.Fprintf(errW, "    error: %s\n", safeText(err.Error()))
 	}
+	fprintNotSent(errW, r.NotSent)
 }
 
 func printDiscoveredCalendars(w io.Writer, accountName string, calendars []caldav.RemoteCalendar) {

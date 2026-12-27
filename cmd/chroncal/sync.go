@@ -54,6 +54,14 @@ func fprintImportWarnings(w io.Writer, warnings []syncPkg.ImportWarning) {
 	}
 }
 
+// fprintNotSent prints one line for each edit that a client rule kept off
+// the server (issue #958).
+func fprintNotSent(w io.Writer, notSent []syncPkg.ImportWarning) {
+	for _, n := range notSent {
+		fmt.Fprintf(w, "note: change not sent to the server: %s\n", safeText(n.String()))
+	}
+}
+
 // newSyncService builds the sync service for every sync subcommand. The
 // app supplies the database, the domain services, and the credential
 // store scope. A failed store construction returns an error; a command
@@ -90,6 +98,7 @@ func syncNewCalendars(
 			// The engine here runs with a discarded logger, so the result is
 			// the only place the first pull's import warnings surface.
 			fprintImportWarnings(warnW, result.Warnings)
+			fprintNotSent(warnW, result.NotSent)
 		}
 		if err == nil && len(result.Errors) > 0 {
 			err = errors.Join(result.Errors...)
@@ -591,6 +600,10 @@ func renderSyncRunResults(cmd *cobra.Command, results []*syncPkg.SyncResult, cal
 			for _, warn := range r.Warnings {
 				warnMsgs = append(warnMsgs, warn.String())
 			}
+			notSent := make([]string, 0, len(r.NotSent))
+			for _, n := range r.NotSent {
+				notSent = append(notSent, n.String())
+			}
 			totalErrors += len(r.Errors)
 			items = append(items, map[string]any{
 				"calendar_id":             r.CalendarID,
@@ -604,6 +617,7 @@ func renderSyncRunResults(cmd *cobra.Command, results []*syncPkg.SyncResult, cal
 				"skipped_pending_deletes": r.SkippedPendingDeletes,
 				"errors":                  errMsgs,
 				"warnings":                warnMsgs,
+				"not_sent":                notSent,
 			})
 		}
 		if err := printOutput(w, map[string]any{

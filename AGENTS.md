@@ -47,6 +47,8 @@ Integration packages and infrastructure packages do not use the `NewService` sha
   - `recordUnreadConflict` handles such an object for the push and for the doctor push. The conflict stays open under each strategy, also under server-wins.
   - A local pick sets the state to complete, because the user chose to replace the whole object.
   - A calendar that waits for a relink accepts the edit. The mark then sets the state to not checked.
+
+  The organizer gate of the push (`userOrganizesEventOn`) holds back invitations only: another address organizes the event, and the push identity is one of its attendees (issue #958). A different organizer alone does not hold back an event. A held edit goes to `SyncResult.NotSent`. The CLI and the TUI must show that list, because no later sync sends the edit.
 - **caldav** - Low-level CalDAV client (discovery, REPORT, PROPFIND, VFREEBUSY). Constructor: `NewClient`
 - **freebusy** - Local free/busy results plus a remote CalDAV query. Plain functions (`Compute`)
 - **auth** - Credential store (OS keyring, optional plaintext). OAuth2 PKCE. Plain functions

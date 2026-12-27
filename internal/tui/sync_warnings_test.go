@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // The TUI's sync completion line is the only sync surface the user sees. A
@@ -115,5 +116,52 @@ func TestSyncSummaryNamesEditsThatWaitForAPendingDelete(t *testing.T) {
 	}
 	if !quietPushResult(&syncpkg.SyncResult{}) {
 		t.Error("an empty push does not count as quiet")
+	}
+}
+
+// An edit of an invitation never goes to the server. The status must say so
+// (issue #958).
+func TestSyncSummaryNamesEditsThatAreNotSent(t *testing.T) {
+	t.Parallel()
+
+	if got := syncSummary("Work", syncTotals{notSent: 1}); !strings.Contains(got, "1 change not sent") || strings.Contains(got, "up to date") {
+		t.Errorf("syncSummary with 1 edit not sent = %q", got)
+	}
+	if quietPushResult(&syncpkg.SyncResult{NotSent: []syncpkg.ImportWarning{{UID: "u"}}}) {
+		t.Error("a push that sent nothing for a rule counts as quiet")
+	}
+}
+
+// TestNotSentWaitsForTheRunningSync ends an opportunistic push during a sync.
+// The status line names the edit after the sync, beside the sync result.
+func TestNotSentWaitsForTheRunningSync(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewModel(nil, "")
+		m.syncing = true
+		m.syncStatus = "Syncing Work…"
+		updated, cmd := m.Update(opportunisticPushFinishedMsg{summary: "Synced Work · 1 change not sent", notSent: 1})
+		m = updated.(Model)
+		if cmd == nil || m.syncStatus != "Syncing Work…" {
+			t.Fatalf("status = %q, cmd = %v; want the message held", m.syncStatus, cmd)
+		}
+		held := cmd()
+		m.syncing = false
+		m.syncStatus = "Synced Work · pulled 2"
+		updated, _ = m.Update(held)
+		m = updated.(Model)
+		if !strings.Contains(m.syncStatus, "pulled 2") || !strings.Contains(m.syncStatus, "1 change not sent") {
+			t.Errorf("status = %q, want both results", m.syncStatus)
+		}
+	})
+}
+
+// TestAccountImportStatusNamesNotSentEdits checks the first sync of an
+// account link.
+func TestAccountImportStatusNamesNotSentEdits(t *testing.T) {
+	m := NewModel(nil, "")
+	m.calendars = map[int64]CalendarInfo{}
+	updated, _ := m.Update(accountImportFinishedMsg{synced: 1, notSent: 2})
+	if got := updated.(Model).syncStatus; !strings.Contains(got, "2 changes not sent") {
+		t.Errorf("status = %q, want the edits that are not sent", got)
 	}
 }

@@ -632,7 +632,7 @@ func (m Model) importAndSyncAccountCalendars(paths []string) tea.Cmd {
 			finished.syncErr = err
 			return finished
 		}
-		finished.synced, finished.warnings, finished.syncErr = syncNewlyLinkedCalendars(ctx, syncService, result.CreatedIDs, m.fullSyncStrategy)
+		finished.synced, finished.warnings, finished.notSent, finished.syncErr = syncNewlyLinkedCalendars(ctx, syncService, result.CreatedIDs, m.fullSyncStrategy)
 		return finished
 	}
 }
@@ -669,7 +669,7 @@ func (m Model) reconcileAndSyncAccountCalendars(selection *accountCalendarSelect
 			finished.syncErr = err
 			return finished
 		}
-		finished.synced, finished.warnings, finished.syncErr = syncNewlyLinkedCalendars(ctx, syncService, result.CreatedIDs, m.fullSyncStrategy)
+		finished.synced, finished.warnings, finished.notSent, finished.syncErr = syncNewlyLinkedCalendars(ctx, syncService, result.CreatedIDs, m.fullSyncStrategy)
 		return finished
 	}
 }

@@ -573,7 +573,7 @@ func (m Model) handleAccountImportFinished(msg accountImportFinishedMsg) (tea.Mo
 	}
 	if msg.err == nil {
 		m.calendarManager = m.calendarManager.HideDiscovery()
-		m.syncStatus = appendImportWarnings(m.syncStatus, msg.warnings)
+		m.syncStatus = appendNotSent(appendImportWarnings(m.syncStatus, msg.warnings), msg.notSent)
 	}
 	return m, tea.Batch(
 		m.loadCalendars(),
@@ -622,7 +622,7 @@ func (m Model) handleAccountSelectionFinished(msg accountSelectionFinishedMsg) (
 			msg.created, msg.removed,
 		)
 	}
-	m.syncStatus = appendImportWarnings(m.syncStatus, msg.warnings)
+	m.syncStatus = appendNotSent(appendImportWarnings(m.syncStatus, msg.warnings), msg.notSent)
 	return m, tea.Batch(
 		m.loadCalendars(),
 		m.loadEvents(),

@@ -28,6 +28,8 @@ type pushResult struct {
 	skippedPendingDeletes int
 	errors                []error
 	warnings              []ImportWarning
+	// notSent lists the edits of invitations (see SyncResult.NotSent).
+	notSent []ImportWarning
 }
 
 // push uploads the dirty resources of one calendar. strategy is the
@@ -102,7 +104,8 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 		// changes via iTIP REPLY, not PUT. Google rejects attendee PUTs with
 		// HTTP 400 / 500 and a vague <D:error/> body. The skip of a
 		// foreign-organized event here clears the dirty flag, so no sync
-		// tries the PUT again. The local row stays as it is.
+		// tries the PUT again. The local row stays as it is, and the
+		// result tells the user (issue #958).
 		if gated, oErr := gatedByOrganizerOn(ctx, e.q, calendarID, pushIdentity, res.OwnerType, res.Uid); oErr != nil || gated {
 			if oErr != nil {
 				// A failed lookup proves nothing. Keep the row dirty and retry
@@ -216,6 +219,7 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 			}); err != nil {
 				e.logger.Error("clear non-owned dirty", "uid", res.Uid, "error", err)
 			}
+			result.notSent = append(result.notSent, ImportWarning{UID: res.Uid, Message: notSentInvitation})
 			continue
 		}
 
@@ -981,7 +985,7 @@ func (e *Engine) endMovesOf(ctx context.Context, calendarID int64, uid string) e
 
 // targetPushGatedFor reports whether the organizer gate of the calendar
 // cal holds back the event uid. The calendar has a push identity, and the
-// event has an organizer that is not that identity. A local calendar and a
+// event is an invitation of another organizer. A local calendar and a
 // todo or a journal are never gated. It runs on the queries q, so a caller
 // in a transaction reads the account and the organizer there.
 func targetPushGatedFor(ctx context.Context, q *storage.Queries, cal storage.Calendar, ownerType, uid string) (bool, error) {
@@ -997,7 +1001,8 @@ func targetPushGatedFor(ctx context.Context, q *storage.Queries, cal storage.Cal
 
 // gatedByOrganizerOn is the organizer gate of the push, on the queries q.
 // It reports whether a push with identity must hold back the item uid of
-// calendarID: an event whose organizer is not identity. The gate never
+// calendarID: an invitation of another organizer (userOrganizesEventOn).
+// The gate never
 // holds back a todo, a journal, or an item of an empty identity. The push
 // and targetPushGatedFor share it. A caller in a transaction passes its
 // queries.

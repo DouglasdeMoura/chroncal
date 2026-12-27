@@ -4059,6 +4059,7 @@ func TestGatedTargetRecordsAVisibleMoveConflict(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -4405,6 +4406,7 @@ func TestLocalPickRefusesAGatedTarget(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -5226,6 +5228,7 @@ func TestNewPlainDeleteBesideAGatedRowGoesOut(t *testing.T) {
 	}
 	if err := engine.events.ReplaceAttendeesForSync(ctx, other.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -5501,6 +5504,7 @@ func TestLegacyTombstoneIgnoresAGatedSibling(t *testing.T) {
 	}
 	if err := engine.events.ReplaceAttendeesForSync(ctx, other.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -5930,6 +5934,7 @@ func TestGatedCopyUnderAnEditConflictRecordsTheMove(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -5968,6 +5973,7 @@ func TestGatedCopyAfterAnEndedMoveFollowsThePlainGate(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -6007,6 +6013,7 @@ func TestGatedRowClosesItsEditConflict(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -6153,6 +6160,7 @@ func TestGatedCopyRecordsTheMoveForTheLiveSource(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -6353,6 +6361,7 @@ func TestGatedRowKeepsItsEditConflictUnderPrompt(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -6689,6 +6698,7 @@ func TestGatedCopyWithoutARowEndsTheMove(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -7208,6 +7218,7 @@ func TestGatedCopyKeepsItsEditConflictWhenTheRecordFails(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -9164,6 +9175,7 @@ func TestGoneSourcePicksRefuseATargetThatCannotCreate(t *testing.T) {
 			case "gated":
 				if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 					{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+					{Email: "user", Role: "REQ-PARTICIPANT"},
 				}); err != nil {
 					t.Fatalf("ReplaceAttendeesForSync: %v", err)
 				}
@@ -9226,6 +9238,7 @@ func TestGatedTargetTriesEverySourceOfAHeldMove(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -9274,6 +9287,7 @@ func gatedTwoSourceMove(t *testing.T, engine *Engine, q *storage.Queries, srv *i
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -9366,6 +9380,7 @@ func TestGoneSourcePicksFinishForALandedGatedCopy(t *testing.T) {
 			}
 			if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 				{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+				{Email: "user", Role: "REQ-PARTICIPANT"},
 			}); err != nil {
 				t.Fatalf("ReplaceAttendeesForSync: %v", err)
 			}
@@ -9467,6 +9482,7 @@ func TestGatedWaitNamesThePlannedHref(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -9746,6 +9762,7 @@ func TestGatedEndedMoveClearsAReadOnlySource(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -9878,6 +9895,7 @@ func TestGoneSourceSettleRefusesAGatedCopyThatLostItsHref(t *testing.T) {
 	}
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -9932,6 +9950,7 @@ func TestGatedEndedMoveClearsAnOnlyReadOnlySource(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}
@@ -10001,6 +10020,7 @@ func TestGoneSourceSettleReadsTheGateInTheTransaction(t *testing.T) {
 	engine.testHooks = &engineTestHooks{beforeGoneSourceSettle: func() {
 		if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 			{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+			{Email: "user", Role: "REQ-PARTICIPANT"},
 		}); err != nil {
 			t.Errorf("ReplaceAttendeesForSync: %v", err)
 		}
@@ -10028,6 +10048,7 @@ func TestGatedPathSkipsTheRecordWithoutARecordableSource(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}

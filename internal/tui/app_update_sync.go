@@ -59,6 +59,7 @@ func (m Model) handleSyncCalendarFinished(msg syncCalendarFinishedMsg) (tea.Mode
 		m.syncTotals.skippedConflicts += msg.result.SkippedConflicts
 		m.syncTotals.skippedPendingDeletes += msg.result.SkippedPendingDeletes
 		m.syncTotals.warnings += len(msg.result.Warnings)
+		m.syncTotals.notSent += len(msg.result.NotSent)
 		m.syncTotals.errCount += len(msg.result.Errors)
 		if m.syncTotals.firstErr == nil && len(msg.result.Errors) > 0 {
 			m.syncTotals.firstErr = msg.result.Errors[0]
@@ -147,7 +148,22 @@ func (m Model) handleTick(msg spinner.TickMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleOpportunisticPushFinished(msg opportunisticPushFinishedMsg) (tea.Model, tea.Cmd) {
 	// Don't stomp the manual-sync status line or reset m.syncing.
 	if m.syncing {
-		return m, nil
+		if msg.notSent == 0 {
+			return m, nil
+		}
+		// No later sync names these edits, so the message waits for the end
+		// of the running sync.
+		return m, func() tea.Msg {
+			return tea.Tick(time.Second, func(time.Time) tea.Msg {
+				return opportunisticPushFinishedMsg{notSent: msg.notSent, held: true}
+			})()
+		}
+	}
+	if msg.held {
+		// Keep the result of the sync that just ended.
+		m.statusToken++
+		m.syncStatus = appendNotSent(m.syncStatus, msg.notSent)
+		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
 	}
 	if msg.err == nil && msg.summary == "" {
 		return m, nil

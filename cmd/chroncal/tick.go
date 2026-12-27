@@ -63,7 +63,7 @@ func runTick(ctx context.Context, w, errW io.Writer, now time.Time, policy alarm
 	// (logImportWarnings) and engine diagnostics vanish entirely.
 	svc := syncPkg.NewService(a.DB, a.Queries, credStore, a.Calendars, a.Events, a.Todos, a.Journals, stderrSyncLogger(errW))
 
-	return runSyncPass(ctx, svc, now, interval, syncStrategy())
+	return runSyncPass(ctx, errW, svc, now, interval, syncStrategy())
 }
 
 // tickSyncer is the slice of the sync service runSyncPass drives; an
@@ -81,7 +81,10 @@ type tickSyncer interface {
 // of the exit code on a single permanently-stuck remote item would leave
 // every scheduled cycle as a failure forever. The operator could do nothing
 // about it.
-func runSyncPass(ctx context.Context, svc tickSyncer, now time.Time, interval time.Duration, strategy syncPkg.ConflictStrategy) error {
+//
+// The engine clears the mark of an edit that it does not send, so no later
+// pass names it. The tick prints each one to errW (SyncResult.NotSent).
+func runSyncPass(ctx context.Context, errW io.Writer, svc tickSyncer, now time.Time, interval time.Duration, strategy syncPkg.ConflictStrategy) error {
 	statuses, err := svc.Status(ctx)
 	if err != nil {
 		return fmt.Errorf("sync status: %w", err)
@@ -92,7 +95,11 @@ func runSyncPass(ctx context.Context, svc tickSyncer, now time.Time, interval ti
 		if !syncDue(now, status.LastSyncAttemptedAt, interval) {
 			continue
 		}
-		if _, err := svc.SyncCalendar(ctx, status.CalendarID, strategy); err != nil {
+		result, err := svc.SyncCalendar(ctx, status.CalendarID, strategy)
+		if result != nil {
+			fprintNotSent(errW, result.NotSent)
+		}
+		if err != nil {
 			syncErrs = append(syncErrs, fmt.Errorf("%s: %w", status.CalendarName, err))
 		}
 	}

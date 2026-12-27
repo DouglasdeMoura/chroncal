@@ -46,13 +46,13 @@ func opportunisticPushMove(a *app.App, fromCalendarID, toCalendarID int64, uid s
 
 // pushCalendarAfterWrite opportunistically pushes unpushed changes for one
 // calendar upstream after a CLI write. It is best-effort. Failures are
-// reported to outW but do not affect the command's exit status. The dirty
-// flag survives. The periodic `chroncal service run` tick will retry.
+// reported to warnW, with the reason, but do not affect the command's exit
+// status. The dirty flag survives. The periodic `chroncal service run` tick will retry.
 // A 412 records a sync conflict and keeps the local edit; the conflict note
 // then goes to warnW (see reportOpportunisticPush). Local-only calendars
-// (no CalDAV account linked) are silent no-ops. warnW receives import
-// warnings and conflict notes. Call sites pass cmd.ErrOrStderr(). JSON
-// callers that discard outW still see them.
+// (no CalDAV account linked) are silent no-ops. warnW receives every note
+// about a change that is not on the server (issue #958). Call sites pass
+// cmd.ErrOrStderr(). JSON callers that discard outW still see them.
 //
 // It is a package var so tests can substitute a record stub. Tests then
 // assert that write paths opportunistically push, with no CalDAV
@@ -68,7 +68,7 @@ var pushCalendarAfterWrite = func(a *app.App, calendarID int64, outW, warnW io.W
 
 	credStore, err := auth.NewCredentialStore(a.CredentialNamespace, a.PreviousCredentialNamespaces, a.MigrateLegacyCredentials, a.AllowPlaintext)
 	if err != nil {
-		fmt.Fprintf(outW, "note: skipped auto-sync (%v)\n", err)
+		fmt.Fprintf(warnW, "note: skipped auto-sync (%v)\n", err)
 		return
 	}
 
@@ -76,7 +76,7 @@ var pushCalendarAfterWrite = func(a *app.App, calendarID int64, outW, warnW io.W
 
 	result, err := svc.PushLocalEdits(ctx, calendarID)
 	if err != nil {
-		fmt.Fprintf(outW, "note: auto-sync failed (%v); change will upload on next sync\n", err)
+		fmt.Fprintf(warnW, "note: auto-sync failed (%v); change will upload on next sync\n", err)
 		return
 	}
 	reportOpportunisticPush(outW, warnW, cal.Name, result)
@@ -84,17 +84,22 @@ var pushCalendarAfterWrite = func(a *app.App, calendarID int64, outW, warnW io.W
 
 // reportOpportunisticPush renders the outcome of an opportunistic push. The
 // engine runs with a discarded logger. The result is then the only place
-// import warnings and conflict notes surface. They go to warnW, not outW.
+// import warnings, errors, and conflict notes surface. They go to warnW, not
+// outW.
 // JSON callers (which pass io.Discard to keep stdout clean) still see them
 // on the ERROR stream. They never mix into stdout.
 func reportOpportunisticPush(outW, warnW io.Writer, calName string, result *syncPkg.SyncResult) {
 	fprintImportWarnings(warnW, result.Warnings)
+	fprintNotSent(warnW, result.NotSent)
 	if result.Pushed == 0 && result.Deleted == 0 && len(result.Errors) == 0 &&
 		result.Conflicts == 0 && result.AutoResolved == 0 {
 		return
 	}
 	if len(result.Errors) > 0 {
-		fmt.Fprintf(outW, "note: auto-sync partial (%d error(s)); change will retry on next sync\n", len(result.Errors))
+		fmt.Fprintf(warnW, "note: auto-sync partial (%d error(s)); change will retry on next sync\n", len(result.Errors))
+		for _, err := range result.Errors {
+			fmt.Fprintf(warnW, "  %s\n", safeText(err.Error()))
+		}
 	} else if result.Pushed > 0 || result.Deleted > 0 {
 		fmt.Fprintf(outW, "Synced to %s · pushed %d · deleted %d\n", calName, result.Pushed, result.Deleted)
 	}

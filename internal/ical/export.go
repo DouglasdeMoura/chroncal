@@ -372,6 +372,12 @@ func emitAttachment(props ical.Props, att model.Attachment) {
 	props.Add(p)
 }
 
+// calAddress returns email as a CAL-ADDRESS. The user can type the mailto:
+// scheme too, so it adds the scheme once only.
+func calAddress(email string) string {
+	return "mailto:" + stripMailto(strings.TrimSpace(email))
+}
+
 // emitAttendees writes the ORGANIZER and ATTENDEE properties for one
 // component. The organizer uses Set (one per component); attendees append.
 // Text in the CN parameter passes through safeParamValue, because the
@@ -380,7 +386,7 @@ func emitAttendees(props ical.Props, attendees []model.Attendee) {
 	for _, att := range attendees {
 		if att.Organizer {
 			org := &ical.Prop{Name: ical.PropOrganizer, Params: make(ical.Params)}
-			org.Value = "mailto:" + att.Email
+			org.Value = calAddress(att.Email)
 			if att.Name != "" {
 				org.Params.Set(ical.ParamCommonName, safeParamValue(att.Name))
 			}
@@ -389,7 +395,7 @@ func emitAttendees(props ical.Props, attendees []model.Attendee) {
 		}
 
 		attendee := &ical.Prop{Name: ical.PropAttendee, Params: make(ical.Params)}
-		attendee.Value = "mailto:" + att.Email
+		attendee.Value = calAddress(att.Email)
 		if att.Name != "" {
 			attendee.Params.Set(ical.ParamCommonName, safeParamValue(att.Name))
 		}
