@@ -54,7 +54,7 @@ func (m Model) reopenAccountSettings(accountID int64) Model {
 }
 
 func (m Model) finishAccountRename(msg accountRenameFinishedMsg) (Model, tea.Cmd) {
-	m.syncing = false
+	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
 		if m.accountRenameFromSettings {
@@ -63,6 +63,7 @@ func (m Model) finishAccountRename(msg accountRenameFinishedMsg) (Model, tea.Cmd
 		}
 		m.syncStatus = "Account rename failed: " + msg.err.Error()
 		return m, tea.Batch(
+			queued,
 			m.toast.Failed("Rename", msg.err.Error()),
 			m.expireStatusAfter(8*time.Second, m.statusToken),
 		)
@@ -83,13 +84,18 @@ func (m Model) finishAccountRename(msg accountRenameFinishedMsg) (Model, tea.Cmd
 	}
 	m.syncStatus = fmt.Sprintf("Renamed account to %s", msg.account.DisplayName)
 	return m, tea.Batch(
+		queued,
 		m.loadCalendars(),
 		m.expireStatusAfter(6*time.Second, m.statusToken),
 	)
 }
 
 func (m Model) finishAccountRemoval(msg accountRemovalFinishedMsg) (Model, tea.Cmd) {
-	m.syncing = false
+	if msg.err == nil && m.pendingAccountSync.ID == msg.accountID {
+		// The account is gone, so its queued sync has nothing to do.
+		m.pendingAccountSync = syncTarget{}
+	}
+	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
 		if !m.calendarManagerOpen {
@@ -97,6 +103,7 @@ func (m Model) finishAccountRemoval(msg accountRemovalFinishedMsg) (Model, tea.C
 		}
 		m.syncStatus = "Account removal failed: " + msg.err.Error()
 		return m, tea.Batch(
+			queued,
 			m.toast.Failed("Remove", msg.err.Error()),
 			m.expireStatusAfter(10*time.Second, m.statusToken),
 		)
@@ -114,6 +121,7 @@ func (m Model) finishAccountRemoval(msg accountRemovalFinishedMsg) (Model, tea.C
 		textsafe.Display(msg.name),
 	)
 	return m, tea.Batch(
+		queued,
 		m.loadCalendars(),
 		m.expireStatusAfter(10*time.Second, m.statusToken),
 	)
@@ -122,17 +130,21 @@ func (m Model) finishAccountRemoval(msg accountRemovalFinishedMsg) (Model, tea.C
 func (m Model) finishAccountManagementDiscovery(
 	msg accountManagementDiscoveryReadyMsg,
 ) (Model, tea.Cmd) {
-	stale := msg.generation != m.accountManagementGeneration ||
-		msg.accountID != m.pendingAccountManagementID
+	if msg.generation != m.accountManagementGeneration ||
+		msg.accountID != m.pendingAccountManagementID {
+		// The user closed the manager, and the close ended this operation.
+		// The sync gate can belong to another operation now.
+		return m, nil
+	}
+	stale := false
 	if configured, ok := m.accounts[msg.accountID]; !ok || configured.ID == 0 {
 		stale = true
 	}
 	if msg.err == nil && msg.discovery.Account.ID != msg.accountID {
 		stale = true
 	}
-	m.syncing = false
 	cancelled := m.opCancelled
-	m = m.endCancellableOp()
+	m, queued := m.endSync()
 	if cancelled && !stale {
 		// esc stopped the discovery. Reopen the account screen the user
 		// came from, with no error to read.
@@ -145,7 +157,7 @@ func (m Model) finishAccountManagementDiscovery(
 	if stale {
 		m.pendingAccountManagementID = 0
 		m.syncStatus = ""
-		return m, nil
+		return m, queued
 	}
 	if msg.err != nil {
 		m.pendingAccountManagementID = 0
@@ -156,6 +168,7 @@ func (m Model) finishAccountManagementDiscovery(
 		m.statusToken++
 		m.syncStatus = "Calendar discovery failed: " + msg.err.Error()
 		return m, tea.Batch(
+			queued,
 			m.toast.Failed("Discovery", msg.err.Error()),
 			m.expireStatusAfter(10*time.Second, m.statusToken),
 		)
@@ -164,7 +177,7 @@ func (m Model) finishAccountManagementDiscovery(
 	m.calendarManager = m.calendarManager.OpenAccountCalendars(msg.discovery).SetSize(m.width, m.height)
 	m.calendarManagerOpen = true
 	m.syncStatus = ""
-	return m, m.loadCalendars()
+	return m, tea.Batch(m.loadCalendars(), queued)
 }
 
 // sortedCalendarListItems builds the sidebar's calendar rows from the calendar
@@ -320,13 +333,12 @@ func (m Model) finishOAuthCredentialStore(msg oauthCredentialStoredMsg) (Model, 
 		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
 	}
 	m = m.reopenAccountSettings(msg.accountID)
-	m.syncing = true
-	m.syncStatus = fmt.Sprintf("Syncing %s…", syncProgressLabel(msg.name))
-	m, ctx := m.beginCancellableOp()
-	return m, tea.Batch(
-		m.syncSpinner.Tick,
-		m.runSyncAccount(ctx, msg.accountID, msg.name),
-	)
+	queued := m.syncing
+	m, cmd := m.startAccountSync(msg.accountID, msg.name)
+	if queued {
+		m.syncStatus = fmt.Sprintf("Signed in · %s syncs next", syncProgressLabel(msg.name))
+	}
+	return m, cmd
 }
 
 // updateAccountCredentials rotates one account's secret in place. The stored
@@ -391,8 +403,8 @@ func credentialForRotation(cred auth.Credential, err error) (auth.Credential, er
 // Account Settings and syncs to confirm the new secret works; failure reopens
 // Settings with the error and leaves the previous credential intact.
 func (m Model) finishAccountCredentialStore(msg accountCredentialStoredMsg) (Model, tea.Cmd) {
+	m, queued := m.endSync()
 	if msg.err != nil {
-		m.syncing = false
 		m.statusToken++
 		m.syncStatus = fmt.Sprintf(
 			"Couldn't update credentials: %s — the previous sign-in is unchanged",
@@ -407,19 +419,14 @@ func (m Model) finishAccountCredentialStore(msg accountCredentialStoredMsg) (Mod
 			m.accountCredentials = m.accountCredentials.SetSecretError(plaintextRefusalFieldError)
 			m.accountCredentialsOpen = true
 			m = m.offerPlaintextOptIn(*msg.plaintextRetry, accountAuthIsBearer(m.accountCredentials.authType))
-			return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 		}
 		m = m.reopenAccountSettings(msg.accountID)
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
 	m = m.reopenAccountSettings(msg.accountID)
-	m.syncing = true
-	m.syncStatus = fmt.Sprintf("Syncing %s…", syncProgressLabel(msg.name))
-	m, ctx := m.beginCancellableOp()
-	return m, tea.Batch(
-		m.syncSpinner.Tick,
-		m.runSyncAccount(ctx, msg.accountID, msg.name),
-	)
+	m, cmd := m.startAccountSync(msg.accountID, msg.name)
+	return m, tea.Batch(queued, cmd)
 }
 
 func calendarDiscoveryAccountName(accounts []account.Account, username string) string {

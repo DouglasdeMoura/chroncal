@@ -32,13 +32,12 @@ func (m Model) handleSyncAllPlanned(msg syncAllPlannedMsg) (tea.Model, tea.Cmd) 
 		return next, cmd
 	}
 	if len(msg.targets) == 0 {
-		m.syncing = false
-		m = m.endCancellableOp()
+		m, queued := m.endSync()
 		m.statusToken++
 		m.syncStatus = "No connected calendars to sync"
 		// Reload the rows anyway. The sync key also shows the rows that
 		// the CLI or the background service wrote (issue #889).
-		return m, tea.Batch(m.expireStatusAfter(6*time.Second, m.statusToken), m.loadCalendars(), m.loadEvents())
+		return m, tea.Batch(m.expireStatusAfter(6*time.Second, m.statusToken), m.loadCalendars(), m.loadEvents(), queued)
 	}
 	m.syncTargets = msg.targets
 	m.syncTotals = syncTotals{}
@@ -88,25 +87,6 @@ func (m Model) handleSyncCalendarFinished(msg syncCalendarFinishedMsg) (tea.Mode
 	m.syncStatus = fmt.Sprintf("Syncing %s (%d/%d)…", syncProgressLabel(target.Name), next+1, msg.total)
 	m, ctx := m.beginCancellableOp()
 	return m, m.runSyncOne(ctx, target, next, msg.total)
-}
-
-func (m Model) handleSyncCalendarRequested(msg SyncCalendarRequestedMsg) (tea.Model, tea.Cmd) {
-	if m.syncing {
-		// A sync is already running (e.g. re-auth finished mid-sync).
-		// Queue this one so it isn't lost — syncFinishedMsg drains it,
-		// guaranteeing the post-reauth sync runs and the ⚠ clears.
-		m.pendingSyncCalendar = syncTarget(msg)
-		return m, nil
-	}
-	m.syncing = true
-	m.statusToken++
-	label := msg.Name
-	if label == "" {
-		label = "calendar"
-	}
-	m.syncStatus = fmt.Sprintf("Syncing %s…", label)
-	m, ctx := m.beginCancellableOp()
-	return m, tea.Batch(m.runSyncCalendar(ctx, msg.ID, msg.Name), m.syncSpinner.Tick)
 }
 
 func (m Model) handleTick(msg spinner.TickMsg) (tea.Model, tea.Cmd) {

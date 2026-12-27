@@ -72,29 +72,29 @@ func TestFinishSyncReportsACancelledRun(t *testing.T) {
 	}
 }
 
-// A cancel drops the queued calendar too. Starting it would put the spinner
+// A cancel drops the queued account too. Starting it would put the spinner
 // back on the screen the user just escaped from.
-func TestCancelDropsTheQueuedCalendar(t *testing.T) {
+func TestCancelDropsTheQueuedAccount(t *testing.T) {
 	// One bubble for finishSync and the batch: the status-expiry tea.Tick
 	// starts inside finishSync, so both must share the fake clock.
 	synctest.Test(t, func(t *testing.T) {
 		m := Model{syncing: true, syncSpinner: spinner.New()}
-		m.pendingSyncCalendar = syncTarget{ID: 7, Name: "Work"}
+		m.pendingAccountSync = syncTarget{ID: 7, Name: "Work"}
 		m, _ = m.beginCancellableOp()
 		m, _ = m.cancelRunningOp()
 
 		next, cmd := m.finishSync(syncFinishedMsg{err: context.Canceled})
-		if next.pendingSyncCalendar.ID != 0 {
-			t.Errorf("pendingSyncCalendar = %+v, want empty", next.pendingSyncCalendar)
+		if next.pendingAccountSync.ID != 0 {
+			t.Errorf("pendingAccountSync = %+v, want empty", next.pendingAccountSync)
 		}
 		if cmd == nil {
 			t.Fatal("finishSync returned no command")
 		}
 		if emits(cmd, func(msg tea.Msg) bool {
-			_, ok := msg.(SyncCalendarRequestedMsg)
+			_, ok := msg.(queuedAccountSyncMsg)
 			return ok
 		}) {
-			t.Error("the cancelled run still asked for the queued calendar")
+			t.Error("the cancelled run still asked for the queued account")
 		}
 	})
 }

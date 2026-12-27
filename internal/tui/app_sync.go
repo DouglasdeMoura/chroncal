@@ -82,40 +82,6 @@ func (m Model) runSyncOne(parent context.Context, target syncTarget, index, tota
 	}
 }
 
-func (m Model) runSyncCalendar(parent context.Context, id int64, name string) tea.Cmd {
-	return func() tea.Msg {
-		svc, err := m.newSyncService()
-		if err != nil {
-			return syncFinishedMsg{err: err}
-		}
-		ctx, cancel := context.WithTimeout(parent, syncCalendarBudget())
-		defer cancel()
-		result, err := svc.SyncCalendar(ctx, id, m.fullSyncStrategy)
-		if err != nil {
-			return syncFinishedMsg{err: err}
-		}
-		label := name
-		if label == "" {
-			label = "calendar"
-		}
-		summary := syncSummary(label, syncTotals{
-			pushed:                result.Pushed,
-			pulled:                result.Pulled,
-			deleted:               result.Deleted,
-			conflicts:             result.Conflicts,
-			autoResolved:          result.AutoResolved,
-			skippedConflicts:      result.SkippedConflicts,
-			skippedPendingDeletes: result.SkippedPendingDeletes,
-			warnings:              len(result.Warnings),
-		})
-		var firstErr error
-		if len(result.Errors) > 0 {
-			firstErr = result.Errors[0]
-		}
-		return syncFinishedMsg{summary: summary, err: firstErr, reload: true}
-	}
-}
-
 func (m Model) runSyncAccount(parent context.Context, accountID int64, name string) tea.Cmd {
 	return func() tea.Msg {
 		svc, err := m.newSyncService()
@@ -159,11 +125,67 @@ func (m Model) runSyncAccount(parent context.Context, accountID int64, name stri
 	}
 }
 
-func (m Model) finishSync(msg syncFinishedMsg) (Model, tea.Cmd) {
+// syncBusyText tells the user that a running operation holds the sync gate.
+const syncBusyText = "sync in progress — try again in a moment"
+
+// endSync ends the operation that holds the sync gate (m.syncing). Each path
+// that ends such an operation calls it, so no path can forget the account
+// sync that waits. The returned command asks for that sync. The queue keeps
+// the account until the sync starts, so a caller that starts a next step at
+// once loses nothing.
+//
+// After esc, the queued sync goes too. Its start would put the spinner back
+// on the screen that the user just left.
+func (m Model) endSync() (Model, tea.Cmd) {
 	m.syncing = false
-	m.statusToken++
-	cancelled := m.opCancelled
+	if m.opCancelled {
+		m.pendingAccountSync = syncTarget{}
+	}
 	m = m.endCancellableOp()
+	if m.pendingAccountSync.ID == 0 {
+		return m, nil
+	}
+	return m, func() tea.Msg { return queuedAccountSyncMsg{} }
+}
+
+// startAccountSync starts the sync of one account. While another operation
+// holds the sync gate, it queues the account, so two syncs never run at the
+// same time.
+func (m Model) startAccountSync(accountID int64, name string) (Model, tea.Cmd) {
+	if m.syncing {
+		m.pendingAccountSync = syncTarget{ID: accountID, Name: name}
+		return m, nil
+	}
+	if m.pendingAccountSync.ID == accountID {
+		m.pendingAccountSync = syncTarget{}
+	}
+	m.syncing = true
+	m.syncStatus = fmt.Sprintf("Syncing %s…", syncProgressLabel(name))
+	m, ctx := m.beginCancellableOp()
+	return m, tea.Batch(m.syncSpinner.Tick, m.runSyncAccount(ctx, accountID, name))
+}
+
+// startQueuedAccountSync starts the account sync that waits. An operation
+// that started in the meantime keeps the gate, and its end asks again. The
+// status line keeps the result of the operation that just ended, because
+// the user did not have the time to read it.
+func (m Model) startQueuedAccountSync() (Model, tea.Cmd) {
+	next := m.pendingAccountSync
+	if next.ID == 0 || m.syncing {
+		return m, nil
+	}
+	result := m.syncStatus
+	m, cmd := m.startAccountSync(next.ID, next.Name)
+	if result != "" {
+		m.syncStatus = result + " · " + m.syncStatus
+	}
+	return m, cmd
+}
+
+func (m Model) finishSync(msg syncFinishedMsg) (Model, tea.Cmd) {
+	cancelled := m.opCancelled
+	m, queued := m.endSync()
+	m.statusToken++
 	if cancelled {
 		// esc stopped the run. The error is the cancelled context, so it
 		// names nothing the user must act on.
@@ -180,7 +202,7 @@ func (m Model) finishSync(msg syncFinishedMsg) (Model, tea.Cmd) {
 	// Always reload calendars so the sidebar health marker reflects the
 	// just-attempted sync — including a failed run. Events only change on a
 	// successful pull, so reload those only then.
-	cmds := []tea.Cmd{m.expireStatusAfter(6*time.Second, m.statusToken), m.loadCalendars()}
+	cmds := []tea.Cmd{m.expireStatusAfter(6*time.Second, m.statusToken), m.loadCalendars(), queued}
 	if msg.reload {
 		cmds = append(cmds, m.loadEvents())
 	}
@@ -189,17 +211,6 @@ func (m Model) finishSync(msg syncFinishedMsg) (Model, tea.Cmd) {
 	m, notice := m.showTokenSaveNotice()
 	if notice != nil {
 		cmds = append(cmds, notice)
-	}
-	if m.pendingSyncCalendar.ID != 0 {
-		next := m.pendingSyncCalendar
-		m.pendingSyncCalendar = syncTarget{}
-		// A cancel drops the queued calendar too. Starting it would put the
-		// spinner back on the screen the user just escaped from.
-		if !cancelled {
-			cmds = append(cmds, func() tea.Msg {
-				return SyncCalendarRequestedMsg(next)
-			})
-		}
 	}
 	return m, tea.Batch(cmds...)
 }

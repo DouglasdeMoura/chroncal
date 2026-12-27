@@ -174,6 +174,12 @@ func (p pendingAction) isCalendarMove() bool {
 		p.kind == pendingActionCalendarMoveCollection
 }
 
+// moveRunning reports whether the armed action is a calendar move whose
+// discovery or migration runs now.
+func (p pendingAction) moveRunning() bool {
+	return p.isCalendarMove() && p.target.move != nil && p.target.move.running
+}
+
 type eventViewLoadedMsg struct {
 	event event.Event
 	err   error
@@ -242,11 +248,9 @@ type deferredPush struct {
 // SyncAllRequestedMsg asks the app to sync every connected calendar.
 type SyncAllRequestedMsg struct{}
 
-// SyncCalendarRequestedMsg asks the app to sync a single calendar.
-type SyncCalendarRequestedMsg struct {
-	ID   int64
-	Name string
-}
+// queuedAccountSyncMsg asks the app to start the account sync that waits in
+// Model.pendingAccountSync. endSync sends it.
+type queuedAccountSyncMsg struct{}
 
 // syncFinishedMsg is emitted when a manual sync run completes.
 type syncFinishedMsg struct {
@@ -555,11 +559,13 @@ type Model struct {
 	// in this session. The model holds it, not the shared *app.App,
 	// because commands read app.App from other goroutines.
 	plaintextOptedIn bool
-	// pendingSyncCalendar holds a calendar whose sync was requested while
-	// another sync was running (e.g. a re-auth completing mid-sync).
-	// syncFinishedMsg drains it so the post-reauth sync isn't lost and the
-	// sidebar ⚠ always clears. Zero ID means nothing queued.
-	pendingSyncCalendar syncTarget
+	// pendingAccountSync names the account whose sync waits for the end of
+	// the running operation. A re-authentication can end while a sync runs.
+	// endSync asks for the queued sync, and startQueuedAccountSync takes it.
+	pendingAccountSync syncTarget
+	// transferRunning is true while the iCal transfer dialog holds the sync
+	// gate. A close of the dialog then ends that operation only.
+	transferRunning bool
 
 	// pendingAccountManagementID and pendingDiscovery* above drain through
 	// their own lifecycles. They are not dialog wait state; see

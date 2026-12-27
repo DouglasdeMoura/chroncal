@@ -91,11 +91,18 @@ func (m Model) handleConfirmDialogResult(msg ConfirmDialogResultMsg) (tea.Model,
 	case pendingActionPlaintextOptIn:
 		return m.confirmPlaintextOptIn(act.target.retry)
 	case pendingActionAccountRemove:
+		if m.syncing {
+			// A sync started while the confirm was open.
+			return m, m.toast.Failed("Remove", syncBusyText)
+		}
 		m.calendarManagerOpen = false
 		m.syncing = true
 		m.syncStatus = "Removing account…"
 		return m, tea.Batch(m.syncSpinner.Tick, m.removeAccount(act.target.accountID, act.label))
 	case pendingActionAccountSelection:
+		if m.syncing {
+			return m, m.toast.Failed("Update", syncBusyText)
+		}
 		m.syncing = true
 		m.syncStatus = "Applying calendar changes…"
 		return m, tea.Batch(

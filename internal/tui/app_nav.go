@@ -175,18 +175,25 @@ func (m Model) armChoice(p pendingAction, d ChoiceDialogModel) Model {
 // point: the ctrl+c supersede and both cancel branches call it. The
 // superseded action can then never fire or reappear afterward.
 func (m Model) clearPending() Model {
-	// An in-flight calendar move keeps syncing=true with no dialog
-	// attached (discovery / migrate). Dropping the pending intent
-	// without clearing that flag leaves the spinner stuck: the
-	// matching finished message then ignores itself because pending
-	// is gone, and never reaches the syncing=false assignment.
-	if m.pending.isCalendarMove() && m.syncing {
-		m.syncing = false
-		m.syncStatus = ""
-	}
 	m.pending = pendingAction{}
 	m.choiceOpen = false
 	return m
+}
+
+// abandonPending drops the armed intent when the user leaves its flow: the
+// ctrl+c supersede and the close of the manager. A calendar move that runs
+// holds the sync gate with no dialog on the screen. Its finished message
+// then finds no intent and does nothing, so this function ends the
+// operation. A sync that is not part of the move keeps the gate.
+func (m Model) abandonPending() (Model, tea.Cmd) {
+	running := m.pending.moveRunning()
+	m = m.clearPending()
+	if !running {
+		return m, nil
+	}
+	m, queued := m.endSync()
+	m.syncStatus = ""
+	return m, queued
 }
 
 // openQuitConfirm builds and opens the quit-confirm dialog. Shared by the
@@ -220,8 +227,8 @@ func (m Model) interceptGlobalKeys(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		// keystroke fall through to confirmDialog.Update (which ignores
 		// it). Clear the abandoned confirm's pending state. That keeps the
 		// destructive action from a later fire.
-		m = m.clearPending()
-		return m.openQuitConfirm(), nil, true
+		m, queued := m.abandonPending()
+		return m.openQuitConfirm(), queued, true
 	}
 	// esc stops a running sync or account discovery. The spinner gates the
 	// calendar list and the account manager, so without this key the user

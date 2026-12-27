@@ -21,6 +21,9 @@ type calendarMoveState struct {
 	account     account.Account
 	discovery   account.Discovery
 	collections []account.DiscoveredCalendar
+	// running is true while the discovery or the migration of the move holds
+	// the sync gate. It is false while a choice dialog waits for the user.
+	running bool
 }
 
 type calendarMoveDiscoveryReadyMsg struct {
@@ -100,13 +103,15 @@ func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (M
 		pending.account.ID != msg.state.account.ID {
 		return m, nil
 	}
-	m.syncing = false
+	m, queued := m.endSync()
+	m.syncStatus = ""
 	state := msg.state
+	state.running = false
 	if msg.err != nil {
 		m = m.clearPending()
 		m.statusToken++
 		m.syncStatus = "Couldn't load destination calendars: " + msg.err.Error()
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
 	collections := make([]account.DiscoveredCalendar, 0, len(msg.discovery.Calendars))
 	for _, remote := range msg.discovery.Calendars {
@@ -118,7 +123,7 @@ func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (M
 	}
 	if len(collections) == 0 {
 		m = m.clearPending()
-		return m, m.toast.Failed("Move", "this account has no writable calendar collections")
+		return m, tea.Batch(queued, m.toast.Failed("Move", "this account has no writable calendar collections"))
 	}
 	slices.SortFunc(collections, func(a, b account.DiscoveredCalendar) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
@@ -140,7 +145,7 @@ func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (M
 		NewChoiceDialogModel(
 			fmt.Sprintf("Move %q into which calendar?", state.sourceName), m.theme, labels...,
 		),
-	), nil
+	), queued
 }
 
 func (m Model) migrateCalendarMove(pending calendarMoveState, path string) tea.Cmd {
@@ -159,23 +164,17 @@ func (m Model) finishCalendarMove(msg calendarMoveFinishedMsg) (Model, tea.Cmd) 
 		pending.account.ID != msg.account.ID {
 		return m, nil
 	}
-	m.syncing = false
+	m, queued := m.endSync()
 	m = m.clearPending()
 	if msg.err != nil {
 		m.statusToken++
 		m.syncStatus = "Couldn't move calendar: " + msg.err.Error()
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
 	m.calendarManagerOpen = false
-	m.syncing = true
+	m, upload := m.startAccountSync(msg.account.ID, msg.account.DisplayName)
 	m.syncStatus = "Uploading moved calendar to " + textsafe.Display(msg.account.DisplayName) + "…"
-	m, ctx := m.beginCancellableOp()
-	return m, tea.Batch(
-		m.syncSpinner.Tick,
-		m.loadCalendars(),
-		m.loadEvents(),
-		m.runSyncAccount(ctx, msg.account.ID, msg.account.DisplayName),
-	)
+	return m, tea.Batch(queued, upload, m.loadCalendars(), m.loadEvents())
 }
 
 // calendarMoveChoice resolves one step of the calendar move flow. act is
@@ -183,12 +182,17 @@ func (m Model) finishCalendarMove(msg calendarMoveFinishedMsg) (Model, tea.Cmd) 
 // the pending state; the working state rides in the dispatched message.
 func (m Model) calendarMoveChoice(act pendingAction, choice int) (tea.Model, tea.Cmd) {
 	move := act.target.move
+	if m.syncing {
+		// A sync started while the choice dialog was open.
+		return m, m.toast.Failed("Move", syncBusyText)
+	}
 	switch act.kind {
 	case pendingActionCalendarMoveAccount:
 		if move == nil || choice < 0 || choice >= len(move.accounts) {
 			return m, nil
 		}
 		move.account = move.accounts[choice]
+		move.running = true
 		m.syncing = true
 		m.syncStatus = "Loading calendars for " + textsafe.Display(move.account.DisplayName) + "…"
 		// Keep the move armed while discovery runs so a cancelled or
@@ -205,6 +209,7 @@ func (m Model) calendarMoveChoice(act pendingAction, choice int) (tea.Model, tea
 		if move == nil || choice < 0 || choice >= len(move.collections) {
 			return m, nil
 		}
+		move.running = true
 		state := *move
 		m.syncing = true
 		m.syncStatus = "Moving " + textsafe.Display(move.sourceName) + "…"

@@ -178,6 +178,15 @@ If you pass a nil `*slog.Logger` to `maintenance.NewPurger` or `sync.NewEngine`,
 
 The TUI background purge loop writes logs to the state-dir file `$XDG_STATE_HOME/chroncal/chroncal.log`. The call is `purgeLogger()` in `cmd/chroncal/main.go`. The path comes from `config.LogFilePath()`. Send other TUI background jobs that need durable logs to that file. CLI commands that need visible logs pass an explicit stderr logger (see `sync run`).
 
+### TUI sync gate
+
+`Model.syncing` is the sync gate. One operation at a time holds it: a sync, an account operation, a calendar move, or an iCal transfer. These rules apply:
+
+- A new operation checks the gate before it starts. It tells the user when the gate is closed.
+- Each path that ends an operation calls `endSync` and returns its command. Do not set `m.syncing = false` in another place.
+- An account sync starts through `startAccountSync`. While the gate is closed, that function queues the account in `pendingAccountSync`.
+- A message of an operation that no longer holds the gate does nothing.
+
 ### TUI Buttons
 
 There are exactly two variants: `Button` (neutral default) and `ButtonDanger` (destructive). There is no Primary, no Secondary, and no Ghost.

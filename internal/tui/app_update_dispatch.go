@@ -261,9 +261,8 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case CalendarTransferClosedMsg:
 		m.calendarTransferGeneration++
-		m.syncing = false
 		m.calendarManager = m.calendarManager.CloseTransfer()
-		return m, nil
+		return m.endTransfer()
 
 	case CalendarImportPreviewRequestedMsg:
 		return m.handleCalendarImportPreviewRequested(msg)
@@ -341,9 +340,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case syncCalendarFinishedMsg:
 		return m.handleSyncCalendarFinished(msg)
-
-	case SyncCalendarRequestedMsg:
-		return m.handleSyncCalendarRequested(msg)
 
 	case spinner.TickMsg:
 		return m.handleTick(msg)
