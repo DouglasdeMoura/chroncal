@@ -9,6 +9,27 @@ import (
 	"context"
 )
 
+const countDeletedJournalOverridesOfOtherDeletes = `-- name: CountDeletedJournalOverridesOfOtherDeletes :one
+SELECT COUNT(*) FROM journals
+WHERE uid = ? AND recurrence_id != '' AND deleted_at IS NOT NULL
+  AND (delete_token = 0 OR delete_token != ?)
+`
+
+type CountDeletedJournalOverridesOfOtherDeletesParams struct {
+	Uid         string
+	DeleteToken int64
+}
+
+// Count the overrides of one UID in the trash that the delete of the master
+// with the token did not hide. A token 0 is from before migration 064, so it
+// names no delete.
+func (q *Queries) CountDeletedJournalOverridesOfOtherDeletes(ctx context.Context, arg CountDeletedJournalOverridesOfOtherDeletesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDeletedJournalOverridesOfOtherDeletes, arg.Uid, arg.DeleteToken)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countJournalIdentitiesByCalendar = `-- name: CountJournalIdentitiesByCalendar :one
 SELECT COUNT(DISTINCT uid) FROM journals WHERE calendar_id = ? AND uid != '' AND deleted_at IS NULL
 `

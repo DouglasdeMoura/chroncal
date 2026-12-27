@@ -105,6 +105,9 @@ func writeSyncConflictLine(w io.Writer, conflict syncPkg.Conflict) {
 	if conflict.MoveSourceCalendarID != 0 {
 		moved = fmt.Sprintf("  moved-from-calendar=%d  move=%s", conflict.MoveSourceCalendarID, safeText(conflict.MoveState))
 	}
+	if conflict.ServerUnread != "" {
+		moved += fmt.Sprintf("  server-unread=%q", safeText(conflict.ServerUnread))
+	}
 	if conflict.Resolution != "" {
 		fmt.Fprintf(w, "  #%d  type=%s  uid=%s  detected=%s  resolved=%s  resolution=%s%s\n",
 			conflict.ID,

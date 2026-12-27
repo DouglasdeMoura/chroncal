@@ -37,13 +37,6 @@ func (s *Service) RestoreByID(ctx context.Context, id int64) error {
 		return err
 	}
 
-	if r.RecurrenceID == "" {
-		if err := s.q.RestoreJournal(ctx, id); err != nil {
-			return fmt.Errorf("restore journal: %w", err)
-		}
-		return s.reconcileSyncAfterRestore(ctx, r.CalendarID, r.Uid)
-	}
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
@@ -51,17 +44,27 @@ func (s *Service) RestoreByID(ctx context.Context, id int64) error {
 	defer tx.Rollback()
 	qtx := s.q.WithTx(tx)
 
+	master, err := masterIncludingDeleted(ctx, qtx, r.Uid)
+	if err != nil {
+		return err
+	}
+	// An override that comes back beside a live master changes the series.
+	// With the token of the master, the row belongs to the series delete that
+	// a restore of the master undid, so its restore completes that undo.
+	edited := r.RecurrenceID != "" && master.DeletedAt == nil &&
+		(r.DeleteToken == 0 || r.DeleteToken != master.DeleteToken)
 	if err := qtx.RestoreJournal(ctx, id); err != nil {
 		return fmt.Errorf("restore journal: %w", err)
 	}
-	if err := clearMasterEXDATE(ctx, qtx, r.Uid, r.RecurrenceID); err != nil {
+	if r.RecurrenceID != "" {
+		if err := clearMasterEXDATE(ctx, qtx, r.Uid, r.RecurrenceID); err != nil {
+			return err
+		}
+	}
+	if err := reconcileSyncAfterRestore(ctx, qtx, r.CalendarID, r.Uid, master.Exdates, edited); err != nil {
 		return err
 	}
-
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	return s.reconcileSyncAfterRestore(ctx, r.CalendarID, r.Uid)
+	return tx.Commit()
 }
 
 // clearMasterEXDATE reverses the EXDATE an instance-delete added for
@@ -128,19 +131,12 @@ func (s *Service) RestoreByUID(ctx context.Context, uid string) error {
 		return err
 	}
 
-	master, err := s.q.GetJournalByUIDIncludingDeleted(ctx, uid)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("get master: %w", err)
-	}
-	n, restoreErr := s.restoreByUIDClearingExdates(ctx, uid)
-	if restoreErr != nil {
-		return restoreErr
+	n, err := s.restoreByUIDClearingExdates(ctx, uid)
+	if err != nil {
+		return err
 	}
 	if n == 0 {
 		return ErrNotDeleted
-	}
-	if err == nil {
-		return s.reconcileSyncAfterRestore(ctx, master.CalendarID, uid)
 	}
 	return nil
 }
@@ -173,6 +169,8 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 	}
 	var recurrenceIDs []string
 	var n int64
+	// See RestoreByID for the rule.
+	edited := false
 	if token := master.DeleteToken; found && master.DeletedAt != nil && token != 0 {
 		recurrenceIDs, err = qtx.ListDeletedJournalOverrideRecurrenceIDsSinceDeleteToken(ctx, storage.ListDeletedJournalOverrideRecurrenceIDsSinceDeleteTokenParams{Uid: uid, DeleteToken: token})
 		if err != nil {
@@ -184,6 +182,13 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 		if err != nil {
 			return 0, fmt.Errorf("list deleted override recurrence ids: %w", err)
 		}
+		if found && master.DeletedAt == nil {
+			others, err := qtx.CountDeletedJournalOverridesOfOtherDeletes(ctx, storage.CountDeletedJournalOverridesOfOtherDeletesParams{Uid: uid, DeleteToken: master.DeleteToken})
+			if err != nil {
+				return 0, fmt.Errorf("count the deleted overrides: %w", err)
+			}
+			edited = others > 0
+		}
 		n, err = qtx.RestoreJournalsByUID(ctx, uid)
 	}
 	if err != nil {
@@ -191,6 +196,11 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 	}
 	for _, recurrenceID := range recurrenceIDs {
 		if err := clearMasterEXDATE(ctx, qtx, uid, recurrenceID); err != nil {
+			return 0, err
+		}
+	}
+	if found && n > 0 {
+		if err := reconcileSyncAfterRestore(ctx, qtx, master.CalendarID, uid, master.Exdates, edited); err != nil {
 			return 0, err
 		}
 	}
@@ -260,16 +270,28 @@ func (s *Service) PurgeByID(ctx context.Context, id int64) error {
 }
 
 // reconcileSyncAfterRestore clears any tombstone queued for this UID and
-// marks the resource dirty. The next push then re-CREATEs it on the server
-// if the sync_resource was already swept out.
-func (s *Service) reconcileSyncAfterRestore(ctx context.Context, calendarID int64, uid string) error {
-	if err := storage.ClearTombstonesOfUIDInTx(ctx, s.db, s.q, calendarID, uid); err != nil {
-		return fmt.Errorf("clear tombstone after restore: %w", err)
+// marks the resource dirty, in the transaction of the restore. The next push
+// then re-CREATEs it on the server if the sync_resource was already swept
+// out. exdates is the EXDATE list of the master before the restore, and
+// edited reports an override that came back beside a live master. Each change
+// is an edit of the series: see storage.ReconcileAfterRestore for the restore
+// of a partial item.
+func reconcileSyncAfterRestore(ctx context.Context, qtx *storage.Queries, calendarID int64, uid string, exdates *string, edited bool) error {
+	after, err := masterIncludingDeleted(ctx, qtx, uid)
+	if err != nil {
+		return err
 	}
-	if err := storage.MarkResourceDirty(ctx, s.db, calendarID, uid, "journal"); err != nil {
-		return fmt.Errorf("mark resource dirty after restore: %w", err)
+	return qtx.ReconcileAfterRestore(ctx, calendarID, uid, "journal", edited || storage.NullableToString(after.Exdates) != storage.NullableToString(exdates))
+}
+
+// masterIncludingDeleted returns the master of uid, live or in the trash, or
+// a zero row when no master exists.
+func masterIncludingDeleted(ctx context.Context, qtx *storage.Queries, uid string) (storage.Journal, error) {
+	master, err := qtx.GetJournalByUIDIncludingDeleted(ctx, uid)
+	if _, err := storage.Found(err); err != nil {
+		return storage.Journal{}, fmt.Errorf("get master: %w", err)
 	}
-	return nil
+	return master, nil
 }
 
 // ErrHasOverrides is returned when a delete targets a recurring master

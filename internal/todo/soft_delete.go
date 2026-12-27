@@ -40,14 +40,6 @@ func (s *Service) RestoreByID(ctx context.Context, id int64) error {
 		return err
 	}
 
-	// Standalone or master: just un-hide. No EXDATE to reverse.
-	if r.RecurrenceID == "" {
-		if err := s.q.RestoreTodo(ctx, id); err != nil {
-			return fmt.Errorf("restore todo: %w", err)
-		}
-		return s.reconcileSyncAfterRestore(ctx, r.CalendarID, r.Uid)
-	}
-
 	// Override: restore the row AND drop its EXDATE entry from the master
 	// so expansion surfaces the occurrence again. Both changes must land
 	// together. Otherwise the row is visible-but-excluded.
@@ -58,17 +50,27 @@ func (s *Service) RestoreByID(ctx context.Context, id int64) error {
 	defer tx.Rollback()
 	qtx := s.q.WithTx(tx)
 
+	master, err := masterIncludingDeleted(ctx, qtx, r.Uid)
+	if err != nil {
+		return err
+	}
+	// An override that comes back beside a live master changes the series.
+	// With the token of the master, the row belongs to the series delete that
+	// a restore of the master undid, so its restore completes that undo.
+	edited := r.RecurrenceID != "" && master.DeletedAt == nil &&
+		(r.DeleteToken == 0 || r.DeleteToken != master.DeleteToken)
 	if err := qtx.RestoreTodo(ctx, id); err != nil {
 		return fmt.Errorf("restore todo: %w", err)
 	}
-	if err := clearMasterEXDATE(ctx, qtx, r.Uid, r.RecurrenceID); err != nil {
+	if r.RecurrenceID != "" {
+		if err := clearMasterEXDATE(ctx, qtx, r.Uid, r.RecurrenceID); err != nil {
+			return err
+		}
+	}
+	if err := reconcileSyncAfterRestore(ctx, qtx, r.CalendarID, r.Uid, master.Exdates, edited); err != nil {
 		return err
 	}
-
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	return s.reconcileSyncAfterRestore(ctx, r.CalendarID, r.Uid)
+	return tx.Commit()
 }
 
 // clearMasterEXDATE reverses the EXDATE an instance-delete added for
@@ -123,22 +125,15 @@ func clearMasterEXDATE(ctx context.Context, qtx *storage.Queries, uid, recurrenc
 // Returns ErrNotDeleted when the UID matches no soft-deleted rows. Callers
 // can then report "not found" instead of a false success.
 func (s *Service) RestoreByUID(ctx context.Context, uid string) error {
-	master, err := s.q.GetTodoByUIDIncludingDeleted(ctx, uid)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("get master: %w", err)
-	}
 	if err := s.ensureSeriesWritable(ctx, uid); err != nil {
 		return err
 	}
-	n, restoreErr := s.restoreByUIDClearingExdates(ctx, uid)
-	if restoreErr != nil {
-		return restoreErr
+	n, err := s.restoreByUIDClearingExdates(ctx, uid)
+	if err != nil {
+		return err
 	}
 	if n == 0 {
 		return ErrNotDeleted
-	}
-	if err == nil {
-		return s.reconcileSyncAfterRestore(ctx, master.CalendarID, uid)
 	}
 	return nil
 }
@@ -171,6 +166,8 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 	}
 	var recurrenceIDs []string
 	var n int64
+	// See RestoreByID for the rule.
+	edited := false
 	if token := master.DeleteToken; found && master.DeletedAt != nil && token != 0 {
 		recurrenceIDs, err = qtx.ListDeletedTodoOverrideRecurrenceIDsSinceDeleteToken(ctx, storage.ListDeletedTodoOverrideRecurrenceIDsSinceDeleteTokenParams{Uid: uid, DeleteToken: token})
 		if err != nil {
@@ -182,6 +179,13 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 		if err != nil {
 			return 0, fmt.Errorf("list deleted override recurrence ids: %w", err)
 		}
+		if found && master.DeletedAt == nil {
+			others, err := qtx.CountDeletedTodoOverridesOfOtherDeletes(ctx, storage.CountDeletedTodoOverridesOfOtherDeletesParams{Uid: uid, DeleteToken: master.DeleteToken})
+			if err != nil {
+				return 0, fmt.Errorf("count the deleted overrides: %w", err)
+			}
+			edited = others > 0
+		}
 		n, err = qtx.RestoreTodosByUID(ctx, uid)
 	}
 	if err != nil {
@@ -189,6 +193,11 @@ func (s *Service) restoreByUIDClearingExdates(ctx context.Context, uid string) (
 	}
 	for _, recurrenceID := range recurrenceIDs {
 		if err := clearMasterEXDATE(ctx, qtx, uid, recurrenceID); err != nil {
+			return 0, err
+		}
+	}
+	if found && n > 0 {
+		if err := reconcileSyncAfterRestore(ctx, qtx, master.CalendarID, uid, master.Exdates, edited); err != nil {
 			return 0, err
 		}
 	}
@@ -258,16 +267,28 @@ func (s *Service) PurgeByID(ctx context.Context, id int64) error {
 }
 
 // reconcileSyncAfterRestore clears any tombstone queued for this UID and
-// marks the resource dirty. The next push then re-CREATEs it on the server
-// if the sync_resource was already swept out.
-func (s *Service) reconcileSyncAfterRestore(ctx context.Context, calendarID int64, uid string) error {
-	if err := storage.ClearTombstonesOfUIDInTx(ctx, s.db, s.q, calendarID, uid); err != nil {
-		return fmt.Errorf("clear tombstone after restore: %w", err)
+// marks the resource dirty, in the transaction of the restore. The next push
+// then re-CREATEs it on the server if the sync_resource was already swept
+// out. exdates is the EXDATE list of the master before the restore, and
+// edited reports an override that came back beside a live master. Each change
+// is an edit of the series: see storage.ReconcileAfterRestore for the restore
+// of a partial item.
+func reconcileSyncAfterRestore(ctx context.Context, qtx *storage.Queries, calendarID int64, uid string, exdates *string, edited bool) error {
+	after, err := masterIncludingDeleted(ctx, qtx, uid)
+	if err != nil {
+		return err
 	}
-	if err := storage.MarkResourceDirty(ctx, s.db, calendarID, uid, "todo"); err != nil {
-		return fmt.Errorf("mark resource dirty after restore: %w", err)
+	return qtx.ReconcileAfterRestore(ctx, calendarID, uid, "todo", edited || storage.NullableToString(after.Exdates) != storage.NullableToString(exdates))
+}
+
+// masterIncludingDeleted returns the master of uid, live or in the trash, or
+// a zero row when no master exists.
+func masterIncludingDeleted(ctx context.Context, qtx *storage.Queries, uid string) (storage.Todo, error) {
+	master, err := qtx.GetTodoByUIDIncludingDeleted(ctx, uid)
+	if _, err := storage.Found(err); err != nil {
+		return storage.Todo{}, fmt.Errorf("get master: %w", err)
 	}
-	return nil
+	return master, nil
 }
 
 // ErrHasOverrides is returned when a delete targets a recurring master

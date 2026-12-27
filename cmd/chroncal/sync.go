@@ -407,6 +407,9 @@ func renderSyncConflicts(cmd *cobra.Command, conflicts []syncPkg.Conflict, resol
 				item["move_source_calendar_id"] = nil
 				item["move_state"] = nil
 			}
+			// server_unread names the part of the server version that chroncal
+			// cannot read. A local pick deletes it.
+			item["server_unread"] = c.ServerUnread
 			items = append(items, item)
 		}
 		return printOutput(w, items)

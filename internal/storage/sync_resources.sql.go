@@ -10,7 +10,7 @@ import (
 )
 
 const clearHrefOfGoneSource = `-- name: ClearHrefOfGoneSource :exec
-UPDATE sync_resources SET remote_url = '', etag = '', dirty = 1, rev = rev + 1
+UPDATE sync_resources SET remote_url = '', etag = '', import_state = 0, import_problem = '', dirty = 1, rev = rev + 1
 WHERE sync_resources.calendar_id = ?1 AND sync_resources.uid = ?2
   AND EXISTS (
     SELECT 1 FROM tombstones t
@@ -174,7 +174,7 @@ func (q *Queries) ClearSyncResourceDirtyIfRev(ctx context.Context, arg ClearSync
 }
 
 const clearSyncResourceHref = `-- name: ClearSyncResourceHref :exec
-UPDATE sync_resources SET remote_url = '', etag = ''
+UPDATE sync_resources SET remote_url = '', etag = '', import_state = 0, import_problem = ''
 WHERE calendar_id = ?1 AND uid = ?2
 `
 
@@ -210,7 +210,7 @@ func (q *Queries) ClearSyncResourcePushFailure(ctx context.Context, arg ClearSyn
 }
 
 const clearSyncResourceRemote = `-- name: ClearSyncResourceRemote :exec
-UPDATE sync_resources SET remote_url = '', etag = '', dirty = 1, rev = rev + 1
+UPDATE sync_resources SET remote_url = '', etag = '', import_state = 0, import_problem = '', dirty = 1, rev = rev + 1
 WHERE calendar_id = ?1 AND uid = ?2
 `
 
@@ -481,7 +481,7 @@ func (q *Queries) DeleteUnpushedSyncResource(ctx context.Context, arg DeleteUnpu
 
 const detachSyncResourcesByCalendar = `-- name: DetachSyncResourcesByCalendar :exec
 UPDATE sync_resources
-SET remote_url = '', etag = '', dirty = 1, rev = rev + 1
+SET remote_url = '', etag = '', import_state = 0, import_problem = '', dirty = 1, rev = rev + 1
 WHERE calendar_id = ?
 `
 
@@ -544,7 +544,7 @@ func (q *Queries) FinalizePushedResource(ctx context.Context, arg FinalizePushed
 }
 
 const forgetGoneServerObject = `-- name: ForgetGoneServerObject :execrows
-UPDATE sync_resources SET remote_url = '', etag = ''
+UPDATE sync_resources SET remote_url = '', etag = '', import_state = 0, import_problem = ''
 WHERE calendar_id = ?1 AND uid = ?2
   AND remote_url = ?3 AND remote_url != '' AND dirty = 1
 `
@@ -567,8 +567,43 @@ func (q *Queries) ForgetGoneServerObject(ctx context.Context, arg ForgetGoneServ
 	return result.RowsAffected()
 }
 
+const getSyncMarkState = `-- name: GetSyncMarkState :one
+SELECT c.account_id, c.relink_pending,
+  CAST(COALESCE(r.import_state, 0) AS INTEGER) AS import_state,
+  CAST(COALESCE(r.import_problem, '') AS TEXT) AS import_problem
+FROM calendars c
+LEFT JOIN sync_resources r ON r.calendar_id = c.id AND r.uid = ?1
+WHERE c.id = ?2
+`
+
+type GetSyncMarkStateParams struct {
+	Uid        string
+	CalendarID int64
+}
+
+type GetSyncMarkStateRow struct {
+	AccountID     *int64
+	RelinkPending int64
+	ImportState   int64
+	ImportProblem string
+}
+
+// The columns that a dirty mark reads: the link of the calendar and the
+// import state of the sync row of the UID.
+func (q *Queries) GetSyncMarkState(ctx context.Context, arg GetSyncMarkStateParams) (GetSyncMarkStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getSyncMarkState, arg.Uid, arg.CalendarID)
+	var i GetSyncMarkStateRow
+	err := row.Scan(
+		&i.AccountID,
+		&i.RelinkPending,
+		&i.ImportState,
+		&i.ImportProblem,
+	)
+	return i, err
+}
+
 const getSyncResource = `-- name: GetSyncResource :one
-SELECT id, calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy, rev, push_fail_count, last_push_error, wait_kind, wait_holder_calendar_id FROM sync_resources WHERE calendar_id = ? AND uid = ?
+SELECT id, calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy, rev, push_fail_count, last_push_error, wait_kind, wait_holder_calendar_id, import_state, import_problem FROM sync_resources WHERE calendar_id = ? AND uid = ?
 `
 
 type GetSyncResourceParams struct {
@@ -593,6 +628,8 @@ func (q *Queries) GetSyncResource(ctx context.Context, arg GetSyncResourceParams
 		&i.LastPushError,
 		&i.WaitKind,
 		&i.WaitHolderCalendarID,
+		&i.ImportState,
+		&i.ImportProblem,
 	)
 	return i, err
 }
@@ -758,7 +795,7 @@ func (q *Queries) ListCalendarsOfTombstonesMovedToForUID(ctx context.Context, ar
 }
 
 const listDirtySyncResources = `-- name: ListDirtySyncResources :many
-SELECT id, calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy, rev, push_fail_count, last_push_error, wait_kind, wait_holder_calendar_id FROM sync_resources WHERE calendar_id = ? AND dirty = 1 ORDER BY id
+SELECT id, calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy, rev, push_fail_count, last_push_error, wait_kind, wait_holder_calendar_id, import_state, import_problem FROM sync_resources WHERE calendar_id = ? AND dirty = 1 ORDER BY id
 `
 
 func (q *Queries) ListDirtySyncResources(ctx context.Context, calendarID int64) ([]SyncResource, error) {
@@ -784,6 +821,8 @@ func (q *Queries) ListDirtySyncResources(ctx context.Context, calendarID int64) 
 			&i.LastPushError,
 			&i.WaitKind,
 			&i.WaitHolderCalendarID,
+			&i.ImportState,
+			&i.ImportProblem,
 		); err != nil {
 			return nil, err
 		}
@@ -800,7 +839,7 @@ func (q *Queries) ListDirtySyncResources(ctx context.Context, calendarID int64) 
 
 const listDirtySyncResourcesWithConflicts = `-- name: ListDirtySyncResourcesWithConflicts :many
 SELECT
-    sr.id, sr.calendar_id, sr.uid, sr.owner_type, sr.remote_url, sr.etag, sr.dirty, sr.sync_strategy, sr.rev, sr.push_fail_count, sr.last_push_error, sr.wait_kind, sr.wait_holder_calendar_id,
+    sr.id, sr.calendar_id, sr.uid, sr.owner_type, sr.remote_url, sr.etag, sr.dirty, sr.sync_strategy, sr.rev, sr.push_fail_count, sr.last_push_error, sr.wait_kind, sr.wait_holder_calendar_id, sr.import_state, sr.import_problem,
     CAST(sc.id IS NOT NULL AS INTEGER) AS has_open_conflict,
     sc.move_source_calendar_id AS open_move_source
 FROM sync_resources sr
@@ -843,6 +882,8 @@ func (q *Queries) ListDirtySyncResourcesWithConflicts(ctx context.Context, calen
 			&i.SyncResource.LastPushError,
 			&i.SyncResource.WaitKind,
 			&i.SyncResource.WaitHolderCalendarID,
+			&i.SyncResource.ImportState,
+			&i.SyncResource.ImportProblem,
 			&i.HasOpenConflict,
 			&i.OpenMoveSource,
 		); err != nil {
@@ -1159,7 +1200,7 @@ func (q *Queries) ListSyncResourcePushFailures(ctx context.Context, calendarID i
 }
 
 const listSyncResourcesByCalendar = `-- name: ListSyncResourcesByCalendar :many
-SELECT id, calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy, rev, push_fail_count, last_push_error, wait_kind, wait_holder_calendar_id FROM sync_resources WHERE calendar_id = ? ORDER BY id
+SELECT id, calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy, rev, push_fail_count, last_push_error, wait_kind, wait_holder_calendar_id, import_state, import_problem FROM sync_resources WHERE calendar_id = ? ORDER BY id
 `
 
 func (q *Queries) ListSyncResourcesByCalendar(ctx context.Context, calendarID int64) ([]SyncResource, error) {
@@ -1185,6 +1226,8 @@ func (q *Queries) ListSyncResourcesByCalendar(ctx context.Context, calendarID in
 			&i.LastPushError,
 			&i.WaitKind,
 			&i.WaitHolderCalendarID,
+			&i.ImportState,
+			&i.ImportProblem,
 		); err != nil {
 			return nil, err
 		}
@@ -1573,6 +1616,29 @@ func (q *Queries) SetSyncResourceEtag(ctx context.Context, arg SetSyncResourceEt
 	return err
 }
 
+const setSyncResourceImportState = `-- name: SetSyncResourceImportState :exec
+UPDATE sync_resources SET import_state = ?, import_problem = ? WHERE calendar_id = ? AND uid = ?
+`
+
+type SetSyncResourceImportStateParams struct {
+	ImportState   int64
+	ImportProblem string
+	CalendarID    int64
+	Uid           string
+}
+
+// Store whether the local rows hold the whole server object (migration 069,
+// issue #1022).
+func (q *Queries) SetSyncResourceImportState(ctx context.Context, arg SetSyncResourceImportStateParams) error {
+	_, err := q.db.ExecContext(ctx, setSyncResourceImportState,
+		arg.ImportState,
+		arg.ImportProblem,
+		arg.CalendarID,
+		arg.Uid,
+	)
+	return err
+}
+
 const setSyncResourceWait = `-- name: SetSyncResourceWait :exec
 UPDATE sync_resources
 SET wait_kind = ?1, wait_holder_calendar_id = ?2
@@ -1687,23 +1753,27 @@ func (q *Queries) UpsertDirtySyncResourceOfCalendar(ctx context.Context, arg Ups
 }
 
 const upsertSyncResource = `-- name: UpsertSyncResource :exec
-INSERT INTO sync_resources (calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sync_resources (calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy, import_state, import_problem)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(calendar_id, uid) DO UPDATE SET
     remote_url = excluded.remote_url,
     etag = excluded.etag,
     dirty = MAX(sync_resources.dirty, excluded.dirty),
-    sync_strategy = excluded.sync_strategy
+    sync_strategy = excluded.sync_strategy,
+    import_state = excluded.import_state,
+    import_problem = excluded.import_problem
 `
 
 type UpsertSyncResourceParams struct {
-	CalendarID   int64
-	Uid          string
-	OwnerType    string
-	RemoteUrl    string
-	Etag         string
-	Dirty        int64
-	SyncStrategy string
+	CalendarID    int64
+	Uid           string
+	OwnerType     string
+	RemoteUrl     string
+	Etag          string
+	Dirty         int64
+	SyncStrategy  string
+	ImportState   int64
+	ImportProblem string
 }
 
 func (q *Queries) UpsertSyncResource(ctx context.Context, arg UpsertSyncResourceParams) error {
@@ -1715,6 +1785,8 @@ func (q *Queries) UpsertSyncResource(ctx context.Context, arg UpsertSyncResource
 		arg.Etag,
 		arg.Dirty,
 		arg.SyncStrategy,
+		arg.ImportState,
+		arg.ImportProblem,
 	)
 	return err
 }

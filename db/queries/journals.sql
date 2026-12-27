@@ -151,6 +151,14 @@ SELECT recurrence_id FROM journals
 WHERE uid = ? AND recurrence_id != '' AND deleted_at IS NOT NULL AND delete_token >= ?
 ORDER BY recurrence_id;
 
+-- name: CountDeletedJournalOverridesOfOtherDeletes :one
+-- Count the overrides of one UID in the trash that the delete of the master
+-- with the token did not hide. A token 0 is from before migration 064, so it
+-- names no delete.
+SELECT COUNT(*) FROM journals
+WHERE uid = ? AND recurrence_id != '' AND deleted_at IS NOT NULL
+  AND (delete_token = 0 OR delete_token != ?);
+
 -- name: RestoreJournalsByUID :execrows
 UPDATE journals SET
     deleted_at = NULL,

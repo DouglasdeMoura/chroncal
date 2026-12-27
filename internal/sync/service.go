@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/auth"
 	"github.com/douglasdemoura/chroncal/internal/calendar"
 	"github.com/douglasdemoura/chroncal/internal/event"
+	icalPkg "github.com/douglasdemoura/chroncal/internal/ical"
 	"github.com/douglasdemoura/chroncal/internal/journal"
 	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/todo"
@@ -335,6 +337,9 @@ type Conflict struct {
 	// MoveStateOpen and the other constants). It is empty for an edit
 	// conflict.
 	MoveState string
+	// ServerUnread tells what chroncal cannot read in the server version, or
+	// "" when it reads all of it. A local pick deletes that part.
+	ServerUnread string
 }
 
 // ListConflicts returns all unresolved sync conflicts.
@@ -385,7 +390,28 @@ func conflictFromRow(r storage.SyncConflict) Conflict {
 		c.MoveSourceCalendarID = *r.MoveSourceCalendarID
 	}
 	c.MoveState = r.MoveState
+	c.ServerUnread = serverUnread(r)
 	return c
+}
+
+// serverUnread is Conflict.ServerUnread for the row r.
+func serverUnread(r storage.SyncConflict) string {
+	return icalPkg.UnreadPartOfText(r.ServerIcal)
+}
+
+// localPickLoss returns the warning of a local pick on c when it deletes a
+// part of the server version that chroncal cannot read (issue #1022). row is
+// the sync row of the server object before the pick. It can know a newer
+// version than the record.
+func localPickLoss(c storage.SyncConflict, row storage.SyncResource) []ImportWarning {
+	unread := cmp.Or(serverUnread(c), row.ImportProblem)
+	if unread == "" {
+		return nil
+	}
+	return []ImportWarning{{
+		UID:     c.Uid,
+		Message: "the server version has a part that chroncal cannot read (" + unread + "); the next sync replaces the server version and deletes that part",
+	}}
 }
 
 // resolveConflictAfterRevCapture, when non-nil, runs inside ResolveConflict's
@@ -411,7 +437,9 @@ type ResolveResult struct {
 
 // ResolveConflictOutcome is ResolveConflict with the outcome of the pick.
 func (s *Service) ResolveConflictOutcome(ctx context.Context, conflictID int64, pick string) (ResolveResult, error) {
-	res, err := s.resolveConflict(ctx, conflictID, pick)
+	// The pick is an explicit choice of the user, so the lock of a partial
+	// item does not apply.
+	res, err := s.resolveConflict(storage.WithServerWrite(ctx), conflictID, pick)
 	return ResolveResult{Warnings: res.Warnings, MoveFinished: res.Finished, UID: res.UID, Note: res.Note}, err
 }
 
@@ -547,7 +575,7 @@ func (s *Service) resolveConflict(ctx context.Context, conflictID int64, pick st
 		// the event/todo/journal services, which use their own connection.
 		// UpsertByUID is idempotent, so if the transaction fails to commit the
 		// conflict survives and the whole resolution replays cleanly.
-		imported, revs, importWarnings, err := s.engine.importICal(ctx, conflict.CalendarID, conflict.ServerIcal)
+		imported, revs, importWarnings, err := s.engine.importServerPick(ctx, conflict.CalendarID, conflict.Uid, conflict.ServerIcal)
 		if err != nil {
 			return moveResolution{}, fmt.Errorf("import server version: %w", err)
 		}
@@ -574,7 +602,15 @@ func (s *Service) resolveConflict(ctx context.Context, conflictID int64, pick st
 			resolveConflictAfterRevCapture()
 		}
 	} else {
-		return resolutionOf(s.restoreLocalVersion(ctx, conflict.CalendarID, conflict.CalendarID, conflict.Uid, conflict.LocalIcal, conflict.ServerEtag, nil))
+		row, err := s.q.GetSyncResource(ctx, storage.GetSyncResourceParams{CalendarID: conflict.CalendarID, Uid: conflict.Uid})
+		if _, err := storage.Found(err); err != nil {
+			return moveResolution{}, fmt.Errorf("get sync resource: %w", err)
+		}
+		warnings, err := s.restoreLocalVersion(ctx, conflict.CalendarID, conflict.CalendarID, conflict.Uid, conflict.LocalIcal, conflict.ServerEtag, nil)
+		if err == nil {
+			warnings = append(warnings, localPickLoss(conflict, row)...)
+		}
+		return resolutionOf(warnings, err)
 	}
 
 	// Wrap the dirty/etag mutation and the resolution stamp in one
@@ -788,6 +824,11 @@ func (s *Service) restoreLocalVersion(ctx context.Context, conflictCalendarID, c
 		}); err != nil {
 			return nil, fmt.Errorf("mark dirty: %w", err)
 		}
+	}
+	// The user picked the local version over the whole server object, so the
+	// push sends it with no check of that object.
+	if err := setImportState(ctx, qtx, calendarID, uid, ""); err != nil {
+		return nil, err
 	}
 	if err := markConflictResolvedOn(ctx, qtx, conflictCalendarID, uid, ResolutionLocal); err != nil {
 		return nil, fmt.Errorf("mark conflict resolved: %w", err)

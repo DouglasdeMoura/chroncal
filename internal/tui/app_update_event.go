@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
@@ -129,6 +130,10 @@ func (m Model) handleEventEdit(msg EventEditMsg) (tea.Model, tea.Cmd) {
 		if err != nil {
 			return eventEditLoadedMsg{err: err}
 		}
+		// Tell the user before the form opens, as for a read-only calendar.
+		if err := m.app.Events.EnsureEditable(ctx, fresh); err != nil {
+			return eventEditLoadedMsg{err: err}
+		}
 		attendees, err := m.app.Events.ListAttendees(ctx, ev.ID)
 		if err != nil {
 			return eventEditLoadedMsg{err: err}
@@ -164,7 +169,19 @@ func (m Model) handleEventEdit(msg EventEditMsg) (tea.Model, tea.Cmd) {
 	}
 }
 
+// partialItemToast reports the refusal of a partial item in the toast. ok is
+// false for any other error.
+func (m *Model) partialItemToast(action string, err error) (cmd tea.Cmd, ok bool) {
+	if !errors.Is(err, storage.ErrPartialItem) {
+		return nil, false
+	}
+	return m.toast.Failed(action, "chroncal cannot read all of it; change it in another app"), true
+}
+
 func (m Model) handleEventEditLoaded(msg eventEditLoadedMsg) (tea.Model, tea.Cmd) {
+	if cmd, ok := m.partialItemToast("Edit", msg.err); ok {
+		return m, cmd
+	}
 	if msg.err != nil {
 		m.err = msg.err
 		return m, nil
@@ -456,6 +473,9 @@ func (m Model) handleEventRSVP(msg EventRSVPMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleEventRSVPUpdated(msg eventRSVPUpdatedMsg) (tea.Model, tea.Cmd) {
+	if cmd, ok := m.partialItemToast("RSVP", msg.err); ok {
+		return m, cmd
+	}
 	if msg.err != nil {
 		m.err = msg.err
 		return m, nil
@@ -546,6 +566,9 @@ func (m Model) handleTrashViewRequested(msg TrashViewRequestedMsg) (tea.Model, t
 }
 
 func (m Model) handleEventDeleted(msg eventDeletedMsg) (tea.Model, tea.Cmd) {
+	if cmd, ok := m.partialItemToast("Delete", msg.err); ok {
+		return m, cmd
+	}
 	if msg.err != nil {
 		m.err = msg.err
 		return m, nil
@@ -743,7 +766,7 @@ func (m Model) handleTrashActionDone(msg trashActionDoneMsg) (tea.Model, tea.Cmd
 // form keeps the edits of the user, so the user can pick another calendar
 // or another scope and save again.
 func (m Model) reopenFormWithError(err error) Model {
-	m.form = m.form.withCalendarError(err.Error())
+	m.form = m.form.withCalendarError(storage.EditRefusalText(err))
 	m.formOpen = true
 	m.viewReturnEvent = event.Event{}
 	return m

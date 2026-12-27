@@ -1029,12 +1029,11 @@ func TestResolveMoveConflictLocalAfterCancelRestoresTheEdit(t *testing.T) {
 	}
 }
 
-// TestResolveMoveConflictPickServerRefusesAnUnusableBody asks for the server
-// side of a move conflict while the current source object cannot be encoded.
-// The pick must refuse before any write and name the server body. The rows
-// stay in the target calendar, the source tombstone stays, and the conflict
-// stays open.
-func TestResolveMoveConflictPickServerRefusesAnUnusableBody(t *testing.T) {
+// TestResolveMoveConflictPickServerTakesAnUnencodableBody asks for the
+// server side of a move conflict while the encoder of go-ical rejects the
+// current source object (no PRODID). The importer reads that object, so the
+// pick cancels the move (issue #1022).
+func TestResolveMoveConflictPickServerTakesAnUnencodableBody(t *testing.T) {
 	t.Parallel()
 	engine, q, srv, calA, calB := newICloudPairEngine(t)
 	ctx := context.Background()
@@ -1053,21 +1052,16 @@ func TestResolveMoveConflictPickServerRefusesAnUnusableBody(t *testing.T) {
 	path := "/cal/a/" + evt.UID + ".ics"
 	srv.setRemoteBody(path, regexp.MustCompile(`(?m)^PRODID:[^\r\n]*\r?\n`).ReplaceAllString(srv.body(path), ""))
 
-	_, err := svc.ResolveConflict(ctx, c.ID, "server")
-	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
-		t.Fatalf("server pick with an unreadable server body = %v, want a refusal", err)
+	if _, err := svc.ResolveConflict(ctx, c.ID, "server"); err != nil {
+		t.Fatalf("server pick: %v", err)
 	}
 	got, err := engine.events.Get(ctx, evt.ID)
-	if err != nil || got.CalendarID != calB {
-		t.Fatalf("event after the refused pick = %+v, %v; want it still in B", got, err)
+	if err != nil || got.CalendarID != calA {
+		t.Fatalf("event after the pick = %+v, %v; want it in A", got, err)
 	}
-	if ts, err := q.ListTombstonesByCalendar(ctx, calA); err != nil || len(ts) != 1 {
-		t.Fatalf("tombstones on A = %v, %v; want one", ts, err)
+	if open, err := q.ListSyncConflictsByCalendar(ctx, calB); err != nil || len(open) != 0 {
+		t.Fatalf("open conflicts on B = %+v, %v; want none", open, err)
 	}
-	if _, err := q.GetSyncResource(ctx, storage.GetSyncResourceParams{CalendarID: calB, Uid: evt.UID}); err != nil {
-		t.Fatalf("sync resource B after the refused pick: %v, want it kept", err)
-	}
-	wantMoveConflict(t, q, calA, calB, evt.UID)
 }
 
 // TestTombstonePassRecordsMoveConflictOnGenericServer moves an event on a
@@ -2165,12 +2159,10 @@ func TestPullRefreshLeavesAMoveConflictBody(t *testing.T) {
 	}
 }
 
-// TestMoveConflictRecordNeedsAnEncodableBody meets a source object that
-// the importer accepts but the encoder rejects (no PRODID). The record
-// must fail: no row, the tombstone and the dirty target stay, and the pass
-// reports an error. A body that the encoder accepts records the conflict
-// on the next pass.
-func TestMoveConflictRecordNeedsAnEncodableBody(t *testing.T) {
+// TestMoveConflictRecordsAnUnencodableBody meets a source object that the
+// importer accepts but the encoder rejects (no PRODID). The conflict stores
+// its text, so the user can pick a side (issue #1022).
+func TestMoveConflictRecordsAnUnencodableBody(t *testing.T) {
 	t.Parallel()
 	engine, q, srv, calA, calB := newICloudPairEngine(t)
 	ctx := context.Background()
@@ -2178,35 +2170,15 @@ func TestMoveConflictRecordNeedsAnEncodableBody(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	moveEvent(t, engine, evt, calB)
 	path := "/cal/a/" + evt.UID + ".ics"
-	good := srv.body(path)
-	bad := regexp.MustCompile(`(?m)^PRODID:[^\r\n]*\r?\n`).ReplaceAllString(good, "")
-	srv.setRemoteBody(path, bad)
+	srv.setRemoteBody(path, regexp.MustCompile(`(?m)^PRODID:[^\r\n]*\r?\n`).ReplaceAllString(srv.body(path), ""))
 
 	res, err := engine.PushLocalEdits(ctx, calB)
-	if err != nil || res.Conflicts != 0 || res.Pushed != 0 || len(res.Errors) != 1 {
-		t.Fatalf("push with an unencodable source body = %+v, %v; want one error and no record", res, err)
-	}
-	if !strings.Contains(res.Errors[0].Error(), "encode") {
-		t.Fatalf("error = %q, want the encode failure", res.Errors[0])
-	}
-	for _, cal := range []int64{calA, calB} {
-		if conflicts, err := q.ListSyncConflictsByCalendar(ctx, cal); err != nil || len(conflicts) != 0 {
-			t.Fatalf("conflicts on %d = %v, %v; want none", cal, conflicts, err)
-		}
-	}
-	if ts, err := q.ListTombstonesByCalendar(ctx, calA); err != nil || len(ts) != 1 {
-		t.Fatalf("tombstones on A = %v, %v; want one", ts, err)
-	}
-	if srB, err := q.GetSyncResource(ctx, storage.GetSyncResourceParams{CalendarID: calB, Uid: evt.UID}); err != nil || srB.Dirty != 1 || srB.PushFailCount == 0 {
-		t.Fatalf("sync resource B = %+v, %v; want dirty with a push failure", srB, err)
-	}
-
-	srv.setRemoteBody(path, good)
-	res, err = engine.PushLocalEdits(ctx, calB)
 	if err != nil || res.Conflicts != 1 || len(res.Errors) != 0 {
-		t.Fatalf("push with an encodable source body = %+v, %v; want one conflict", res, err)
+		t.Fatalf("push with an unencodable source body = %+v, %v; want one conflict", res, err)
 	}
-	wantMoveConflict(t, q, calA, calB, evt.UID)
+	if c := wantMoveConflict(t, q, calA, calB, evt.UID); !strings.Contains(c.ServerIcal, "UID:"+evt.UID) {
+		t.Fatalf("server body = %q, want the source object", c.ServerIcal)
+	}
 }
 
 // TestTombstonePassWaitsForAReadOnlyTarget moves an event to a calendar
@@ -2361,8 +2333,8 @@ func TestPullImportsALandedMovedCopyUnderAMoveConflict(t *testing.T) {
 
 // TestEditConflictToleratesAnUnencodableServerBody pushes a local edit
 // against a server body that the encoder rejects. The 412 must still record
-// the edit conflict, with an empty server body. The local edit then has a
-// row, and the next pull can refresh the body.
+// the edit conflict, with the text of the server body, so both picks work
+// (issue #1022).
 func TestEditConflictToleratesAnUnencodableServerBody(t *testing.T) {
 	t.Parallel()
 	engine, q, srv, calA, _ := newICloudPairEngine(t)
@@ -2383,8 +2355,8 @@ func TestEditConflictToleratesAnUnencodableServerBody(t *testing.T) {
 		t.Fatalf("push against an unencodable server body = %+v, %v; want one recorded conflict", res, err)
 	}
 	conflicts, err := q.ListSyncConflictsByCalendar(ctx, calA)
-	if err != nil || len(conflicts) != 1 || conflicts[0].ServerIcal != "" || conflicts[0].MoveSourceCalendarID != nil {
-		t.Fatalf("conflicts on A = %+v, %v; want one edit conflict with an empty server body", conflicts, err)
+	if err != nil || len(conflicts) != 1 || !strings.Contains(conflicts[0].ServerIcal, "UID:"+evt.UID) || conflicts[0].MoveSourceCalendarID != nil {
+		t.Fatalf("conflicts on A = %+v, %v; want one edit conflict with the server body", conflicts, err)
 	}
 	if !strings.Contains(conflicts[0].LocalIcal, "SUMMARY:Dentist (local)") {
 		t.Fatalf("recorded local body = %q, want the local edit", conflicts[0].LocalIcal)
@@ -2546,11 +2518,10 @@ func TestMootMoveConflictClosesWhenTheMovedCopyIsGone(t *testing.T) {
 	}
 }
 
-// TestServerWinsReportsAnUnencodableServerBody runs a server-wins push
-// against a server body that the encoder rejects. The record tolerates
-// the body, but the pass cannot adopt it. The pass must leave the row
-// open and report an error.
-func TestServerWinsReportsAnUnencodableServerBody(t *testing.T) {
+// TestServerWinsAdoptsAnUnencodableServerBody runs a server-wins push
+// against a server body that the encoder rejects. The importer reads it, so
+// the pass adopts it as any other server body (issue #1022).
+func TestServerWinsAdoptsAnUnencodableServerBody(t *testing.T) {
 	t.Parallel()
 	engine, q, srv, calA, _ := newICloudPairEngine(t)
 	ctx := context.Background()
@@ -2566,18 +2537,14 @@ func TestServerWinsReportsAnUnencodableServerBody(t *testing.T) {
 	}
 
 	res, err := engine.SyncCalendar(ctx, calA, ConflictServerWins)
-	if err != nil || res.Conflicts != 1 || res.AutoResolved != 0 || len(res.Errors) == 0 {
-		t.Fatalf("server-wins pass = %+v, %v; want the row left open with an error", res, err)
+	if err != nil || res.AutoResolved != 1 || len(res.Errors) != 0 {
+		t.Fatalf("server-wins pass = %+v, %v; want the server body adopted", res, err)
 	}
-	if !strings.Contains(res.Errors[0].Error(), "encode") {
-		t.Fatalf("error = %q, want the encode failure", res.Errors[0])
+	if conflicts, err := q.ListSyncConflictsByCalendar(ctx, calA); err != nil || len(conflicts) != 0 {
+		t.Fatalf("open conflicts on A = %+v, %v; want none", conflicts, err)
 	}
-	conflicts, err := q.ListSyncConflictsByCalendar(ctx, calA)
-	if err != nil || len(conflicts) != 1 {
-		t.Fatalf("conflicts on A = %+v, %v; want one open", conflicts, err)
-	}
-	if got, err := engine.events.Get(ctx, evt.ID); err != nil || got.Title != "Dentist (local)" {
-		t.Fatalf("event = %+v, %v; want the local edit kept", got, err)
+	if got, err := engine.events.Get(ctx, evt.ID); err != nil || got.Title != "Dentist" {
+		t.Fatalf("event = %+v, %v; want the server version", got, err)
 	}
 }
 

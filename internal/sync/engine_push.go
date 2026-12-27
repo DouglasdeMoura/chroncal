@@ -391,6 +391,17 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 				newEtag, putErr = etag, nil
 			}
 		}
+		var unread *unreadObjectError
+		if errors.As(putErr, &unread) {
+			warnings, err := e.recordUnreadConflict(ctx, client, calendarID, res, putPath, icalData, unread.object)
+			if err != nil {
+				result.errors = append(result.errors, err)
+				continue
+			}
+			result.warnings = append(result.warnings, warnings...)
+			result.conflicts++
+			continue
+		}
 		if putErr != nil {
 			// A 412 Precondition Failed is an ETag conflict. A refused create
 			// with the CALDAV:no-uid-conflict precondition (403) takes the
@@ -1163,6 +1174,26 @@ func (e *Engine) sendTombstoneDelete(ctx context.Context, client *caldav.Client,
 	if hrefErr != nil {
 		return deleteFailed, fmt.Errorf("validate tombstone %s: %w", ts.Uid, hrefErr)
 	}
+	if ts.MovedToCalendarID != nil {
+		// The source delete of a move also deletes the part that the moved
+		// copy does not hold. With no moved copy, the user deleted the item.
+		// A delete of the whole item needs no check.
+		sr, err := e.q.GetSyncResource(ctx, storage.GetSyncResourceParams{CalendarID: ts.CalendarID, Uid: ts.Uid})
+		found, err := storage.Found(err)
+		if err == nil && found {
+			found, err = e.movedCopyExists(ctx, *ts.MovedToCalendarID, sr.OwnerType, ts.Uid)
+		}
+		if err == nil && found {
+			err = e.checkUnread(ctx, client, deletePath, sr)
+		}
+		if errors.Is(err, storage.ErrPartialItem) {
+			e.logger.Warn("the source object of the move has an unread part", "uid", ts.Uid, "error", err)
+			return deleteRefused, nil
+		}
+		if err != nil {
+			return deleteFailed, fmt.Errorf("delete tombstone %s: %w", ts.Uid, err)
+		}
+	}
 	// Make the DELETE conditional on the ETag we last saw so the server
 	// rejects it (412) if the resource was edited remotely after our last
 	// sync. Without this, the tombstone push would silently destroy that
@@ -1542,7 +1573,7 @@ func (e *moveSourceChangedError) Error() string {
 // the next pass checks again. A 412 on the source DELETE keeps the source
 // tombstone: the push records a move conflict, and the user picks a side.
 func (e *Engine) settleMovedSources(ctx context.Context, client *caldav.Client, calendarID int64, putPath, uid string, sources []movedSource) (retryPut bool, err error) {
-	_, getErr := client.GetResource(ctx, putPath)
+	_, getErr := readServerObject(ctx, client, putPath)
 	if getErr == nil {
 		return false, nil
 	}
@@ -1718,7 +1749,7 @@ func (e *Engine) recordMoveConflict(ctx context.Context, client *caldav.Client, 
 		return fmt.Errorf("move conflict %s: validate source href: %w", res.Uid, err)
 	}
 	sourceCalendarID := src.calendarID
-	if _, _, err := e.recordConflictRow(ctx, client, calendarID, res, icalData, sourcePath, &sourceCalendarID, nil, replaceEdit); err != nil {
+	if _, err := e.recordConflictRow(ctx, client, calendarID, res, icalData, sourcePath, &sourceCalendarID, nil, replaceEdit); err != nil {
 		return fmt.Errorf("move conflict %s: %w", res.Uid, err)
 	}
 	return nil
@@ -1732,32 +1763,19 @@ func (e *Engine) recordMoveConflict(ctx context.Context, client *caldav.Client, 
 // A failed fetch or a failed write records nothing. A row without the
 // server etag has no safe server side. A move conflict also needs the
 // server body: the source UID has a tombstone, so no pull refreshes it.
-// An edit conflict tolerates a body that the encoder rejects, because the
-// next pull refreshes the body. After a failure the caller keeps the
-// local state and tries again on the next pass. The function returns the
-// fetched resource and its encoded body. fetched is the resource when the
-// caller read it already; nil makes the function fetch it.
-func (e *Engine) recordConflictRow(ctx context.Context, client *caldav.Client, calendarID int64, res storage.SyncResource, icalData []byte, serverPath string, moveSource *int64, fetched *caldav.Resource, replaceEdit bool) (*caldav.Resource, []byte, error) {
-	serverRes := fetched
-	if serverRes == nil {
+// The record also stores a body that chroncal cannot read (serverObject).
+// After a failure the caller keeps the local state and tries again on the
+// next pass. fetched is the object when the caller read it already; nil makes
+// the function fetch it. The function returns the object.
+func (e *Engine) recordConflictRow(ctx context.Context, client *caldav.Client, calendarID int64, res storage.SyncResource, icalData []byte, serverPath string, moveSource *int64, fetched *serverObject, replaceEdit bool) (*serverObject, error) {
+	server := fetched
+	if server == nil {
 		var err error
-		serverRes, err = client.GetResource(ctx, serverPath)
+		server, err = readServerObject(ctx, client, serverPath)
 		if err != nil {
 			e.logger.Warn("fetch server resource for conflict record failed", "uid", res.Uid, "error", err)
-			return nil, nil, fmt.Errorf("conflict re-fetch %s: %w", res.Uid, err)
+			return nil, fmt.Errorf("conflict re-fetch %s: %w", res.Uid, err)
 		}
-	}
-	serverIcal, encodeErr := caldav.EncodeCalendar(serverRes.Data)
-	if encodeErr != nil {
-		e.logger.Warn("encode server resource for conflict record failed", "uid", res.Uid, "error", encodeErr)
-		if moveSource != nil {
-			return nil, nil, fmt.Errorf("encode server resource %s: %w", res.Uid, encodeErr)
-		}
-		// An edit conflict tolerates the failure. The row records an
-		// empty server body, the local edit is the half to keep, and the
-		// next pull refreshes the body. ResolveConflict refuses a server
-		// pick without a body.
-		serverIcal = nil
 	}
 	ownerID, lookupErr := e.lookupOwnerID(ctx, calendarID, res.OwnerType, res.Uid)
 	if lookupErr != nil {
@@ -1775,16 +1793,16 @@ func (e *Engine) recordConflictRow(ctx context.Context, client *caldav.Client, c
 		OwnerID:              ownerID,
 		Uid:                  res.Uid,
 		LocalIcal:            string(icalData),
-		ServerIcal:           string(serverIcal),
-		ServerEtag:           serverRes.ETag,
+		ServerIcal:           server.text,
+		ServerEtag:           server.etag,
 		MoveSourceCalendarID: moveSource,
 	})
 	if err != nil {
 		e.logger.Error("record conflict", "uid", res.Uid, "error", err)
-		return nil, nil, fmt.Errorf("record conflict %s: %w", res.Uid, err)
+		return nil, fmt.Errorf("record conflict %s: %w", res.Uid, err)
 	}
 	if n == 0 {
-		return nil, nil, fmt.Errorf("record conflict %s: %w", res.Uid, errConflictHeld)
+		return nil, fmt.Errorf("record conflict %s: %w", res.Uid, errConflictHeld)
 	}
 	if moveSource != nil && res.Etag != "" {
 		// The copy at its known etag is the state that the user moved. The
@@ -1793,7 +1811,7 @@ func (e *Engine) recordConflictRow(ctx context.Context, client *caldav.Client, c
 			e.logger.Warn("seed the diverged-copy etag", "uid", res.Uid, "error", err)
 		}
 	}
-	return serverRes, serverIcal, nil
+	return server, nil
 }
 
 // errConflictHeld reports that an open conflict of the other kind holds
@@ -1814,8 +1832,14 @@ var errConflictHeld = errors.New("an open conflict of another kind holds the res
 // putErr is the result of the last PUT. moveErr reports a failed lookup of
 // the move sources or a failed settle. The caller then keeps the resource
 // dirty and skips the PUT result. A *moveSourceChangedError in moveErr
-// asks the caller to record a move conflict (recordMoveConflict).
+// asks the caller to record a move conflict (recordMoveConflict). An
+// *unreadObjectError in putErr asks for recordUnreadConflict.
 func (e *Engine) putOrSettleMove(ctx context.Context, client *caldav.Client, calendarID int64, putPath string, cal *ical.Calendar, res storage.SyncResource) (newEtag string, putErr, moveErr error) {
+	if res.RemoteUrl != "" {
+		if err := e.checkUnread(ctx, client, putPath, res); err != nil {
+			return "", err, nil
+		}
+	}
 	newEtag, putErr = e.putResource(ctx, client, putPath, cal, res.Etag, res.RemoteUrl == "")
 	refusedCreate := putErr != nil && res.RemoteUrl == "" && (caldav.IsConflict(putErr) || caldav.IsUIDConflict(putErr))
 	if !refusedCreate {
@@ -1960,22 +1984,22 @@ const (
 // handlePutConflict settles one 412 Precondition Failed answer. It records
 // the conflict before any resolution so the local body survives even when
 // the pass adopts the server version. icalData is the exact body that just
-// failed the PUT, so the handler does not export it again (issue #264). The
-// handler tolerates an encode failure. The row records an empty server body,
-// the local edit is the half to keep, and ResolveConflict refuses a server
-// pick it cannot import. A failed re-fetch records nothing. Without the
-// server ETag the row has no safe server side. The failure surfaces as an
+// failed the PUT, so the handler does not export it again (issue #264). A
+// failed re-fetch records nothing. Without the server ETag the row has no
+// safe server side. The failure surfaces as an
 // error (see recordConflictRow). Prompt mode and the opportunistic push stop
 // after the record. A server-wins pass adopts the server version and marks
 // the row resolved. Every failure on that path leaves the row open, so the
-// user can still resolve it by hand. See issue #610. When the GET finds no
+// user can still resolve it by hand. See issue #610. A server version that
+// chroncal cannot read in full stays open under each strategy
+// (recordUnreadConflict). When the GET finds no
 // object at the href of an update, a server-wins pass records nothing and
 // warns; the pull applies the server state (warnServerGone, issue #884).
 func (e *Engine) handlePutConflict(ctx context.Context, client *caldav.Client, calendarID int64, res storage.SyncResource, putPath string, icalData []byte, strategy ConflictStrategy, opportunistic bool) (putConflictOutcome, []ImportWarning, []error) {
 	var errs []error
 
 	// One fetch of the href serves the wait check and the conflict record.
-	fetched, fetchErr := client.GetResource(ctx, putPath)
+	fetched, fetchErr := readServerObject(ctx, client, putPath)
 	if res.RemoteUrl == "" {
 		// A refused create without an object at the new href is no edit
 		// conflict: a sibling object holds the UID. putOrSettleMove settles
@@ -2058,7 +2082,14 @@ func (e *Engine) handlePutConflict(ctx context.Context, client *caldav.Client, c
 		e.logger.Warn("fetch server resource for conflict record failed", "uid", res.Uid, "error", fetchErr)
 		return putConflictRecordFailed, nil, append(errs, fmt.Errorf("conflict re-fetch %s: %w", res.Uid, fetchErr))
 	}
-	serverRes, serverIcal, recordErr := e.recordConflictRow(ctx, client, calendarID, res, icalData, putPath, nil, fetched, false)
+	if fetched.unread != "" {
+		warnings, err := e.recordUnreadConflict(ctx, client, calendarID, res, putPath, icalData, fetched)
+		if err != nil {
+			return putConflictRecordFailed, nil, append(errs, err)
+		}
+		return putConflictLeftOpen, warnings, errs
+	}
+	server, recordErr := e.recordConflictRow(ctx, client, calendarID, res, icalData, putPath, nil, fetched, false)
 	if recordErr != nil {
 		return putConflictRecordFailed, nil, append(errs, recordErr)
 	}
@@ -2074,19 +2105,12 @@ func (e *Engine) handlePutConflict(ctx context.Context, client *caldav.Client, c
 	// resolved. Every failure below leaves the row open so the user can
 	// still resolve it by hand.
 	e.logger.Info("resolving conflict: server wins", "uid", res.Uid)
-	if len(serverIcal) == 0 {
-		// The record tolerated a body that the encoder rejects. The pass
-		// cannot adopt it. Report the failure and leave the row open.
-		errs = append(errs, fmt.Errorf("encode server resource %s: the server body cannot be encoded; resolve the conflict by hand", res.Uid))
-		return putConflictLeftOpen, nil, errs
-	}
-	imported, revs, importWarnings, err := e.importICal(ctx, calendarID, string(serverIcal))
+	imported, revs, warnings, err := e.importICal(ctx, calendarID, server.text)
 	if err != nil {
 		e.logger.Error("import server resource failed", "uid", res.Uid, "error", err)
 		errs = append(errs, fmt.Errorf("import server resource %s: %w", res.Uid, err))
 		return putConflictLeftOpen, nil, errs
 	}
-	warnings := importWarnings
 	if !imported {
 		// The server's 412 body carried no importable VEVENT/VTODO/VJOURNAL,
 		// so nothing was applied. Clearing dirty and stamping the server
@@ -2103,7 +2127,7 @@ func (e *Engine) handlePutConflict(ctx context.Context, client *caldav.Client, c
 	// href. The same statement records that href, so the next push is a
 	// conditional update of the object (issue #841). One statement commits
 	// both writes, or neither.
-	if err := e.clearDirtyAfterImportAt(ctx, calendarID, res.Uid, serverRes.ETag, revs[res.Uid], createdHref(res, putPath)); err != nil {
+	if err := e.clearDirtyAfterImportAt(ctx, calendarID, res.Uid, server.etag, revs[res.Uid], createdHref(res, putPath)); err != nil {
 		e.logger.Error("clear dirty after conflict", "uid", res.Uid, "error", err)
 		errs = append(errs, fmt.Errorf("clear dirty after conflict %s: %w", res.Uid, err))
 		return putConflictLeftOpen, warnings, errs

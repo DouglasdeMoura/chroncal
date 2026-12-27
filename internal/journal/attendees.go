@@ -79,8 +79,8 @@ func (s *Service) ReplaceAttendees(ctx context.Context, journalID int64, attende
 			return fmt.Errorf("create attendee: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, journalID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, journalID)
+	return commit()
 }

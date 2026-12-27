@@ -12,6 +12,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/textsafe"
 	"github.com/douglasdemoura/chroncal/internal/timeutil"
 	"github.com/douglasdemoura/chroncal/internal/trash"
@@ -481,7 +482,7 @@ func trashRestoreOrderNote(e trash.Entry) string {
 func refusalReason(err error) string {
 	var newer *event.NewerTruncationError
 	if !errors.As(err, &newer) {
-		return err.Error()
+		return storage.EditRefusalText(err)
 	}
 	return truncationOrderNote(newer.Cutoff, newer.SameCutoff, newer.AllDay)
 }

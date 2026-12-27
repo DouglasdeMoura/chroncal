@@ -166,6 +166,14 @@ SELECT recurrence_id FROM todos
 WHERE uid = ? AND recurrence_id != '' AND deleted_at IS NOT NULL AND delete_token >= ?
 ORDER BY recurrence_id;
 
+-- name: CountDeletedTodoOverridesOfOtherDeletes :one
+-- Count the overrides of one UID in the trash that the delete of the master
+-- with the token did not hide. A token 0 is from before migration 064, so it
+-- names no delete.
+SELECT COUNT(*) FROM todos
+WHERE uid = ? AND recurrence_id != '' AND deleted_at IS NOT NULL
+  AND (delete_token = 0 OR delete_token != ?);
+
 -- name: RestoreTodosByUID :execrows
 UPDATE todos SET
     deleted_at = NULL,

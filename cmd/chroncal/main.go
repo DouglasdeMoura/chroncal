@@ -25,6 +25,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/journal"
 	"github.com/douglasdemoura/chroncal/internal/maintenance"
 	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/todo"
 	"github.com/douglasdemoura/chroncal/internal/tui"
 )
@@ -106,7 +107,7 @@ func errNotFoundf(format string, args ...any) error {
 // message.
 func printCLIError(err error) {
 	code := "error"
-	msg := err.Error()
+	msg := storage.EditRefusalText(err)
 	var ce *cliError
 	if errors.As(err, &ce) {
 		code = ce.Code

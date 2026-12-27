@@ -260,6 +260,15 @@ func (e *Engine) DoctorPush(ctx context.Context, calendarID int64, uid string, d
 		return dropped, moveErr
 	}
 
+	var unread *unreadObjectError
+	if errors.As(putErr, &unread) {
+		// As in the push: the conflict lets the user pick a side, and no
+		// push failure counts.
+		if _, err := e.recordUnreadConflict(ctx, client, calendarID, *res, putPath, icalData, unread.object); err != nil {
+			return dropped, err
+		}
+		return dropped, fmt.Errorf("uid %s: %w; nothing was sent, and the item has a sync conflict now; pick a side with chroncal sync resolve", uid, putErr)
+	}
 	if putErr != nil {
 		putErr = fmt.Errorf("put %s: %w", uid, putErr)
 		e.recordPushFailure(ctx, calendarID, uid, putErr)

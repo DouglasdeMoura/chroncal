@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -9,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/emersion/go-ical"
@@ -39,6 +39,8 @@ import (
 // warning (issue #585). Every other error still fails the resource, so the
 // caller keeps it dirty and retries.
 func (e *Engine) persistImported(ctx context.Context, calendarID int64, result icalPkg.ImportResult) (map[string]int64, []string, error) {
+	// The server body replaces the local rows, also those of a partial item.
+	ctx = storage.WithServerWrite(ctx)
 	revs := make(map[string]int64)
 	var alarmWarnings []string
 
@@ -133,7 +135,11 @@ func (e *Engine) persistImported(ctx context.Context, calendarID int64, result i
 			if err := events.ReplaceXProperties(ctx, saved.ID, ev.XProperties); err != nil {
 				return fmt.Errorf("replace xproperties for event %q: %w", ev.UID, err)
 			}
-			rev, err := captureImportRev(ctx, e.q.WithTx(tx), calendarID, ev.UID)
+			qtx := e.q.WithTx(tx)
+			if err := setImportState(ctx, qtx, calendarID, ev.UID, result.UnreadPart); err != nil {
+				return err
+			}
+			rev, err := captureImportRev(ctx, qtx, calendarID, ev.UID)
 			if err != nil {
 				return fmt.Errorf("capture rev for event %q: %w", ev.UID, err)
 			}
@@ -194,7 +200,11 @@ func (e *Engine) persistImported(ctx context.Context, calendarID int64, result i
 			if err := todos.ReplaceXProperties(ctx, saved.ID, t.XProperties); err != nil {
 				return fmt.Errorf("replace xproperties for todo %q: %w", t.UID, err)
 			}
-			rev, err := captureImportRev(ctx, e.q.WithTx(tx), calendarID, t.UID)
+			qtx := e.q.WithTx(tx)
+			if err := setImportState(ctx, qtx, calendarID, t.UID, result.UnreadPart); err != nil {
+				return err
+			}
+			rev, err := captureImportRev(ctx, qtx, calendarID, t.UID)
 			if err != nil {
 				return fmt.Errorf("capture rev for todo %q: %w", t.UID, err)
 			}
@@ -242,7 +252,11 @@ func (e *Engine) persistImported(ctx context.Context, calendarID int64, result i
 			if err := journals.ReplaceXProperties(ctx, saved.ID, j.XProperties); err != nil {
 				return fmt.Errorf("replace xproperties for journal %q: %w", j.UID, err)
 			}
-			rev, err := captureImportRev(ctx, e.q.WithTx(tx), calendarID, j.UID)
+			qtx := e.q.WithTx(tx)
+			if err := setImportState(ctx, qtx, calendarID, j.UID, result.UnreadPart); err != nil {
+				return err
+			}
+			rev, err := captureImportRev(ctx, qtx, calendarID, j.UID)
 			if err != nil {
 				return fmt.Errorf("capture rev for journal %q: %w", j.UID, err)
 			}
@@ -289,6 +303,25 @@ func (e *Engine) persistImported(ctx context.Context, calendarID int64, result i
 	}
 
 	return revs, alarmWarnings, nil
+}
+
+// setImportState stores whether the import of uid read the whole server
+// object. unread is ImportResult.UnreadPart. A UID with no sync row gets the
+// state with its row (importFetchedResource).
+func setImportState(ctx context.Context, q *storage.Queries, calendarID int64, uid, unread string) error {
+	if err := q.SetSyncResourceImportState(ctx, storage.SetSyncResourceImportStateParams{
+		ImportState: importState(unread), ImportProblem: unread, CalendarID: calendarID, Uid: uid,
+	}); err != nil {
+		return fmt.Errorf("store the import state of %s: %w", uid, err)
+	}
+	return nil
+}
+
+func importState(unread string) int64 {
+	if unread != "" {
+		return storage.ImportPartial
+	}
+	return storage.ImportComplete
 }
 
 // pruneEventOverride hides an event override that the server dropped. It
@@ -527,6 +560,37 @@ func (e *Engine) importICal(ctx context.Context, calendarID int64, data string) 
 	return imported, revs, warnings, nil
 }
 
+// importServerPick is importICal for a server pick of the user on uid. A
+// body whose component of uid is unreadable has nothing to import for it. The
+// pick settles then too: the item keeps its local content and becomes a
+// locked partial item. The next change of the server object replaces it.
+func (e *Engine) importServerPick(ctx context.Context, calendarID int64, uid, data string) (imported bool, revs map[string]int64, warnings []ImportWarning, err error) {
+	parsed, err := icalPkg.ImportServerText(data)
+	if err != nil {
+		return false, nil, nil, fmt.Errorf("import ical: %w", err)
+	}
+	if parsed.UnreadPart == "" || holdsUID(parsed, uid) {
+		return e.importICal(ctx, calendarID, data)
+	}
+	if err := setImportState(ctx, e.q, calendarID, uid, parsed.UnreadPart); err != nil {
+		return false, nil, nil, err
+	}
+	rev, err := captureImportRev(ctx, e.q, calendarID, uid)
+	if err != nil {
+		return false, nil, nil, err
+	}
+	return true, map[string]int64{uid: rev}, []ImportWarning{{
+		UID:     uid,
+		Message: "chroncal cannot read the server version (" + parsed.UnreadPart + "); this device keeps the content that it has, and the item can only be changed in another app",
+	}}, nil
+}
+
+func holdsUID(r icalPkg.ImportResult, uid string) bool {
+	return slices.ContainsFunc(r.Events, func(v event.Event) bool { return v.UID == uid }) ||
+		slices.ContainsFunc(r.Todos, func(v todo.Todo) bool { return v.UID == uid }) ||
+		slices.ContainsFunc(r.Journals, func(v journal.Journal) bool { return v.UID == uid })
+}
+
 // fetchedResource is one remote resource body queued for import during a
 // pull: the canonical remote path (the bookkeeping key for
 // UpsertSyncResource), the href exactly as the server reported it (the log
@@ -555,17 +619,9 @@ type fetchedResource struct {
 func (e *Engine) importFetchedResource(ctx context.Context, calendarID int64, tombstonedUIDs map[string]bool, res fetchedResource) (uid string, imported bool, warnings []ImportWarning, err error) {
 	// The conflict row needs the server body as text. Encode it before the
 	// import, because the import resolves TZID parameters in res.data in
-	// place. The go-ical encoder is strict: it rejects some bodies that the
-	// decoder and the importer accept (a VJOURNAL without DTSTAMP, a
-	// VCALENDAR without PRODID). An encode failure must therefore not stop
-	// the import (issue #805). It only removes the conflict refresh below.
-	var serverBody string
-	var buf bytes.Buffer
-	if encErr := ical.NewEncoder(&buf).Encode(res.data); encErr != nil {
-		e.logger.Debug("encode fetched resource failed", "path", res.href, "error", encErr)
-	} else {
-		serverBody = buf.String()
-	}
+	// place. ServerText accepts a body that the strict encoder of go-ical
+	// rejects (issues #805 and #1022).
+	serverBody := icalPkg.ServerText(res.data)
 	importResult, impErr := icalPkg.ImportCalendarRemote(res.data)
 	if impErr != nil {
 		warnings = append(warnings, ImportWarning{
@@ -597,14 +653,12 @@ func (e *Engine) importFetchedResource(ctx context.Context, calendarID int64, to
 			// user now that the copy diverged (issue #841), once for each
 			// new etag of the copy.
 			// A server without an etag gets a hash of the body instead, so
-			// the warning still names each new body once. A body that the
-			// encoder rejects has no hash: the pass then warns each time.
+			// the warning still names each new body once.
 			var n int64
 			var err error
-			switch {
-			case res.etag != "":
+			if res.etag != "" {
 				n, err = e.q.MarkMoveConflictWarned(ctx, storage.MarkMoveConflictWarnedParams{Etag: res.etag, CalendarID: calendarID, Uid: uid})
-			case serverBody != "":
+			} else {
 				// The record knows no body of the copy on the server, so
 				// the first pull only stores the hash as the baseline. A
 				// warning then names each later body once.
@@ -624,8 +678,6 @@ func (e *Engine) importFetchedResource(ctx context.Context, calendarID int64, to
 				if err == nil && row.WarnedHash == "" {
 					n = 0
 				}
-			default:
-				n = 1
 			}
 			if err != nil {
 				e.logger.Warn("record the diverged-copy warning", "uid", uid, "error", err)
@@ -644,15 +696,6 @@ func (e *Engine) importFetchedResource(ctx context.Context, calendarID int64, to
 		// The fetched body is newer than the recorded one. Record it so a
 		// later resolve picks current server data. The sync-token may then
 		// advance: the row, not the token, carries the obligation.
-		if serverBody == "" {
-			w := ImportWarning{
-				Path:    res.href,
-				UID:     uid,
-				Message: "server body cannot be encoded; open conflict keeps the older server copy",
-			}
-			logImportWarnings(e.logger, []ImportWarning{w})
-			return uid, false, append(warnings, w), nil
-		}
 		e.refreshConflictServerBody(ctx, calendarID, uid, serverBody, res.etag)
 		return uid, false, warnings, nil
 	}
@@ -685,6 +728,9 @@ func (e *Engine) importFetchedResource(ctx context.Context, calendarID int64, to
 		Etag:         res.etag,
 		Dirty:        0,
 		SyncStrategy: "sync-token",
+
+		ImportState:   importState(importResult.UnreadPart),
+		ImportProblem: importResult.UnreadPart,
 	}); err != nil {
 		// Without the row, the resource has no current etag. The import must
 		// then count as failed: the pull withholds the sync-token, and the

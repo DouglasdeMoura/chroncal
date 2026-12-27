@@ -35,6 +35,18 @@ Integration packages and infrastructure packages do not use the `NewService` sha
   - A pass of the relinked calendar clears the mark of a row, and drops the tombstone, that the collection cannot take (`SettleUntakeableEditsInCalendar`, `SettleUntakeableTombstonesInCalendar`). A settled row clears the sync token, so the next pull reads the server body.
   - While an unsent change of a pushed item exists, a server-wins pass uses the prompt strategy (`Engine.relinkStrategy`).
   - A clean pass with no unsent change clears the flag (`Engine.settleRelink`).
+
+  A server object can hold a component that the import cannot read (issue #1022). A PUT of the local rows deletes that component, so such a partial item is locked. `sync_resources.import_state` (migration 069) holds the state: complete, not checked, or partial. These rules apply:
+
+  - `markCalendarDirty` in `internal/storage/sync_helpers.go` holds the lock. It refuses the mark of a partial item with `storage.PartialItemError`. Each write must mark the item in its own transaction, before the commit. The refusal then rolls the write back.
+  - A write of the sync engine and the pick of a conflict use `storage.WithServerWrite`. The lock does not apply to them. Do not use it for an edit of the user.
+  - A delete of the whole item writes a tombstone and no mark, so it stays possible. Its undo before the push drops the tombstone and writes no mark (`ReconcileAfterRestore`). A restore of an override beside a live master is an edit, so the lock refuses it.
+  - Each import of a server body sets the state in the transaction of the rows (`setImportState`). A path that drops the href of a row sets the state to complete.
+  - A row from before migration 069 is not checked. `Engine.checkUnread` reads the object before the PUT or the source delete of a move. A partial object gives a conflict, and no write goes out.
+  - Read a server object with `readServerObject` (`internal/sync/server_object.go`). `serverObject.unread` names what chroncal cannot read, also for a body that does not decode. A failed request is a plain error, and the next pass tries again.
+  - `recordUnreadConflict` handles such an object for the push and for the doctor push. The conflict stays open under each strategy, also under server-wins.
+  - A local pick sets the state to complete, because the user chose to replace the whole object.
+  - A calendar that waits for a relink accepts the edit. The mark then sets the state to not checked.
 - **caldav** - Low-level CalDAV client (discovery, REPORT, PROPFIND, VFREEBUSY). Constructor: `NewClient`
 - **freebusy** - Local free/busy results plus a remote CalDAV query. Plain functions (`Compute`)
 - **auth** - Credential store (OS keyring, optional plaintext). OAuth2 PKCE. Plain functions

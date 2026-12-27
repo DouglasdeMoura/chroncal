@@ -1277,3 +1277,30 @@ func TestMigration068UpDown(t *testing.T) {
 		t.Fatalf("re-up: %v", err)
 	}
 }
+
+// Verifies migration 069: a row with a server object asks for a check of that
+// object, and a row with none does not (issue #1022).
+func TestMigration069UpDown(t *testing.T) {
+	conn, _, err := Open(t.TempDir() + "/mig.db")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer conn.Close()
+
+	ctx := context.Background()
+	mustExec, count := migHelpers(t, ctx, conn)
+	provider := migProvider(t, conn)
+	if _, err := provider.DownTo(ctx, 68); err != nil {
+		t.Fatalf("down to 68: %v", err)
+	}
+	if n := count(`SELECT COUNT(*) FROM pragma_table_info('sync_resources') WHERE name LIKE 'import_%'`); n != 0 {
+		t.Errorf("Down keeps %d columns", n)
+	}
+	mustExec(`INSERT INTO sync_resources (calendar_id, uid, owner_type, remote_url) VALUES (1, 'pushed', 'event', '/a.ics'), (1, 'new', 'event', '')`)
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if n := count(`SELECT COUNT(*) FROM sync_resources WHERE (uid = 'pushed' AND import_state = 1) OR (uid = 'new' AND import_state = 0)`); n != 2 {
+		t.Errorf("%d of 2 rows have the right state", n)
+	}
+}

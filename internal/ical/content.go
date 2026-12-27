@@ -75,11 +75,11 @@ func SameContent(sent []byte, server *ical.Calendar) (same bool) {
 		}
 	}()
 	a, err := ImportFileRemote(bytes.NewReader(sent))
-	if err != nil || a.SkippedComponents > 0 {
+	if err != nil || a.UnreadPart != "" {
 		return false
 	}
 	b, err := ImportCalendarRemote(cloneCalendar(server))
-	if err != nil || b.SkippedComponents > 0 {
+	if err != nil || b.UnreadPart != "" {
 		return false
 	}
 	// A server that drops X- properties loses the chroncal fields, and

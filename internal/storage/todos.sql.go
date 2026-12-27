@@ -54,6 +54,27 @@ func (q *Queries) CompleteTodo(ctx context.Context, id int64) (Todo, error) {
 	return i, err
 }
 
+const countDeletedTodoOverridesOfOtherDeletes = `-- name: CountDeletedTodoOverridesOfOtherDeletes :one
+SELECT COUNT(*) FROM todos
+WHERE uid = ? AND recurrence_id != '' AND deleted_at IS NOT NULL
+  AND (delete_token = 0 OR delete_token != ?)
+`
+
+type CountDeletedTodoOverridesOfOtherDeletesParams struct {
+	Uid         string
+	DeleteToken int64
+}
+
+// Count the overrides of one UID in the trash that the delete of the master
+// with the token did not hide. A token 0 is from before migration 064, so it
+// names no delete.
+func (q *Queries) CountDeletedTodoOverridesOfOtherDeletes(ctx context.Context, arg CountDeletedTodoOverridesOfOtherDeletesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDeletedTodoOverridesOfOtherDeletes, arg.Uid, arg.DeleteToken)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countLiveTodoRowsInCalendar = `-- name: CountLiveTodoRowsInCalendar :one
 SELECT COUNT(*) FROM todos WHERE calendar_id = ? AND uid = ? AND deleted_at IS NULL
 `

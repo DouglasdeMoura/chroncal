@@ -102,10 +102,10 @@ func (s *Service) ReplaceAttachments(ctx context.Context, eventID int64, attachm
 	if err := replaceAttachmentsTx(ctx, qtx, eventID, attachments); err != nil {
 		return err
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, eventID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, eventID)
+	return commit()
 }
 
 // Comment CRUD
@@ -139,10 +139,10 @@ func (s *Service) ReplaceComments(ctx context.Context, eventID int64, comments [
 			return fmt.Errorf("create comment: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, eventID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, eventID)
+	return commit()
 }
 
 // Contact CRUD
@@ -176,10 +176,10 @@ func (s *Service) ReplaceContacts(ctx context.Context, eventID int64, contacts [
 			return fmt.Errorf("create contact: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, eventID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, eventID)
+	return commit()
 }
 
 // Resource CRUD
@@ -213,10 +213,10 @@ func (s *Service) ReplaceResources(ctx context.Context, eventID int64, resources
 			return fmt.Errorf("create resource: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, eventID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, eventID)
+	return commit()
 }
 
 // Relation CRUD
@@ -250,10 +250,10 @@ func (s *Service) ReplaceRelations(ctx context.Context, eventID int64, relations
 			return fmt.Errorf("create relation: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, eventID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, eventID)
+	return commit()
 }
 
 // X-Property CRUD
@@ -294,8 +294,8 @@ func (s *Service) ReplaceXProperties(ctx context.Context, eventID int64, xprops 
 			return fmt.Errorf("insert x-property: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, eventID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, eventID)
+	return commit()
 }
