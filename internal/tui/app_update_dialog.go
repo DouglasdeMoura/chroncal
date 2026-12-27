@@ -88,6 +88,8 @@ func (m Model) handleConfirmDialogResult(msg ConfirmDialogResultMsg) (tea.Model,
 		return m, nil
 	}
 	switch act.kind {
+	case pendingActionShareOverwrite:
+		return m.startShareExport(act.target.share)
 	case pendingActionPlaintextOptIn:
 		return m.confirmPlaintextOptIn(act.target.retry)
 	case pendingActionAccountRemove:

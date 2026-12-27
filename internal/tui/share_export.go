@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,31 +13,101 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/douglasdemoura/chroncal/internal/freebusy"
 	"github.com/douglasdemoura/chroncal/internal/sharefreebusy"
+	"github.com/douglasdemoura/chroncal/internal/textsafe"
 )
 
-// handleShareExport validates and exports share files.
+// handleShareExport checks a share request and starts the export. An input
+// error shows in the dialog, under the field that causes it. A file that
+// exists asks for a confirm first. The dialog stays open behind the confirm,
+// so a cancel returns to it with its values.
 func (m Model) handleShareExport(msg ShareExportRequestedMsg) (tea.Model, tea.Cmd) {
-	if errText := ValidateShareExport(msg.From, msg.To, msg.Path); errText != "" {
-		m.err = shareError{errors.New(errText)}
-		return m, nil
-	}
 	ids, owners, errText := shareCalendarIDsOwners(m, msg.Calendars)
 	if errText != "" {
-		m.err = shareError{errors.New(errText)}
-		return m, nil
+		return m.shareFieldError(shareCalIdx, errText)
 	}
-	if _, statErr := os.Stat(msg.Path); statErr == nil && !m.shareOverwrite {
-		m.shareOverwrite = true
-		m.err = shareError{errors.New("file exists, press Export again to overwrite")}
-		return m, nil
+	existing, errText := shareTargetFiles(msg.Path)
+	if errText != "" {
+		return m.shareFieldError(sharePathIdx, errText)
 	}
+	if len(existing) > 0 {
+		return m.armConfirm(
+			pendingAction{
+				kind:   pendingActionShareOverwrite,
+				target: pendingTarget{share: shareExport{req: msg, ids: ids, owners: owners}},
+			},
+			NewConfirmDialogModel(shareOverwriteMessage(existing), "Replace", m.theme).
+				Destructive(),
+		), nil
+	}
+	return m.startShareExport(shareExport{req: msg, ids: ids, owners: owners})
+}
+
+// shareExport is a checked share request with its calendars.
+type shareExport struct {
+	req    ShareExportRequestedMsg
+	ids    []int64
+	owners map[int64]string
+}
+
+func (m Model) shareFieldError(field int, text string) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	m.shareDialog, cmd = m.shareDialog.WithFieldError(field, text)
+	return m, cmd
+}
+
+// shareTargetFiles returns the names of the files that an export to path
+// replaces: the .ics file and the text file beside it. The error text names
+// a path that no export can write.
+func shareTargetFiles(path string) ([]string, string) {
+	if _, err := os.Stat(filepath.Dir(path)); errors.Is(err, fs.ErrNotExist) {
+		return nil, "The folder of this path does not exist"
+	}
+	var existing []string
+	for _, target := range []string{path, path + shareTextSuffix} {
+		info, err := os.Stat(target)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			return nil, sharePathFailure(err)
+		case info.IsDir():
+			return nil, textsafe.Display(filepath.Base(target)) + " is a folder"
+		}
+		existing = append(existing, textsafe.Display(filepath.Base(target)))
+	}
+	return existing, ""
+}
+
+// shareTextSuffix is the suffix of the text file that an export writes
+// beside the .ics file.
+const shareTextSuffix = ".txt"
+
+// sharePathFailure returns the cause of a file error without the path. The
+// path is in the field above the error row.
+func sharePathFailure(err error) string {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	return "Cannot write this file: " + err.Error()
+}
+
+func shareOverwriteMessage(names []string) string {
+	if len(names) == 1 {
+		return fmt.Sprintf("“%s” already exists.\n\nThe export replaces it.", names[0])
+	}
+	return fmt.Sprintf("“%s” already exist.\n\nThe export replaces them.", strings.Join(names, "” and “"))
+}
+
+// startShareExport closes the dialog and writes the files.
+func (m Model) startShareExport(export shareExport) (tea.Model, tea.Cmd) {
+	msg, ids, owners := export.req, export.ids, export.owners
 	// The input is now good, so an earlier error of the share dialog no
 	// longer applies. Another error stays.
 	var shareErr shareError
 	if errors.As(m.err, &shareErr) {
 		m.err = nil
 	}
-	m.shareOverwrite = false
 	m.shareOpen = false
 	from, to, _ := sharefreebusy.CapRange(msg.From, msg.To)
 	work := msg.WorkHours
@@ -55,7 +127,7 @@ func (m Model) handleShareExport(msg ShareExportRequestedMsg) (tea.Model, tea.Cm
 		if work {
 			free = sharefreebusy.ClampWorkHours(free)
 		}
-		if err := os.WriteFile(msg.Path+".txt", []byte(sharefreebusy.FormatText(free)), 0o600); err != nil {
+		if err := os.WriteFile(msg.Path+shareTextSuffix, []byte(sharefreebusy.FormatText(free)), 0o600); err != nil {
 			return ShareExportDoneMsg{Err: err, Path: msg.Path}
 		}
 		return ShareExportDoneMsg{Path: msg.Path}
@@ -113,9 +185,19 @@ func organizerForShare(m Model) string {
 // export error is not lost. The success line uses the status line, not the
 // toast, so it never replaces an undo toast. A running sync owns the status
 // line, so the success line stays off during a sync.
+//
+// The path causes a failed write, so the dialog opens again with its values
+// and shows the error under the path. When another dialog is open, that
+// dialog stays, and the main view shows the error.
 func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
-	m.shareOpen = false
 	if msg.Err != nil {
+		var pathErr *fs.PathError
+		if errors.As(msg.Err, &pathErr) && !m.anyOverlayOpen() {
+			var cmd tea.Cmd
+			m.shareDialog, cmd = m.shareDialog.WithFieldError(sharePathIdx, sharePathFailure(msg.Err))
+			m.shareOpen = true
+			return m, cmd
+		}
 		m.err = shareError{msg.Err}
 		return m, nil
 	}
@@ -133,8 +215,8 @@ func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
 // stays in the status line. The calendar export uses the same time.
 const shareStatusDelay = 10 * time.Second
 
-// shareError is an error of the share dialog: an input error or a failed
-// export. A later export with good input clears it.
+// shareError is a failed share export. A later export with good input clears
+// it.
 type shareError struct{ err error }
 
 func (e shareError) Error() string { return e.err.Error() }

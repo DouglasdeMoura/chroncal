@@ -5,7 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/douglasdemoura/chroncal/internal/sharefreebusy"
 )
@@ -45,6 +47,9 @@ const (
 	sharePathIdx
 )
 
+// shareDialogWidth is the width of the overlay box of the share dialog.
+const shareDialogWidth = 72
+
 // ShareDialogModel shows local share fields.
 type ShareDialogModel struct {
 	form Form
@@ -70,11 +75,31 @@ func NewShareDialogModel(theme Theme) ShareDialogModel {
 	pathField := NewTextField("File path (.ics)")
 	pathField.SetCharLimit(0)
 	workField := NewCheckboxField("Work hours", true)
+	fromField.SetValidate(func(v string) string {
+		if parseShareTime(v).IsZero() {
+			return shareTimeError
+		}
+		return ""
+	})
+	toField.SetValidate(func(v string) string {
+		to := parseShareTime(v)
+		if to.IsZero() {
+			return shareTimeError
+		}
+		if !to.After(parseShareTime(fromField.Value())) {
+			return "To must be after From"
+		}
+		return ""
+	})
+	pathField.SetValidate(sharePathError)
 	styles := DefaultFormStyles()
 	note := NewStaticField("", func(s string) string { return styles.Note.Render(s) })
 
 	form := NewForm("Export", styles, FormItem{Field: fromField}, FormItem{Field: toField}, FormItem{Field: note}, FormItem{Field: workField}, FormItem{Field: calField}, FormItem{Field: pathField})
-	form.SetActionButton("Cancel", Button, func() tea.Msg { return ShareDialogClosedMsg{} })
+	form.SetWidth(shareDialogWidth)
+	form.OnCancel(func(*Form) tea.Cmd {
+		return func() tea.Msg { return ShareDialogClosedMsg{} }
+	})
 	form.OnSubmit(func(f *Form) tea.Cmd {
 		return func() tea.Msg {
 			return ShareExportRequestedMsg{From: parseShareTime(stringFieldAt(f, shareFromIdx)), To: parseShareTime(stringFieldAt(f, shareToIdx)), WorkHours: boolFieldAt(f, shareWorkIdx), Calendars: strings.TrimSpace(stringFieldAt(f, shareCalIdx)), Path: strings.TrimSpace(stringFieldAt(f, sharePathIdx))}
@@ -117,13 +142,26 @@ func (m ShareDialogModel) SetSize(w, h int) ShareDialogModel {
 	return m
 }
 
-// BoxSize returns the overlay box. The height holds the range note row,
-// so the button row stays inside the box.
+// BoxSize returns the overlay box. The height follows the content, so the
+// range note or an error row never pushes the button row out of the box.
 func (m ShareDialogModel) BoxSize() (int, int) {
-	return 72, 15
+	return shareDialogWidth, lipgloss.Height(m.View())
+}
+
+// WithFieldError shows text under one field and moves the focus to it. The
+// host uses it for the checks that need more than the form values.
+func (m ShareDialogModel) WithFieldError(field int, text string) (ShareDialogModel, tea.Cmd) {
+	var cmd tea.Cmd
+	m.form.SetError(field, text)
+	m.form, cmd = m.form.focusIndex(field)
+	return m, cmd
 }
 
 func (m ShareDialogModel) Update(msg tea.Msg) (ShareDialogModel, tea.Cmd) {
+	if press, ok := msg.(tea.KeyPressMsg); ok &&
+		key.Matches(press, key.NewBinding(key.WithKeys("esc"))) {
+		return m, func() tea.Msg { return ShareDialogClosedMsg{} }
+	}
 	var cmd tea.Cmd
 	m.form, cmd = m.form.Update(msg)
 	m.refreshNote()
@@ -166,19 +204,17 @@ func parseShareTime(field string) time.Time {
 	return t
 }
 
-// ValidateShareExport checks From To and Path.
-// It returns the first error text. Empty means valid.
-func ValidateShareExport(from, to time.Time, path string) string {
-	if from.IsZero() || to.IsZero() {
-		return "Enter From and To as RFC3339 times"
-	}
-	if !to.After(from) {
-		return "To must be after From"
-	}
-	if strings.TrimSpace(path) == "" {
+// shareTimeError is the error of a From or a To that does not parse.
+const shareTimeError = "Enter a time such as 2026-04-22T09:00:00Z"
+
+// sharePathError checks the form of the file path. It returns the error
+// text, or empty for a valid path. The host checks the file system.
+func sharePathError(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
 		return "Enter a file path"
 	}
-	if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(path)), ".ics") {
+	if !strings.HasSuffix(strings.ToLower(path), ".ics") {
 		return "File path must end with .ics"
 	}
 	return ""

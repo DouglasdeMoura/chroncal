@@ -129,6 +129,7 @@ const (
 	pendingActionCalendarKeepLocal
 	pendingActionCalendarDelete
 	pendingActionPlaintextOptIn // plaintext credential storage opt-in
+	pendingActionShareOverwrite // share export over files that exist
 	// Choice dialogs.
 	pendingActionEventDeleteScope        // recurring delete scope
 	pendingActionEditScope               // recurring edit scope
@@ -163,7 +164,8 @@ type pendingTarget struct {
 	defaultCands []accountDefaultCandidate
 	entries      []trash.Entry // purgeEntries
 	move         *calendarMoveState
-	retry        tea.Msg // plaintextOptIn: the refused request
+	retry        tea.Msg     // plaintextOptIn: the refused request
+	share        shareExport // shareOverwrite: the checked request
 }
 
 // isCalendarMove reports whether the armed action drives the calendar
@@ -507,7 +509,6 @@ type Model struct {
 	paletteOpen     bool
 	shareDialog     ShareDialogModel
 	shareOpen       bool
-	shareOverwrite  bool
 	// pending is the single armed intent behind an open confirm or choice
 	// dialog (see pendingAction). armConfirm and armChoice set it;
 	// clearPending resets it.

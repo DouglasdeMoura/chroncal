@@ -8,23 +8,6 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/sharefreebusy"
 )
 
-func TestValidateShareExport(t *testing.T) {
-	from := time.Date(2026, 4, 22, 9, 0, 0, 0, time.Local)
-	to := time.Date(2026, 4, 22, 17, 0, 0, 0, time.Local)
-	if got := ValidateShareExport(from, to, "/tmp/share.ics"); got != "" {
-		t.Fatalf("valid = %q", got)
-	}
-	if got := ValidateShareExport(to, from, "/tmp/share.ics"); got == "" {
-		t.Fatal("reverse range must fail")
-	}
-	if got := ValidateShareExport(from, to, "/tmp/share.txt"); got == "" {
-		t.Fatal("non-ics path must fail")
-	}
-	if got := ValidateShareExport(time.Time{}, to, "/tmp/share.ics"); got == "" {
-		t.Fatal("zero From must fail")
-	}
-}
-
 func TestClampWorkHoursKeepsBusinessTime(t *testing.T) {
 	free := []freebusy.Period{{Start: time.Date(2026, 4, 22, 0, 0, 0, 0, time.Local), End: time.Date(2026, 4, 22, 23, 0, 0, 0, time.Local)}}
 	got := sharefreebusy.ClampWorkHours(free)

@@ -22,9 +22,9 @@ const (
 	overlayTrash
 	overlayCalendarManager
 	overlayForm
+	overlayShare
 	overlayViewDialog
 	overlayDialog
-	overlayShare
 )
 
 // overlayLayer is one active modal. passthrough is true when this layer
@@ -191,17 +191,6 @@ func (m Model) overlayStack() []overlayLayer {
 			},
 		})
 	}
-	if m.shareOpen {
-		layers = append(layers, overlayLayer{
-			kind:        overlayShare,
-			passthrough: passUnlessInput,
-			update: func(m *Model, msg tea.Msg) tea.Cmd {
-				var cmd tea.Cmd
-				m.shareDialog, cmd = m.shareDialog.Update(msg)
-				return cmd
-			},
-		})
-	}
 	if m.confirmOpen && m.pending.kind != pendingActionQuit {
 		layers = append(layers, overlayLayer{
 			kind:        overlayConfirm,
@@ -297,6 +286,17 @@ func (m Model) overlayStack() []overlayLayer {
 			update: func(m *Model, msg tea.Msg) tea.Cmd {
 				var cmd tea.Cmd
 				m.form, cmd = m.form.Update(msg)
+				return cmd
+			},
+		})
+	}
+	if m.shareOpen {
+		layers = append(layers, overlayLayer{
+			kind:        overlayShare,
+			passthrough: passUnlessInput,
+			update: func(m *Model, msg tea.Msg) tea.Cmd {
+				var cmd tea.Cmd
+				m.shareDialog, cmd = m.shareDialog.Update(msg)
 				return cmd
 			},
 		})

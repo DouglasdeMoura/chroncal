@@ -185,6 +185,7 @@ func TestClearPendingZerosWholeStruct(t *testing.T) {
 				defaultCands: []accountDefaultCandidate{{id: 9, name: "Home"}},
 				entries:      []trash.Entry{{Kind: trash.KindEvent}},
 				move:         &calendarMoveState{sourceID: 1},
+				share:        shareExport{ids: []int64{1}},
 			},
 		},
 	}
