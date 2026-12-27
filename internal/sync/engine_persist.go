@@ -549,8 +549,9 @@ type fetchedResource struct {
 // the server before they decide not to import it. imported reports whether
 // the body produced a live import. warnings carries the import and persist
 // warnings for the pull result. err is non-nil only when the import reached
-// persistImported and the persist failed; the caller must then treat the
-// pull as incomplete and withhold the sync-token.
+// persistImported and a write failed: the persist or the sync row (issue
+// #1023). The caller must then treat the pull as incomplete and withhold the
+// sync-token.
 func (e *Engine) importFetchedResource(ctx context.Context, calendarID int64, tombstonedUIDs map[string]bool, res fetchedResource) (uid string, imported bool, warnings []ImportWarning, err error) {
 	// The conflict row needs the server body as text. Encode it before the
 	// import, because the import resolves TZID parameters in res.data in
@@ -685,7 +686,12 @@ func (e *Engine) importFetchedResource(ctx context.Context, calendarID int64, to
 		Dirty:        0,
 		SyncStrategy: "sync-token",
 	}); err != nil {
-		e.logger.Error("upsert sync resource", "uid", uid, "error", err)
+		// Without the row, the resource has no current etag. The import must
+		// then count as failed: the pull withholds the sync-token, and the
+		// next pull fetches the body again (issue #1023).
+		e.logger.Error("upsert sync resource", "uid", uid, "path", res.href, "error", err)
+		e.dropImportDirtyMark(ctx, calendarID, uid, revs[uid])
+		return uid, false, warnings, fmt.Errorf("record sync state of %s: %w", uid, err)
 	}
 	// persistImported goes through the event/todo/journal services, whose
 	// Replace* methods all flip dirty=1 via MarkResourceDirty as a side
@@ -703,6 +709,27 @@ func (e *Engine) importFetchedResource(ctx context.Context, calendarID int64, to
 
 	e.logger.Debug("pulled resource", "uid", uid, "path", res.href, "etag", res.etag)
 	return uid, true, warnings, nil
+}
+
+// dropImportDirtyMark clears the dirty mark that the import of uid set, when
+// the write of its sync row failed. The local rows hold the server body, but
+// the row keeps its old etag. A push of that row would get 412 and record a
+// conflict between two equal bodies. The rev guard keeps a local edit that
+// landed after the import dirty. The clear is best effort: a failure only
+// logs.
+func (e *Engine) dropImportDirtyMark(ctx context.Context, calendarID int64, uid string, rev int64) {
+	row, err := e.q.GetSyncResource(ctx, storage.GetSyncResourceParams{CalendarID: calendarID, Uid: uid})
+	if found, ferr := storage.Found(err); !found {
+		if ferr != nil {
+			e.logger.Warn("read the sync row of a failed import", "uid", uid, "error", ferr)
+		}
+		return
+	}
+	if _, err := e.q.ClearSyncResourceDirtyIfRev(ctx, storage.ClearSyncResourceDirtyIfRevParams{
+		CalendarID: calendarID, Uid: uid, Etag: row.Etag, RowID: row.ID, Rev: rev,
+	}); err != nil {
+		e.logger.Warn("clear the dirty mark of a failed import", "uid", uid, "error", err)
+	}
 }
 
 // dropTombstonedFromImport removes events/todos/journals whose UID is
