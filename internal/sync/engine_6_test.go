@@ -66,7 +66,7 @@ func TestEnginePushServerWinsPreservesConcurrentEditAfterPersist(t *testing.T) {
 	}
 
 	client := serverWinsConflictClient(t, "srv-wins-persist-race", nil)
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestEnginePushServerWinsKeepsDirtyWhenServerBodyEmpty(t *testing.T) {
 	}
 
 	client := emptyServerWinsConflictClient(t, "srv-wins-empty")
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}

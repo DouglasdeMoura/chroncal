@@ -108,7 +108,7 @@ func wedgeShaped(err error) bool {
 // and it exists so a deterministic local corruption cannot block every other
 // edit forever (issue #568).
 //
-// The doctor deliberately skips the organizer gate (userOrganizesEvent) that
+// The doctor deliberately skips the organizer gate (organizerOf) that
 // the regular push enforces. The doctor exists to move resources the regular
 // push cannot move. A foreign-organized meeting with an unreadable relation
 // stays wedged without this bypass.

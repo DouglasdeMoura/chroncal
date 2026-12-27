@@ -54,7 +54,7 @@ func TestEnginePushConflictRecordFailureSurfacesError(t *testing.T) {
 		t.Fatalf("create failure trigger: %v", err)
 	}
 
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictPrompt, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictPrompt, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -146,7 +146,7 @@ END:VCALENDAR
 		t.Fatalf("UpsertSyncResource: %v", err)
 	}
 
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -644,7 +644,7 @@ END:VCALENDAR
 		}
 	})
 
-	pushResult, err := engine.push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false)
+	pushResult, err := engine.push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -732,7 +732,7 @@ func TestEnginePushEscapesUIDWhenAssigningNewResourcePath(t *testing.T) {
 		}, nil
 	})
 
-	pushResult, err := engine.push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false)
+	pushResult, err := engine.push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -784,7 +784,7 @@ func TestEnginePushRejectsOffOriginStoredRemoteURL(t *testing.T) {
 		return newResponse(http.StatusCreated, map[string]string{"ETag": `"etag-off-origin"`}), nil
 	})
 
-	result, err := engine.push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -959,7 +959,7 @@ func TestEnginePushSecondEditKeepsEscapedHref(t *testing.T) {
 			}
 
 			markDirty("", "")
-			if _, err := engine.push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false); err != nil {
+			if _, err := engine.push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false); err != nil {
 				t.Fatalf("first push: %v", err)
 			}
 			res, err := q.GetSyncResource(ctx, storage.GetSyncResourceParams{CalendarID: calendarID, Uid: tc.uid})
@@ -971,7 +971,7 @@ func TestEnginePushSecondEditKeepsEscapedHref(t *testing.T) {
 			}
 
 			markDirty(res.RemoteUrl, res.Etag)
-			if _, err := engine.push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false); err != nil {
+			if _, err := engine.push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false); err != nil {
 				t.Fatalf("second push: %v", err)
 			}
 			if len(putPaths) != 2 || putPaths[0] != tc.wantPath || putPaths[1] != tc.wantPath {

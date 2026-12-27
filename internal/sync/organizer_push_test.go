@@ -2,10 +2,12 @@ package sync
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/douglasdemoura/chroncal/internal/event"
+	icalPkg "github.com/douglasdemoura/chroncal/internal/ical"
 	"github.com/douglasdemoura/chroncal/internal/model"
 	"github.com/douglasdemoura/chroncal/internal/storage"
 )
@@ -73,6 +75,75 @@ func TestPushOfAnEventWithAnOrganizer(t *testing.T) {
 				t.Fatal(err)
 			}
 			check(pushed, cleanPush(t, engine, calA), puts+1)
+		})
+	}
+}
+
+// inviteOn gives a pushed event of calID with the organizer boss@example.com
+// and the guests, and one unsent edit. client is the PRODID of the last
+// client that wrote the server object. "" keeps the object of chroncal.
+func inviteOn(t *testing.T, engine *Engine, srv *icloudFakeServer, q *storage.Queries, calID int64, client string, guests ...string) event.Event {
+	t.Helper()
+	evt := createPushedEvent(t, engine, calID)
+	if client != "" {
+		path := "/cal/a/" + evt.UID + ".ics"
+		srv.setRemoteBody(path, strings.Replace(srv.body(path), icalPkg.ProductID, client, 1))
+		seenEtag(t, q, srv, calID, evt.UID, path)
+	}
+	attendees := []model.Attendee{{Email: "boss@example.com", Organizer: true, Role: "CHAIR"}}
+	for _, g := range guests {
+		attendees = append(attendees, model.Attendee{Email: g, Role: "REQ-PARTICIPANT"})
+	}
+	if err := engine.events.ReplaceAttendees(context.Background(), evt.ID, attendees); err != nil {
+		t.Fatal(err)
+	}
+	return evt
+}
+
+// TestOrganizerGateAndTheAddressesOfTheUser checks the rule table of
+// AGENTS.md: each known address counts, and a calendar with no known address
+// holds back only what the user possibly does not organize (issue #958).
+func TestOrganizerGateAndTheAddressesOfTheUser(t *testing.T) {
+	t.Parallel()
+	const other = "-//Other//Client//EN"
+	for _, tc := range []struct {
+		name, owner, username, client string
+		guests                        []string
+		wantNote                      string // "" means that the edit goes out
+	}{
+		{"owner email is a guest", "me@example.com", "login@example.com", other, []string{"me@example.com"}, "only its organizer"},
+		{"username is a guest", "me@example.com", "login@example.com", other, []string{"LOGIN@example.com"}, "only its organizer"},
+		{"user is no guest", "me@example.com", "login@example.com", other, []string{"guest@example.com"}, ""},
+		{"no address, guests", "", "jdoe", other, []string{"jdoe@example.com"}, "--email"},
+		{"no username, guests", "", "", other, []string{"guest@example.com"}, "--email"},
+		{"no address, no guest", "", "jdoe", other, nil, ""},
+		{"no address, organizer again as guest", "", "jdoe", other, []string{"BOSS@example.com"}, ""},
+		{"no address, object from chroncal", "", "jdoe", "", []string{"guest@example.com"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			engine, q, srv, calA, _ := newICloudPairEngine(t)
+			if err := q.UpdateCalendarOwnerEmail(ctx, storage.UpdateCalendarOwnerEmailParams{ID: calA, OwnerEmail: tc.owner}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := engine.db.ExecContext(ctx, `UPDATE accounts SET username = ?`, tc.username); err != nil {
+				t.Fatal(err)
+			}
+			evt := inviteOn(t, engine, srv, q, calA, tc.client, tc.guests...)
+			res := cleanPush(t, engine, calA)
+			if tc.wantNote == "" {
+				if res.Pushed != 1 || len(res.NotSent) != 0 {
+					t.Fatalf("push = %+v, want one push", res)
+				}
+				return
+			}
+			if res.Pushed != 0 || len(res.NotSent) != 1 || !strings.Contains(res.NotSent[0].Message, tc.wantNote) {
+				t.Fatalf("push = %+v, want one note with %q", res, tc.wantNote)
+			}
+			if sr := syncRow(t, q, calA, evt.UID); sr.Dirty != 0 {
+				t.Error("the held edit stays dirty, so each sync reports it again")
+			}
 		})
 	}
 }

@@ -321,8 +321,8 @@ func TestOrganizerGateIsScopedToTheCalendar(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetAccount: %v", err)
 		}
-		push, err := gatedByOrganizerOn(ctx, q, tc.calID, resolvePushIdentity(cal, account), ownerTypeEvent, evtA.UID)
-		if err != nil || push != tc.want {
+		push, err := organizerOf(ctx, q, tc.calID, evtA.UID, userAddresses(cal, account))
+		if err != nil || (push == organizerOther) != tc.want {
 			t.Errorf("push gate of calendar %d = %v, %v; want %v", tc.calID, push, err, tc.want)
 		}
 		target, err := targetPushGatedFor(ctx, q, cal, ownerTypeEvent, evtA.UID)

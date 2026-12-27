@@ -62,7 +62,7 @@ func TestEnginePushSurfacesFinalizeFailure(t *testing.T) {
 		t.Fatalf("UpsertSyncResource: %v", err)
 	}
 
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestEnginePushSurfacesRemoteHrefFailure(t *testing.T) {
 		t.Fatalf("UpsertSyncResource: %v", err)
 	}
 
-	result, err := engine.push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}

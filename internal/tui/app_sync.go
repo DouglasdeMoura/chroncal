@@ -371,7 +371,7 @@ func syncNewlyLinkedCalendars(ctx context.Context, svc *syncpkg.Service, ids []i
 // notSentSegment names the edits that the client does not send. The engine
 // clears their mark, so no later sync names them again.
 func notSentSegment(n int) string {
-	return fmt.Sprintf("%d %s not sent: only the organizer can change the event", n, pluralize(n, "change", "changes"))
+	return fmt.Sprintf("%d %s not sent: you are not the organizer, or the calendar has no owner email", n, pluralize(n, "change", "changes"))
 }
 
 // appendNotSent suffixes a status line with notSentSegment when n is not 0.

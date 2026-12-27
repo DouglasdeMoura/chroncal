@@ -16,6 +16,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/todo"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,7 +144,7 @@ func TestEnginePushContinuesAfterResourceFailure(t *testing.T) {
 		t.Fatalf("UpsertSyncResource push-success: %v", err)
 	}
 
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -229,7 +230,7 @@ func TestEnginePushPreservesConcurrentEditDuringPut(t *testing.T) {
 		return newResponse(http.StatusCreated, map[string]string{"ETag": `"etag-new"`}), nil
 	})
 
-	if _, err := engine.push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false); err != nil {
+	if _, err := engine.push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false); err != nil {
 		t.Fatalf("push: %v", err)
 	}
 
@@ -244,55 +245,26 @@ func TestEnginePushPreservesConcurrentEditDuringPut(t *testing.T) {
 	}
 }
 
-// TestResolvePushIdentity locks in the precedence rules for the push
-// identity. It is now resolved from the already-loaded calendar and
-// account rows instead of a re-query of the database. A non-empty (trimmed)
-// owner_email wins. Otherwise the linked account's username is used. An
-// unlinked calendar with no owner_email yields the empty string. The
-// caller then skips the organizer gate.
-func TestResolvePushIdentity(t *testing.T) {
+// TestUserAddresses checks the known addresses of the user: the trimmed
+// owner email, then the username of the linked account.
+func TestUserAddresses(t *testing.T) {
 	t.Parallel()
-
 	accountID := int64(7)
-	tests := []struct {
+	login := storage.Account{Username: "login@example.com"}
+	for _, tt := range []struct {
 		name    string
 		cal     storage.Calendar
 		account storage.Account
-		want    string
+		want    []string
 	}{
-		{
-			name:    "owner email wins",
-			cal:     storage.Calendar{OwnerEmail: "owner@example.com", AccountID: &accountID},
-			account: storage.Account{Username: "login@example.com"},
-			want:    "owner@example.com",
-		},
-		{
-			name:    "owner email trimmed",
-			cal:     storage.Calendar{OwnerEmail: "  owner@example.com  ", AccountID: &accountID},
-			account: storage.Account{Username: "login@example.com"},
-			want:    "owner@example.com",
-		},
-		{
-			name:    "falls back to account username",
-			cal:     storage.Calendar{OwnerEmail: "   ", AccountID: &accountID},
-			account: storage.Account{Username: "login@example.com"},
-			want:    "login@example.com",
-		},
-		{
-			name:    "no owner email and no account is empty",
-			cal:     storage.Calendar{},
-			account: storage.Account{Username: "login@example.com"},
-			want:    "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := resolvePushIdentity(tt.cal, tt.account); got != tt.want {
-				t.Fatalf("resolvePushIdentity() = %q, want %q", got, tt.want)
-			}
-		})
+		{"both", storage.Calendar{OwnerEmail: "  owner@example.com  ", AccountID: &accountID}, login, []string{"owner@example.com", "login@example.com"}},
+		{"username only", storage.Calendar{OwnerEmail: "   ", AccountID: &accountID}, login, []string{"login@example.com"}},
+		{"no username", storage.Calendar{AccountID: &accountID}, storage.Account{}, nil},
+		{"no account", storage.Calendar{}, login, nil},
+	} {
+		if got := userAddresses(tt.cal, tt.account); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: userAddresses() = %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }
 
@@ -366,7 +338,7 @@ func TestEnginePushSkipsForeignOrganizedEvents(t *testing.T) {
 		return newResponse(http.StatusCreated, map[string]string{"ETag": `"new-etag"`}), nil
 	})
 
-	result, err := engine.push(ctx, client, calendarID, "/calendar/", "me@example.com", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "/calendar/", []string{"me@example.com"}, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -415,7 +387,7 @@ func TestEnginePushClearsDirtyWhenLocalRowMissing(t *testing.T) {
 		return nil, nil
 	})
 
-	result, err := engine.push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}

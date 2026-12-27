@@ -39,7 +39,7 @@ type pushResult struct {
 // user mutation: it forces the prompt behavior on a 412 (the user just
 // chose these values) and disables the open-conflict skip so the failed
 // PUT refreshes the recorded bodies with the latest local edit.
-func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int64, remoteURL, pushIdentity string, strategy ConflictStrategy, opportunistic bool) (*pushResult, error) {
+func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int64, remoteURL string, addresses []string, strategy ConflictStrategy, opportunistic bool) (*pushResult, error) {
 	// Serialize the push phase per calendar so a concurrent run cannot read the
 	// same dirty row and create a duplicate server object. See pushLock and
 	// issue #225.
@@ -106,7 +106,7 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 		// foreign-organized event here clears the dirty flag, so no sync
 		// tries the PUT again. The local row stays as it is, and the
 		// result tells the user (issue #958).
-		if gated, oErr := gatedByOrganizerOn(ctx, e.q, calendarID, pushIdentity, res.OwnerType, res.Uid); oErr != nil || gated {
+		if note, oErr := e.organizerHold(ctx, client, calendarID, addresses, res); oErr != nil || note != "" {
 			if oErr != nil {
 				// A failed lookup proves nothing. Keep the row dirty and retry
 				// on the next pass rather than guess in either direction. A
@@ -117,7 +117,7 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 				e.recordPushFailure(ctx, calendarID, res.Uid, gateErr)
 				continue
 			}
-			e.logger.Info("skip push: not the organizer", "uid", res.Uid, "owner", pushIdentity)
+			e.logger.Info("skip push: not the organizer", "uid", res.Uid, "addresses", addresses)
 			// The gate runs before the skip of an edit conflict. No push of
 			// a row that the user does not organize settles that conflict.
 			// Only a server-wins pass settles it. Under prompt and on the
@@ -219,7 +219,7 @@ func (e *Engine) push(ctx context.Context, client *caldav.Client, calendarID int
 			}); err != nil {
 				e.logger.Error("clear non-owned dirty", "uid", res.Uid, "error", err)
 			}
-			result.notSent = append(result.notSent, ImportWarning{UID: res.Uid, Message: notSentInvitation})
+			result.notSent = append(result.notSent, ImportWarning{UID: res.Uid, Message: note})
 			continue
 		}
 
@@ -984,10 +984,11 @@ func (e *Engine) endMovesOf(ctx context.Context, calendarID int64, uid string) e
 }
 
 // targetPushGatedFor reports whether the organizer gate of the calendar
-// cal holds back the event uid. The calendar has a push identity, and the
-// event is an invitation of another organizer. A local calendar and a
-// todo or a journal are never gated. It runs on the queries q, so a caller
-// in a transaction reads the account and the organizer there.
+// cal holds back the event uid: an invitation of another organizer. A local
+// calendar and a todo or a journal are never gated. A copy with an unknown
+// organizer is not gated either: the push sends the create of such a copy
+// (organizerHold). It runs on the queries q, so a caller in a transaction
+// reads the account and the organizer there.
 func targetPushGatedFor(ctx context.Context, q *storage.Queries, cal storage.Calendar, ownerType, uid string) (bool, error) {
 	if ownerType != ownerTypeEvent || !storage.CalendarLinked(cal) {
 		return false, nil
@@ -996,25 +997,43 @@ func targetPushGatedFor(ctx context.Context, q *storage.Queries, cal storage.Cal
 	if err != nil {
 		return false, fmt.Errorf("get account: %w", err)
 	}
-	return gatedByOrganizerOn(ctx, q, cal.ID, resolvePushIdentity(cal, account), ownerType, uid)
+	verdict, err := organizerOf(ctx, q, cal.ID, uid, userAddresses(cal, account))
+	return verdict == organizerOther, err
 }
 
-// gatedByOrganizerOn is the organizer gate of the push, on the queries q.
-// It reports whether a push with identity must hold back the item uid of
-// calendarID: an invitation of another organizer (userOrganizesEventOn).
-// The gate never
-// holds back a todo, a journal, or an item of an empty identity. The push
-// and targetPushGatedFor share it. A caller in a transaction passes its
-// queries.
-func gatedByOrganizerOn(ctx context.Context, q *storage.Queries, calendarID int64, identity, ownerType, uid string) (bool, error) {
-	if identity == "" || ownerType != ownerTypeEvent {
-		return false, nil
+// organizerHold returns the message for the user when the organizer gate
+// holds back the push of res, or "" when the push goes on (organizerOf). An
+// event with an unknown organizer goes out in two cases, because the user
+// created it: it has no server object yet, or chroncal wrote the server
+// object. The second case needs one read of the object.
+func (e *Engine) organizerHold(ctx context.Context, client *caldav.Client, calendarID int64, addresses []string, res storage.SyncResource) (string, error) {
+	if res.OwnerType != ownerTypeEvent {
+		return "", nil
 	}
-	organizes, err := userOrganizesEventOn(ctx, q, calendarID, uid, identity)
+	verdict, err := organizerOf(ctx, e.q, calendarID, res.Uid, addresses)
+	switch {
+	case err != nil:
+		return "", err
+	case verdict == organizerOther:
+		return notSentInvitation, nil
+	case verdict == organizerOwn || res.RemoteUrl == "":
+		return "", nil
+	}
+	server, err := caldav.Retry(ctx, syncRetryOptions, func(ctx context.Context) (*serverObject, error) {
+		return readServerObject(ctx, client, res.RemoteUrl)
+	})
+	if caldav.IsAbsent(err) {
+		return "", nil // The write itself meets the gone object.
+	}
 	if err != nil {
-		return false, err
+		return "", fmt.Errorf("read the server object: %w", err)
 	}
-	return !organizes, nil
+	if server.data != nil {
+		if p := server.data.Props.Get(ical.PropProductID); p != nil && p.Value == icalPkg.ProductID {
+			return "", nil
+		}
+	}
+	return notSentUnknownAddress, nil
 }
 
 // recordReadOnlyTargetMoveConflict records a move conflict for a move whose

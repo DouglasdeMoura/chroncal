@@ -844,7 +844,7 @@ func TestEnginePushServerWinsPreservesConcurrentEdit(t *testing.T) {
 	}
 
 	client := serverWinsConflictClient(t, "srv-wins-race", nil)
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictServerWins, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictServerWins, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}

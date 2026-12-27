@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	gosync "sync"
 	"time"
@@ -490,7 +491,7 @@ func (e *Engine) SyncCalendar(ctx context.Context, calendarID int64, strategy Co
 		}
 
 		// Phase 1: Push dirty resources.
-		pushResult, err := e.push(ctx, client, calendarID, remoteURL, resolvePushIdentity(cal, account), strategy, false)
+		pushResult, err := e.push(ctx, client, calendarID, remoteURL, userAddresses(cal, account), strategy, false)
 		if err != nil {
 			e.logger.Error("push failed", "calendar_id", calendarID, "error", err)
 			result.Errors = append(result.Errors, fmt.Errorf("push: %w", err))
@@ -605,7 +606,7 @@ func (e *Engine) PushLocalEdits(ctx context.Context, calendarID int64) (*SyncRes
 		return result, nil
 	}
 
-	pushResult, err := e.push(ctx, client, calendarID, remoteURL, resolvePushIdentity(cal, account), ConflictPrompt, true)
+	pushResult, err := e.push(ctx, client, calendarID, remoteURL, userAddresses(cal, account), ConflictPrompt, true)
 	if err != nil {
 		return result, fmt.Errorf("push: %w", err)
 	}
@@ -1225,73 +1226,91 @@ func (e *Engine) updateSyncHealth(ctx context.Context, calendarID int64, attempt
 	})
 }
 
-// resolvePushIdentity returns the email address the calendar owner uses to
-// PUT meeting resources. It prefers the calendar's stored owner_email and
-// falls back to the linked account's username. That username is the user's
-// email for both basic-auth and OAuth providers we support. It returns empty
-// when neither is known. The caller should then skip the organizer gate
-// rather than guess. The caller passes the cal and account rows (already
-// loaded by loadCalendarClient), so this performs no queries.
-func resolvePushIdentity(cal storage.Calendar, account storage.Account) string {
+// userAddresses returns the addresses that chroncal knows for the user of
+// cal: the owner email of the calendar and the username of the linked
+// account. Import and sync read no other address of the user. A username is
+// not always an email address (issue #958). The caller passes the cal and
+// account rows (already loaded by loadCalendarClient), so this performs no
+// queries.
+func userAddresses(cal storage.Calendar, account storage.Account) []string {
+	var out []string
 	if email := strings.TrimSpace(cal.OwnerEmail); email != "" {
-		return email
+		out = append(out, email)
 	}
-	if storage.CalendarLinked(cal) {
-		return account.Username
+	if name := strings.TrimSpace(account.Username); storage.CalendarLinked(cal) && name != "" {
+		out = append(out, name)
 	}
-	return ""
+	return out
 }
 
-// userOrganizesEvent reports whether the calendar owner can legitimately
-// PUT this event. It returns false only for an invitation: another address
-// organizes the event, and identity is one of its attendees. A different
-// organizer alone proves nothing. The user can write any organizer in an
-// event of their own calendar, for example a bare name, and an account
-// username is not always an email address (issue #958). The push then sends
-// the event, and a refusal of the server is an error that the user sees. The
-// compare ignores the letter case and a mailto: prefix. A missing master row
-// counts as "no organizer" so an orphaned dirty row can still push. Any other
-// failed lookup returns an error; the caller keeps the row dirty and makes
-// no guess. The master is the one in calendarID: two calendars can
-// hold the same UID (issue #842).
-func (e *Engine) userOrganizesEvent(ctx context.Context, calendarID int64, uid, identity string) (bool, error) {
-	return userOrganizesEventOn(ctx, e.q, calendarID, uid, identity)
-}
+// isAddress reports whether s can be a calendar address (RFC 5545 section
+// 3.3.3): an email address, a URI, or a path. A bare word is none.
+func isAddress(s string) bool { return strings.ContainsAny(s, "@:/") }
 
-// userOrganizesEventOn is userOrganizesEvent on the queries q, so a caller
-// in a transaction reads the organizer in that transaction.
-func userOrganizesEventOn(ctx context.Context, q *storage.Queries, calendarID int64, uid, identity string) (bool, error) {
+// organizerVerdict is the answer of the organizer gate for one event.
+type organizerVerdict int
+
+const (
+	// organizerOwn: the event has no other organizer that chroncal can
+	// prove, so the push sends it.
+	organizerOwn organizerVerdict = iota
+	// organizerOther: the event is an invitation of another organizer.
+	organizerOther
+	// organizerUnknown: another address organizes the event for its guests,
+	// and chroncal knows no address of the user. The user is possibly the
+	// organizer or a guest.
+	organizerUnknown
+)
+
+// organizerOf is the organizer gate of the push for the event uid, on the
+// queries q. AGENTS.md has the rule table. addresses are the known addresses
+// of the user (userAddresses). A different organizer alone proves nothing:
+// the user can write any organizer in an event of their own calendar, for
+// example a bare name (issue #958). The push then sends the event, and a
+// refusal of the server is an error that the user sees. The compare ignores
+// the letter case and a mailto: prefix. A missing master row counts as "no
+// organizer" so an orphaned dirty row can still push. Any other failed
+// lookup returns an error; the caller keeps the row dirty and makes no
+// guess. The master is the one in calendarID: two calendars can hold the
+// same UID (issue #842).
+func organizerOf(ctx context.Context, q *storage.Queries, calendarID int64, uid string, addresses []string) (organizerVerdict, error) {
 	row, err := q.GetEventByCalendarUID(ctx, storage.GetEventByCalendarUIDParams{CalendarID: calendarID, Uid: uid})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return true, nil
+			return organizerOwn, nil
 		}
-		return false, fmt.Errorf("get event: %w", err)
+		return organizerOwn, fmt.Errorf("get event: %w", err)
 	}
 	attendees, err := q.ListAttendeesByEventID(ctx, row.ID)
 	if err != nil {
-		return false, fmt.Errorf("list attendees: %w", err)
+		return organizerOwn, fmt.Errorf("list attendees: %w", err)
 	}
-	foreign, invited := false, false
-	for _, a := range attendees {
-		own := strings.EqualFold(stripMailtoPrefix(a.Email), stripMailtoPrefix(identity))
-		switch {
-		case a.Organizer == 1 && own:
-			return true, nil
-		case a.Organizer == 1:
-			// A bare word is not a calendar address (RFC 5545 section
-			// 3.3.3), so nobody else can organize the event with it.
-			foreign = strings.ContainsAny(a.Email, "@:/")
-		case own:
-			invited = true
-		}
+	same := func(a, b string) bool { return strings.EqualFold(stripMailtoPrefix(a), stripMailtoPrefix(b)) }
+	own := func(a storage.EventAttendee) bool {
+		return slices.ContainsFunc(addresses, func(known string) bool { return same(a.Email, known) })
 	}
-	return !foreign || !invited, nil
+	i := slices.IndexFunc(attendees, func(a storage.EventAttendee) bool { return a.Organizer == 1 })
+	// Nobody else can organize an event with a bare word as the organizer.
+	if i < 0 || !isAddress(attendees[i].Email) || own(attendees[i]) {
+		return organizerOwn, nil
+	}
+	guests := slices.DeleteFunc(slices.Clone(attendees), func(a storage.EventAttendee) bool {
+		return same(a.Email, attendees[i].Email)
+	})
+	switch {
+	case slices.ContainsFunc(guests, own):
+		return organizerOther, nil
+	case len(guests) == 0 || slices.ContainsFunc(addresses, isAddress):
+		return organizerOwn, nil
+	}
+	return organizerUnknown, nil
 }
 
-// notSentInvitation is the message of an edit that the organizer gate held
-// back.
-const notSentInvitation = "you are an attendee of this event, and only its organizer can change it on the server; the change stays on this device, and the next server update replaces it"
+// The messages of an edit that the organizer gate held back.
+const (
+	notSentInvitation     = "you are an attendee of this event, and only its organizer can change it on the server; the change stays on this device, and the next server update replaces it"
+	notSentUnknownAddress = "chroncal does not know your email address in this calendar, so it cannot tell if you organize this event; the change stays on this device, and the next server update replaces it. To send it, set your address with chroncal calendar update <calendar> --email <address>, then change the event again"
+)
 
 func stripMailtoPrefix(s string) string {
 	s = strings.TrimSpace(s)

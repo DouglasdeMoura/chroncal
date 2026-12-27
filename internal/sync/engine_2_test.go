@@ -458,7 +458,7 @@ func TestEnginePushSerializesConcurrentNewResourceCreate(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := engines[i].push(ctx, client, calendarID, "/calendar/", "", ConflictServerWins, false); err != nil {
+			if _, err := engines[i].push(ctx, client, calendarID, "/calendar/", nil, ConflictServerWins, false); err != nil {
 				t.Errorf("push: %v", err)
 			}
 		}()
@@ -545,7 +545,7 @@ END:VCALENDAR
 		t.Fatalf("UpsertSyncResource conflict-event: %v", err)
 	}
 
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictPrompt, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictPrompt, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -612,7 +612,7 @@ END:VCALENDAR
 	if err := engine.markConflictResolved(ctx, calendarID, "conflict-event", ResolutionServerAuto); err != nil {
 		t.Fatalf("markConflictResolved: %v", err)
 	}
-	second, err := engine.push(ctx, client, calendarID, "", "", ConflictPrompt, false)
+	second, err := engine.push(ctx, client, calendarID, "", nil, ConflictPrompt, false)
 	if err != nil {
 		t.Fatalf("second push: %v", err)
 	}
@@ -732,7 +732,7 @@ func testLostPutResponse(t *testing.T, dropsXProps bool) {
 		t.Fatalf("UpsertSyncResource lost-put: %v", err)
 	}
 
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictPrompt, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictPrompt, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -840,7 +840,7 @@ END:VCALENDAR
 	}
 
 	// First sync: detects the 412 and records the conflict.
-	if _, err := engine.push(ctx, client, calendarID, "", "", ConflictPrompt, false); err != nil {
+	if _, err := engine.push(ctx, client, calendarID, "", nil, ConflictPrompt, false); err != nil {
 		t.Fatalf("first push: %v", err)
 	}
 	if puts != 1 {
@@ -851,7 +851,7 @@ END:VCALENDAR
 	// skipped entirely — no second PUT, no duplicate conflict row. The skip
 	// is counted so callers can report it. Issue #610, invariant: the
 	// count must equal the open rows this pass produced.
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictPrompt, false)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictPrompt, false)
 	if err != nil {
 		t.Fatalf("second push: %v", err)
 	}
@@ -924,7 +924,7 @@ func TestEnginePushLocalEditsRefreshesOpenConflict(t *testing.T) {
 
 	// The opportunistic push (PushLocalEdits drives push with
 	// opportunistic=true) must PUT anyway.
-	result, err := engine.push(ctx, client, calendarID, "", "", ConflictPrompt, true)
+	result, err := engine.push(ctx, client, calendarID, "", nil, ConflictPrompt, true)
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
