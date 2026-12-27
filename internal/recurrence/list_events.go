@@ -574,6 +574,7 @@ type EventListParams struct {
 // calendar, status, and date-range filters compose freely. With a date
 // range, the function expands each series in it and applies the
 // overrides. With no range, it returns the series masters as they are.
+// With only a lower bound, series expansion ends thirty days after it.
 // The todo and journal lists use the same contract.
 func (s *Service) ListFilteredEvents(ctx context.Context, p EventListParams) ([]event.Event, error) {
 	qFrom, qTo := timeutil.CoverWindow(p.From, p.To)
@@ -610,7 +611,8 @@ func (s *Service) ListFilteredEvents(ctx context.Context, p EventListParams) ([]
 		return nil, err
 	}
 	if hasRange {
-		expanded, err := s.expandRecurringRows(ctx, recurringRows, p.From, p.To)
+		expandFrom, expandTo := expansionWindow(p.From, p.To)
+		expanded, err := s.expandRecurringRows(ctx, recurringRows, expandFrom, expandTo)
 		if err != nil {
 			return nil, err
 		}

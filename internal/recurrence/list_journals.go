@@ -189,7 +189,8 @@ func (s *Service) expandRecurringJournalRows(ctx context.Context, rows []storage
 
 // ListFilteredJournals returns journals that match all supplied filters. When a
 // date range is provided, recurring journals are expanded. Otherwise master
-// entries are returned as-is.
+// entries are returned as-is. With only a lower bound, series expansion ends
+// thirty days after it.
 func (s *Service) ListFilteredJournals(ctx context.Context, p JournalListParams) ([]journal.Journal, error) {
 	hasRange := !p.From.IsZero() || !p.To.IsZero()
 	// A timed DTSTART is RFC 3339 UTC text, and a date-only DTSTART is
@@ -226,7 +227,8 @@ func (s *Service) ListFilteredJournals(ctx context.Context, p JournalListParams)
 		return nil, err
 	}
 	if hasRange {
-		expanded, err := s.expandRecurringJournalRows(ctx, recurringRows, p.From, p.To)
+		expandFrom, expandTo := expansionWindow(p.From, p.To)
+		expanded, err := s.expandRecurringJournalRows(ctx, recurringRows, expandFrom, expandTo)
 		if err != nil {
 			return nil, err
 		}

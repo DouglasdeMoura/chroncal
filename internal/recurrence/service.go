@@ -22,6 +22,18 @@ func NewService(db *sql.DB, q *storage.Queries) *Service {
 	return &Service{db: db, q: q}
 }
 
+const openExpansionHorizonDays = 30
+
+// expansionWindow gives the finite expansion window of a list. The RRULE
+// iterator needs a finite end. Thirty days is the default forward window of
+// the list commands. The finite end applies only to series expansion.
+func expansionWindow(from, to time.Time) (time.Time, time.Time) {
+	if !from.IsZero() && to.IsZero() {
+		return from, timeutil.AddDays(from, openExpansionHorizonDays)
+	}
+	return from, to
+}
+
 // seriesKey identifies a recurring series. UID is unique per calendar
 // (issue #756), so the key includes calendar_id.
 func seriesKey(calendarID int64, uid string) string {

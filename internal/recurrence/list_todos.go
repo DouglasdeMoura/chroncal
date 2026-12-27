@@ -261,7 +261,8 @@ type TodoListParams struct {
 
 // ListFilteredTodos returns todos that match all supplied filters. When a date
 // range is provided, recurring todos are expanded. Otherwise master entries
-// are returned as-is.
+// are returned as-is. With only a lower bound, series expansion ends thirty
+// days after it.
 func (s *Service) ListFilteredTodos(ctx context.Context, p TodoListParams) ([]todo.Todo, error) {
 	hasRange := !p.From.IsZero() || !p.To.IsZero()
 	// A timed DUE is RFC 3339 UTC text, and a date-only DUE is date text.
@@ -297,7 +298,8 @@ func (s *Service) ListFilteredTodos(ctx context.Context, p TodoListParams) ([]to
 		return nil, err
 	}
 	if hasRange {
-		expanded, err := s.expandRecurringTodoRows(ctx, recurringRows, p.From, p.To)
+		expandFrom, expandTo := expansionWindow(p.From, p.To)
+		expanded, err := s.expandRecurringTodoRows(ctx, recurringRows, expandFrom, expandTo)
 		if err != nil {
 			return nil, err
 		}
