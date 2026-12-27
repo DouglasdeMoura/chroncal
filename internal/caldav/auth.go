@@ -115,7 +115,7 @@ func (c *oauth2HTTPClient) Do(req *http.Request) (*http.Response, error) {
 		}
 	case time.Now().After(c.expiry.Add(-30 * time.Second)):
 		newToken, newExpiry, err := c.refreshFn(req.Context())
-		if err == nil {
+		if refreshAccepted(newToken, err) {
 			c.accessToken = newToken
 			c.expiry = newExpiry
 			c.triedNoExpiry = true
@@ -133,6 +133,13 @@ func (c *oauth2HTTPClient) Do(req *http.Request) (*http.Response, error) {
 
 	req.Header.Set("Authorization", "Bearer "+token)
 	return c.inner.Do(req)
+}
+
+// refreshAccepted reports whether the server accepted a refresh that gave
+// token and err. A failed save of the new token does not change that: the
+// token works, and the server can already refuse the old one.
+func refreshAccepted(token string, err error) bool {
+	return err == nil || errors.Is(err, errPersistRefresh) && token != ""
 }
 
 // refreshNoExpiry refreshes a token with no expiry once. The caller holds mu.
@@ -163,7 +170,7 @@ func (c *oauth2HTTPClient) refreshNoExpiry(ctx context.Context) error {
 	}
 	newToken, newExpiry, err := c.refreshFn(ctx)
 	switch {
-	case err == nil, errors.Is(err, errPersistRefresh) && newToken != "":
+	case refreshAccepted(newToken, err):
 		c.accessToken = newToken
 		c.expiry = newExpiry
 	case ctx.Err() != nil:

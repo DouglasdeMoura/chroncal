@@ -408,6 +408,23 @@ func TestOAuthClientNoExpiryFailedSaveSendsNewToken(t *testing.T) {
 	h.check(t, 1, "Bearer fresh")
 }
 
+// The expired-token path keeps the new token too when the save fails. The
+// server can already refuse the old refresh token, so a second refresh can
+// end the sign-in (issue #1020). The text of the save error does not count:
+// a store error can read as a transient network error.
+func TestOAuthClientExpiredTokenFailedSaveSendsNewToken(t *testing.T) {
+	t.Parallel()
+	for _, saveErr := range []string{"keyring locked", "dial unix /run/user/1000/bus: connection refused"} {
+		h := newNoExpiryOAuth(t, func() (time.Time, error) {
+			return time.Now().Add(time.Hour), fmt.Errorf("%w: %w", errPersistRefresh, errors.New(saveErr))
+		})
+		h.client.expiry = time.Now().Add(-time.Hour)
+		h.do(t)
+		h.do(t)
+		h.check(t, 1, "Bearer fresh")
+	}
+}
+
 // A canceled request does not use up the one refresh of the client.
 func TestOAuthClientNoExpiryCanceledRequestKeepsTheAttempt(t *testing.T) {
 	t.Parallel()
