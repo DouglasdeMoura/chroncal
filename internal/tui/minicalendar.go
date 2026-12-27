@@ -9,6 +9,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // MiniMonthDateSelectedMsg is emitted when the user presses Enter on a day.
@@ -73,7 +75,7 @@ func NewMiniMonthModel(initial time.Time) MiniMonthModel {
 	d := initial
 	return MiniMonthModel{
 		cursor:       d,
-		displayMonth: time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, d.Location()),
+		displayMonth: timeutil.StartOfMonth(d, d.Location()),
 		keys:         defaultMiniMonthKeys(),
 		innerFocus:   innerFocusGrid,
 	}
@@ -174,16 +176,16 @@ func (m MiniMonthModel) RetreatFocus() MiniMonthModel {
 }
 
 func (m MiniMonthModel) moveCursor(dx, dy int) (MiniMonthModel, tea.Cmd) {
-	next := m.cursor.AddDate(0, 0, dy*7+dx)
+	next := timeutil.AddDays(m.cursor, dy*7+dx)
 	m.cursor = next
 	if next.Year() != m.displayMonth.Year() || next.Month() != m.displayMonth.Month() {
-		m.displayMonth = time.Date(next.Year(), next.Month(), 1, 0, 0, 0, 0, next.Location())
+		m.displayMonth = timeutil.StartOfMonth(next, next.Location())
 	}
 	return m, nil
 }
 
 func (m MiniMonthModel) shiftMonth(delta int) (MiniMonthModel, tea.Cmd) {
-	m.displayMonth = m.displayMonth.AddDate(0, delta, 0)
+	m.displayMonth = timeutil.StartOfMonth(m.displayMonth.AddDate(0, delta, 0), m.displayMonth.Location())
 	// Snap the cursor to the first of the new month so that when Tab
 	// arrives at the day grid after a chevron shift, the selection is the
 	// first day of the newly displayed month instead of a date that's no
@@ -194,9 +196,9 @@ func (m MiniMonthModel) shiftMonth(delta int) (MiniMonthModel, tea.Cmd) {
 
 func (m MiniMonthModel) snapToday() (MiniMonthModel, tea.Cmd) {
 	now := time.Now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := timeutil.StartOfDay(now, now.Location())
 	m.cursor = today
-	m.displayMonth = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
+	m.displayMonth = timeutil.StartOfMonth(today, today.Location())
 	return m, nil
 }
 
@@ -297,7 +299,7 @@ func (m MiniMonthModel) HandleClick(x, y int) (MiniMonthModel, tea.Cmd) {
 	if dayIndex < 0 {
 		return m, nil
 	}
-	candidate := m.displayMonth.AddDate(0, 0, dayIndex)
+	candidate := timeutil.AddDays(m.displayMonth, dayIndex)
 	if candidate.Month() != m.displayMonth.Month() {
 		return m, nil
 	}
@@ -414,7 +416,7 @@ func (m MiniMonthModel) View() string {
 			// Paint the inter-day gap when the current day and the next
 			// are both inside the range, so the selection reads as a
 			// continuous ribbon instead of isolated reversed cells.
-			next := cur.AddDate(0, 0, 1)
+			next := timeutil.AddDays(cur, 1)
 			if next.Month() == first.Month() && m.inRangeInclusive(cur) && m.inRangeInclusive(next) {
 				nextEndpoint, _ := m.rangePosition(next)
 				if !isEndpoint && !nextEndpoint && m.rangeColor != nil {
@@ -432,7 +434,7 @@ func (m MiniMonthModel) View() string {
 				b.WriteString(" ")
 			}
 		}
-		cur = cur.AddDate(0, 0, 1)
+		cur = timeutil.AddDays(cur, 1)
 	}
 	if col != 0 {
 		// Pad the trailing partial row so its width matches full rows; this
@@ -495,11 +497,11 @@ func (m MiniMonthModel) rangePosition(d time.Time) (isEndpoint, isInRange bool) 
 func addMonthClamped(t time.Time, months int) time.Time {
 	y, m, d := t.Date()
 	newMonth := time.Month(int(m) + months)
-	maxDay := time.Date(y, newMonth+1, 0, 0, 0, 0, 0, t.Location()).Day()
+	maxDay := time.Date(y, newMonth+1, 0, 0, 0, 0, 0, time.UTC).Day()
 	if d > maxDay {
 		d = maxDay
 	}
-	return time.Date(y, newMonth, d, 0, 0, 0, 0, t.Location())
+	return timeutil.StartOfDay(time.Date(y, newMonth, d, 0, 0, 0, 0, time.UTC), t.Location())
 }
 
 // renderMiniCalendar draws a compact month grid.
@@ -507,9 +509,9 @@ func renderMiniCalendar(selected, today time.Time, indent int, theme Theme, week
 	y, mo, _ := selected.Date()
 	loc := selected.Location()
 
-	first := time.Date(y, mo, 1, 0, 0, 0, 0, loc)
+	first := timeutil.StartOfDay(time.Date(y, mo, 1, 0, 0, 0, 0, time.UTC), loc)
 	startDow := weekdayOffset(first, weekStart)
-	daysInMonth := time.Date(y, mo+1, 0, 0, 0, 0, 0, loc).Day()
+	daysInMonth := time.Date(y, mo+1, 0, 0, 0, 0, 0, time.UTC).Day()
 
 	pad := strings.Repeat(" ", indent)
 	faint := lipgloss.NewStyle().Faint(true)
@@ -526,7 +528,7 @@ func renderMiniCalendar(selected, today time.Time, indent int, theme Theme, week
 				cells = append(cells, "  ")
 			} else {
 				cell := fmt.Sprintf("%2d", dayNum)
-				d := time.Date(y, mo, dayNum, 0, 0, 0, 0, loc)
+				d := timeutil.StartOfDay(time.Date(y, mo, dayNum, 0, 0, 0, 0, time.UTC), loc)
 				if sameDay(d, selected) {
 					cell = lipgloss.NewStyle().Reverse(true).Bold(true).Render(cell)
 				} else if sameDay(d, today) {

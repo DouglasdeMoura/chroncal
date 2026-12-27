@@ -3,6 +3,8 @@ package tui
 import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // Focus-zone IDs used by currentZone and the tab-order helpers. Kept as
@@ -137,7 +139,7 @@ func (m EventDialogModel) handleKey(msg tea.KeyPressMsg) (EventDialogModel, tea.
 	case key.Matches(msg, m.keys.Left):
 		switch m.currentZone() {
 		case zoneList:
-			prev := m.day.AddDate(0, 0, -1)
+			prev := timeutil.AddDays(m.day, -1)
 			return m, func() tea.Msg { return DialogDayChangedMsg{Day: prev} }
 		case zoneRSVP:
 			if len(rsvp) > 0 {
@@ -154,7 +156,7 @@ func (m EventDialogModel) handleKey(msg tea.KeyPressMsg) (EventDialogModel, tea.
 	case key.Matches(msg, m.keys.Right):
 		switch m.currentZone() {
 		case zoneList:
-			next := m.day.AddDate(0, 0, 1)
+			next := timeutil.AddDays(m.day, 1)
 			return m, func() tea.Msg { return DialogDayChangedMsg{Day: next} }
 		case zoneRSVP:
 			if len(rsvp) > 0 {

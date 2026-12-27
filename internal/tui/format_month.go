@@ -9,6 +9,8 @@ import (
 
 	lipgloss "charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 type CalendarOptions struct {
@@ -32,7 +34,7 @@ type CalendarOptions struct {
 // column). Thursday is always in the same ISO week as the row's dates.
 func isoWeekForRow(anchor time.Time, weekStart time.Weekday, week int) int {
 	thursdayOffset := (int(time.Thursday) - int(weekStart) + 7) % 7
-	d := anchor.AddDate(0, 0, week*7+thursdayOffset)
+	d := timeutil.AddDays(anchor, week*7+thursdayOffset)
 	_, w := d.ISOWeek()
 	return w
 }
@@ -45,8 +47,8 @@ func weekdayOffset(d time.Time, weekStart time.Weekday) int {
 // calendarGridAnchor returns the date of the top-left cell of the calendar
 // grid for the given month and week start.
 func calendarGridAnchor(month time.Time, weekStart time.Weekday) time.Time {
-	first := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.Local)
-	return first.AddDate(0, 0, -weekdayOffset(first, weekStart))
+	first := timeutil.StartOfMonth(month, time.Local)
+	return timeutil.AddDays(first, -weekdayOffset(first, weekStart))
 }
 
 // distributeCells splits avail into n cell sizes each >= minSize. It spreads
@@ -88,7 +90,7 @@ func Calendar(opts CalendarOptions) string {
 	}
 
 	anchor := calendarGridAnchor(opts.Month, opts.WeekStartsOn)
-	first := time.Date(opts.Month.Year(), opts.Month.Month(), 1, 0, 0, 0, 0, time.Local)
+	first := timeutil.StartOfMonth(opts.Month, time.Local)
 
 	eventsByDay := make(map[string][]CalendarEvent)
 	for _, ev := range opts.Events {
@@ -115,7 +117,7 @@ func Calendar(opts CalendarOptions) string {
 			weekLabel = fmt.Sprintf("W%d", isoWeekForRow(anchor, opts.WeekStartsOn, week))
 		}
 		for col := range 7 {
-			d := anchor.AddDate(0, 0, week*7+col)
+			d := timeutil.AddDays(anchor, week*7+col)
 			dayKey := d.Format("2006-01-02")
 			inMonth := d.Month() == first.Month() && d.Year() == first.Year()
 
@@ -172,7 +174,7 @@ func renderWeekdayRow(anchor time.Time, cellWs []int) string {
 		if i > 0 {
 			b.WriteString(" ")
 		}
-		label := strings.ToLower(anchor.AddDate(0, 0, i).Format("Mon"))
+		label := strings.ToLower(timeutil.AddDays(anchor, i).Format("Mon"))
 		b.WriteString(lipgloss.NewStyle().
 			Width(cellWs[i]).
 			Align(lipgloss.Center).
@@ -187,7 +189,7 @@ func findCellIndex(anchor, d time.Time) (int, int) {
 	target := d.Local().Format("2006-01-02")
 	for week := range 6 {
 		for col := range 7 {
-			cell := anchor.AddDate(0, 0, week*7+col)
+			cell := timeutil.AddDays(anchor, week*7+col)
 			if cell.Format("2006-01-02") == target {
 				return week, col
 			}

@@ -6,6 +6,8 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 type DayChangedMsg struct{ Day time.Time }
@@ -196,13 +198,13 @@ func (m DayModel) Update(msg tea.Msg) (DayModel, tea.Cmd) {
 	case key.Matches(keyMsg, m.keys.ScrollDown):
 		m.scrollOffset = min(m.scrollOffset+m.linesPerHour, m.maxScroll())
 	case key.Matches(keyMsg, m.keys.PrevDay):
-		m.cursor = m.cursor.AddDate(0, 0, -1)
+		m.cursor = timeutil.AddDays(m.cursor, -1)
 	case key.Matches(keyMsg, m.keys.NextDay):
-		m.cursor = m.cursor.AddDate(0, 0, 1)
+		m.cursor = timeutil.AddDays(m.cursor, 1)
 	case key.Matches(keyMsg, m.keys.PrevBracket):
-		m.cursor = m.cursor.AddDate(0, 0, -1)
+		m.cursor = timeutil.AddDays(m.cursor, -1)
 	case key.Matches(keyMsg, m.keys.NextBracket):
-		m.cursor = m.cursor.AddDate(0, 0, 1)
+		m.cursor = timeutil.AddDays(m.cursor, 1)
 	case key.Matches(keyMsg, m.keys.Today):
 		m.cursor = m.today
 		now := time.Now().Local()

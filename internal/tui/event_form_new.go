@@ -12,6 +12,7 @@ import (
 
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // NewEventFormModel creates a new event form for the given day.
@@ -200,12 +201,12 @@ func multiDayEndDate(ev event.Event) (time.Time, bool) {
 	}
 	s := ev.StartTime.In(displayLoc)
 	e := ev.EndTime.In(displayLoc)
-	startDay := time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, s.Location())
-	endDay := time.Date(e.Year(), e.Month(), e.Day(), 0, 0, 0, 0, e.Location())
+	startDay := timeutil.StartOfDay(s, s.Location())
+	endDay := timeutil.StartOfDay(e, e.Location())
 	// If the end instant is exactly midnight of the next day, the event
 	// doesn't actually touch that day (exclusive semantics).
 	if e.Equal(endDay) && !endDay.Equal(startDay) {
-		endDay = endDay.AddDate(0, 0, -1)
+		endDay = timeutil.AddDays(endDay, -1)
 	}
 	if endDay.After(startDay) {
 		return endDay, true

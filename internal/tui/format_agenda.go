@@ -11,6 +11,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/termcolor"
 	"github.com/douglasdemoura/chroncal/internal/textsafe"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // formatTimeColumn returns a fixed-width label for an event's time slot.
@@ -53,7 +54,7 @@ func effectiveStartOnDay(ev event.Event, day time.Time, dayIndex int) time.Time 
 	if dayIndex == 1 {
 		return ev.StartTime
 	}
-	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, day.Location())
+	return timeutil.StartOfDay(day, day.Location())
 }
 
 // spanDays returns the local calendar days an event touches. The end time
@@ -67,10 +68,10 @@ func spanDays(ev event.Event) []time.Time {
 	if ev.AllDay {
 		s := ev.StartTime.UTC()
 		e := ev.EndTime.UTC()
-		startDay := time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, time.Local)
+		startDay := timeutil.StartOfDay(s, time.Local)
 		var days []time.Time
-		for d := s; d.Before(e); d = d.AddDate(0, 0, 1) {
-			days = append(days, time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.Local))
+		for d := s; d.Before(e); d = timeutil.AddDays(d, 1) {
+			days = append(days, timeutil.StartOfDay(d, time.Local))
 		}
 		if len(days) == 0 {
 			days = []time.Time{startDay}
@@ -78,13 +79,13 @@ func spanDays(ev event.Event) []time.Time {
 		return days
 	}
 	s := ev.StartTime.Local()
-	startDay := time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, s.Location())
+	startDay := timeutil.StartOfDay(s, s.Location())
 	e := ev.EndTime.Local()
 	if !e.After(s) {
 		return []time.Time{startDay}
 	}
 	var days []time.Time
-	for d := startDay; d.Before(e); d = d.AddDate(0, 0, 1) {
+	for d := startDay; d.Before(e); d = timeutil.AddDays(d, 1) {
 		days = append(days, d)
 	}
 	if len(days) == 0 {
@@ -194,9 +195,9 @@ func FormatEventList(opts FormatEventListOptions) string {
 	}
 
 	if opts.ShowAllDays && !opts.From.IsZero() && !opts.To.IsZero() {
-		from := time.Date(opts.From.Year(), opts.From.Month(), opts.From.Day(), 0, 0, 0, 0, time.Local)
-		to := time.Date(opts.To.Year(), opts.To.Month(), opts.To.Day(), 0, 0, 0, 0, time.Local)
-		for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
+		from := timeutil.StartOfDay(opts.From, time.Local)
+		to := timeutil.StartOfDay(opts.To, time.Local)
+		for d := from; d.Before(to); d = timeutil.AddDays(d, 1) {
 			addDay(d)
 		}
 	} else {

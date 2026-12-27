@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/recurrence"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 	"github.com/douglasdemoura/chroncal/internal/trash"
 )
 
@@ -20,15 +21,15 @@ func (m Model) expectedEventRange() (time.Time, time.Time) {
 	switch m.viewMode {
 	case viewDay:
 		d := m.day.Cursor()
-		return localSpanQueryRange(d, d.AddDate(0, 0, 1))
+		return localSpanQueryRange(d, timeutil.AddDays(d, 1))
 	case viewWeek:
 		start := m.week.WeekStartDate()
-		return localSpanQueryRange(start, start.AddDate(0, 0, 7))
+		return localSpanQueryRange(start, timeutil.AddDays(start, 7))
 	case viewAgenda:
 		return localSpanQueryRange(m.agenda.WindowStart(), m.agenda.WindowEnd())
 	default:
 		anchor := calendarGridAnchor(m.calendar.Month(), m.calendar.WeekStart())
-		return localSpanQueryRange(anchor, anchor.AddDate(0, 0, 42))
+		return localSpanQueryRange(anchor, timeutil.AddDays(anchor, 42))
 	}
 }
 
@@ -43,8 +44,8 @@ func (m Model) expectedEventRange() (time.Time, time.Time) {
 func localSpanQueryRange(fromDay, toDay time.Time) (time.Time, time.Time) {
 	from := time.Date(fromDay.Year(), fromDay.Month(), fromDay.Day(), 0, 0, 0, 0, time.UTC)
 	to := time.Date(toDay.Year(), toDay.Month(), toDay.Day(), 0, 0, 0, 0, time.UTC)
-	localFrom := time.Date(fromDay.Year(), fromDay.Month(), fromDay.Day(), 0, 0, 0, 0, time.Local).UTC()
-	localTo := time.Date(toDay.Year(), toDay.Month(), toDay.Day(), 0, 0, 0, 0, time.Local).UTC()
+	localFrom := timeutil.StartOfDay(fromDay, time.Local).UTC()
+	localTo := timeutil.StartOfDay(toDay, time.Local).UTC()
 	if localFrom.Before(from) {
 		from = localFrom
 	}
@@ -325,7 +326,7 @@ func EventCalendarDays(e event.Event) []time.Time {
 		startDay := time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, time.UTC)
 		end := e.EndTime.UTC()
 		var days []time.Time
-		for d := startDay; d.Before(end); d = d.AddDate(0, 0, 1) {
+		for d := startDay; d.Before(end); d = timeutil.AddDays(d, 1) {
 			days = append(days, d)
 		}
 		if len(days) == 0 {
@@ -335,12 +336,12 @@ func EventCalendarDays(e event.Event) []time.Time {
 	}
 	s := e.StartTime.Local()
 	end := e.EndTime.Local()
-	startDay := time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, s.Location())
+	startDay := timeutil.StartOfDay(s, s.Location())
 	if !end.After(s) {
 		return []time.Time{startDay}
 	}
 	var days []time.Time
-	for d := startDay; d.Before(end); d = d.AddDate(0, 0, 1) {
+	for d := startDay; d.Before(end); d = timeutil.AddDays(d, 1) {
 		days = append(days, d)
 	}
 	if len(days) == 0 {
@@ -358,8 +359,8 @@ func clipEventToDay(e event.Event, day time.Time) (time.Time, time.Time) {
 	if e.AllDay {
 		return e.StartTime, e.EndTime
 	}
-	dayStart := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, day.Location())
-	dayEnd := dayStart.AddDate(0, 0, 1)
+	dayStart := timeutil.StartOfDay(day, day.Location())
+	dayEnd := timeutil.AddDays(dayStart, 1)
 	start := e.StartTime.Local()
 	if start.Before(dayStart) {
 		start = dayStart

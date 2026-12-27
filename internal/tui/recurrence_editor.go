@@ -10,6 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/teambition/rrule-go"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 type recurrenceEditorMsg int
@@ -492,13 +494,13 @@ func (m RecurrenceEditorModel) handleEndsDateKey(msg tea.KeyPressMsg) Recurrence
 	}
 	switch msg.String() {
 	case "left", "h":
-		m.endsDate = m.endsDate.AddDate(0, 0, -1)
+		m.endsDate = timeutil.AddDays(m.endsDate, -1)
 	case "right", "l":
-		m.endsDate = m.endsDate.AddDate(0, 0, 1)
+		m.endsDate = timeutil.AddDays(m.endsDate, 1)
 	case "up", "k":
-		m.endsDate = m.endsDate.AddDate(0, 0, -7)
+		m.endsDate = timeutil.AddDays(m.endsDate, -7)
 	case "down", "j":
-		m.endsDate = m.endsDate.AddDate(0, 0, 7)
+		m.endsDate = timeutil.AddDays(m.endsDate, 7)
 	case "[":
 		m.endsDate = addMonthClamped(m.endsDate, -1)
 	case "]":
@@ -553,16 +555,16 @@ func (m RecurrenceEditorModel) HandleEndsDateMouse(msg tea.MouseClickMsg, picker
 
 	y, mo, _ := m.endsDate.Date()
 	loc := m.endsDate.Location()
-	first := time.Date(y, mo, 1, 0, 0, 0, 0, loc)
+	first := timeutil.StartOfDay(time.Date(y, mo, 1, 0, 0, 0, 0, time.UTC), loc)
 	startDow := weekdayOffset(first, m.weekStart)
-	daysInMonth := time.Date(y, mo+1, 0, 0, 0, 0, 0, loc).Day()
+	daysInMonth := time.Date(y, mo+1, 0, 0, 0, 0, 0, time.UTC).Day()
 
 	dayNum := ry*7 + dow - startDow + 1
 	if dayNum < 1 || dayNum > daysInMonth {
 		return m
 	}
 
-	m.endsDate = time.Date(y, mo, dayNum, 0, 0, 0, 0, loc)
+	m.endsDate = timeutil.StartOfDay(time.Date(y, mo, dayNum, 0, 0, 0, 0, time.UTC), loc)
 	m.endsDatePicker = false
 	m.updatePreview()
 	m.syncFromForm()

@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/key"
 
 	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // Agenda window sizing constants. The window grows as the user scrolls
@@ -145,7 +146,7 @@ func NewAgendaModel(today time.Time) AgendaModel {
 		cursor:         t,
 		today:          t,
 		windowStart:    t,
-		windowEnd:      t.AddDate(0, 0, AgendaWindowDays),
+		windowEnd:      timeutil.AddDays(t, AgendaWindowDays),
 		selected:       -1,
 		keys:           defaultAgendaKeys(),
 		fillExpandRows: -1,
@@ -177,7 +178,7 @@ func (m AgendaModel) WindowEnd() time.Time { return m.windowEnd }
 func (m AgendaModel) ResetWindow(day time.Time) AgendaModel {
 	d := dayAligned(day)
 	m.windowStart = d
-	m.windowEnd = d.AddDate(0, 0, AgendaWindowDays)
+	m.windowEnd = timeutil.AddDays(d, AgendaWindowDays)
 	m.anchorDay = time.Time{}
 	m.reloadPending = false
 	m.fillExpandRows = -1
@@ -186,11 +187,11 @@ func (m AgendaModel) ResetWindow(day time.Time) AgendaModel {
 }
 
 func dayAligned(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+	return timeutil.StartOfDay(t, t.Location())
 }
 
 func firstOfMonth(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
+	return timeutil.StartOfMonth(t, t.Location())
 }
 
 func daysBetween(a, b time.Time) int {
@@ -416,7 +417,7 @@ func hasEvent(r agendaRow) bool {
 // renderer can show the day-column label above it. When showEmpty is true,
 // days with no events get a non-selectable emptyDay placeholder row.
 func buildAgendaRows(events []event.Event, start time.Time, days int, showEmpty bool) []agendaRow {
-	end := start.AddDate(0, 0, days)
+	end := timeutil.AddDays(start, days)
 
 	byDay := make(map[string][]eventListDayEntry)
 	for _, ev := range events {
@@ -453,7 +454,7 @@ func buildAgendaRows(events []event.Event, start time.Time, days int, showEmpty 
 	firstMonth := monthKey(start)
 	prevMonth := ""
 	for i := range days {
-		d := start.AddDate(0, 0, i)
+		d := timeutil.AddDays(start, i)
 		key := d.Format("2006-01-02")
 		entries := byDay[key]
 		if len(entries) == 0 && !showEmpty {
@@ -543,7 +544,7 @@ func firstCurrentOrNextOn(rows []agendaRow, day, now time.Time) int {
 // day is on or after the cursor. Falls back to the first selectable
 // row, or -1 when rows has none.
 func firstSelectableOnOrAfter(rows []agendaRow, cursor time.Time) int {
-	anchor := time.Date(cursor.Year(), cursor.Month(), cursor.Day(), 0, 0, 0, 0, cursor.Location())
+	anchor := timeutil.StartOfDay(cursor, cursor.Location())
 	first := -1
 	for i, r := range rows {
 		if !isSelectableRow(r) {

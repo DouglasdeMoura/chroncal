@@ -14,6 +14,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
 	"github.com/douglasdemoura/chroncal/internal/textsafe"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // EventDialogClosedMsg is emitted when the dialog requests to close.
@@ -463,7 +464,7 @@ func formatEventLabel(ev event.Event, day time.Time) string {
 	}
 	start := ev.StartTime.Local()
 	d := day.Local()
-	if dayStart := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.Local); start.Before(dayStart) {
+	if dayStart := timeutil.StartOfDay(d, time.Local); start.Before(dayStart) {
 		start = dayStart
 	}
 	return start.Format("15:04") + "  " + ev.Title

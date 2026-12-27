@@ -6,6 +6,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 func (m AgendaModel) Update(msg tea.Msg) (AgendaModel, tea.Cmd) {
@@ -24,13 +26,13 @@ func (m AgendaModel) Update(msg tea.Msg) (AgendaModel, tea.Cmd) {
 		m.ensureVisible()
 		return m, m.maybeExpandForward()
 	case key.Matches(kp, m.keys.PrevDay):
-		return m.moveCursor(m.cursor.AddDate(0, 0, -1))
+		return m.moveCursor(timeutil.AddDays(m.cursor, -1))
 	case key.Matches(kp, m.keys.NextDay):
-		return m.moveCursor(m.cursor.AddDate(0, 0, 1))
+		return m.moveCursor(timeutil.AddDays(m.cursor, 1))
 	case key.Matches(kp, m.keys.PrevMonth):
-		return m.moveCursor(firstOfMonth(m.cursor).AddDate(0, -1, 0))
+		return m.moveCursor(firstOfMonth(firstOfMonth(m.cursor).AddDate(0, -1, 0)))
 	case key.Matches(kp, m.keys.NextMonth):
-		return m.moveCursor(firstOfMonth(m.cursor).AddDate(0, 1, 0))
+		return m.moveCursor(firstOfMonth(firstOfMonth(m.cursor).AddDate(0, 1, 0)))
 	case key.Matches(kp, m.keys.Today):
 		// Unconditional: the cursor stays at today during scroll. A
 		// gate on sameDay(cursor, today) would make `t` a no-op even
@@ -158,7 +160,7 @@ func (m *AgendaModel) MaybeFillViewport() tea.Cmd {
 		return nil
 	}
 	m.fillExpandRows = len(m.rows)
-	m.windowEnd = m.windowEnd.AddDate(0, 0, AgendaExpandStep)
+	m.windowEnd = timeutil.AddDays(m.windowEnd, AgendaExpandStep)
 	return m.requestReload()
 }
 
@@ -205,7 +207,7 @@ func (m *AgendaModel) maybeExpandBackward() tea.Cmd {
 	if !atTop {
 		return nil
 	}
-	m.windowStart = m.windowStart.AddDate(0, 0, -AgendaExpandStep)
+	m.windowStart = timeutil.AddDays(m.windowStart, -AgendaExpandStep)
 	return m.requestReload()
 }
 
@@ -227,7 +229,7 @@ func (m *AgendaModel) maybeExpandForward() tea.Cmd {
 	if !atBottom {
 		return nil
 	}
-	m.windowEnd = m.windowEnd.AddDate(0, 0, AgendaExpandStep)
+	m.windowEnd = timeutil.AddDays(m.windowEnd, AgendaExpandStep)
 	return m.requestReload()
 }
 

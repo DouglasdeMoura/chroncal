@@ -1,9 +1,8 @@
 package tui
 
 import (
-	"time"
-
 	"github.com/douglasdemoura/chroncal/internal/event"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 // applyOccurrenceTimes copies the requested instance start/end onto a
@@ -71,7 +70,7 @@ func (m Model) WithOpenEvent(ev event.Event) Model {
 	m.day.cursor = t
 	m.week.cursor = t
 	m.calendar.cursor = t
-	m.calendar.month = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
+	m.calendar.month = timeutil.StartOfMonth(t, t.Location())
 	m.agenda.cursor = t
 	m.agenda = m.agenda.ResetWindow(t)
 	return m

@@ -59,15 +59,14 @@ func IsDateOnly(s string) bool {
 	return err == nil
 }
 
-// LocalDay returns midnight at the start of t's local calendar day, in the
-// local location. t.Truncate(24*time.Hour) floors the absolute instant to a
+// LocalDay returns the start of t's local calendar day, in the local
+// location (see StartOfDay). t.Truncate(24*time.Hour) floors the absolute instant to a
 // multiple of 24h. That always aligns to UTC midnight, regardless of any
 // .Local() before it. This computes the day boundary from the local
 // Year/Month/Day. Two instants on the same local calendar day then map to
 // the same value even when they straddle UTC midnight.
 func LocalDay(t time.Time) time.Time {
-	l := t.Local()
-	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.Local)
+	return StartOfDay(t.Local(), time.Local)
 }
 
 // A date-only value (an all-day event, a date-only DUE or DTSTART) is a
@@ -101,16 +100,38 @@ func StartOfDay(civil time.Time, loc *time.Location) time.Time {
 	return inZone(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), loc)
 }
 
+// StartOfMonth returns the first instant of the calendar month of civil in
+// loc (see StartOfDay).
+func StartOfMonth(civil time.Time, loc *time.Location) time.Time {
+	year, month, _ := civil.Date()
+	return StartOfDay(time.Date(year, month, 1, 0, 0, 0, 0, time.UTC), loc)
+}
+
+// AddDays returns t moved by n calendar days in its own location. The start
+// of a day gives the start of the target day. Any other time keeps its wall
+// clock. t.AddDate(0, 0, n) gives the day before the target day when a
+// daylight saving change skips midnight, so a loop over days or a day
+// cursor uses AddDays.
+func AddDays(t time.Time, n int) time.Time {
+	loc := t.Location()
+	year, month, day := t.Date()
+	if t.Equal(StartOfDay(t, loc)) {
+		return StartOfDay(time.Date(year, month, day+n, 0, 0, 0, 0, time.UTC), loc)
+	}
+	return inZone(time.Date(year, month, day+n, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC), loc)
+}
+
 // inZone returns the wall clock of u in loc. u must be in UTC. A daylight
 // saving change can skip that wall clock. time.Date can then move it to the
 // day before. In that case the result is the zone transition, which keeps
-// the date of u.
+// the date of u. A result on a later date stays: its zone ends months
+// later, so that transition is not the skipped hour.
 func inZone(u time.Time, loc *time.Location) time.Time {
 	year, month, day := u.Date()
 	t := time.Date(year, month, day, u.Hour(), u.Minute(), u.Second(), u.Nanosecond(), loc)
-	if y, m, d := t.Date(); y != year || m != month || d != day {
-		_, end := t.ZoneBounds()
-		if !end.IsZero() {
+	y, m, d := t.Date()
+	if time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Before(time.Date(year, month, day, 0, 0, 0, 0, time.UTC)) {
+		if _, end := t.ZoneBounds(); !end.IsZero() {
 			t = end
 		}
 	}
@@ -119,13 +140,17 @@ func inZone(u time.Time, loc *time.Location) time.Time {
 
 // FloatingBound is the inverse of FloatingLocal. It returns the UTC
 // instant that has the local wall clock of t. A range filter compares a
-// date-only value with the result, not with t. The zero time stays zero,
-// because a zero bound means "no bound".
+// date-only value with the result, not with t. The start of a day gives
+// midnight UTC of its date, also when a daylight saving change skips local
+// midnight. The zero time stays zero, because a zero bound means "no bound".
 func FloatingBound(t time.Time) time.Time {
 	if t.IsZero() {
 		return t
 	}
 	l := t.Local()
+	if l.Equal(StartOfDay(l, time.Local)) {
+		return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, time.UTC)
+	}
 	return time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), l.Minute(), l.Second(), l.Nanosecond(), time.UTC)
 }
 

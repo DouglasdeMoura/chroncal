@@ -7,6 +7,8 @@ import (
 	"time"
 
 	lipgloss "charm.land/lipgloss/v2"
+
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 type WeekOptions struct {
@@ -35,7 +37,7 @@ type WeekOptions struct {
 func weekDays(anchor time.Time, hideWeekends bool) []time.Time {
 	days := make([]time.Time, 0, 7)
 	for i := range 7 {
-		d := anchor.AddDate(0, 0, i)
+		d := timeutil.AddDays(anchor, i)
 		if hideWeekends && isWeekend(d) {
 			continue
 		}
@@ -148,7 +150,7 @@ func WeekGrid(opts WeekOptions) string {
 	var out strings.Builder
 
 	if opts.ShowHeader {
-		endDay := anchor.AddDate(0, 0, 6)
+		endDay := timeutil.AddDays(anchor, 6)
 		var title string
 		if anchor.Month() == endDay.Month() {
 			title = fmt.Sprintf("%s %d – %d, %d",
@@ -167,7 +169,7 @@ func WeekGrid(opts WeekOptions) string {
 	weekNumLabel := ""
 	if opts.ShowWeekNumbers {
 		thursdayOffset := (int(time.Thursday) - int(anchor.Weekday()) + 7) % 7
-		_, wn := anchor.AddDate(0, 0, thursdayOffset).ISOWeek()
+		_, wn := timeutil.AddDays(anchor, thursdayOffset).ISOWeek()
 		weekNumLabel = fmt.Sprintf("W%d", wn)
 	}
 	out.WriteString(renderWeekColumnHeaders(days, colWs, todayKey, selectedKey, opts.SelectedColor, weekNumLabel))
