@@ -45,7 +45,14 @@ func (m Model) accountSettingsParams(accountID int64) (AccountSettingsParams, bo
 	return params, true
 }
 
+// reopenAccountSettings returns the user to the settings of the account when
+// an account operation ends. The operation runs in the background, so the
+// user can open another dialog in the meantime. That dialog can hold typed
+// values, so it stays, and the status line alone shows the result.
 func (m Model) reopenAccountSettings(accountID int64) Model {
+	if m.anyOverlayOpen() {
+		return m
+	}
 	if params, ok := m.accountSettingsParams(accountID); ok {
 		m.calendarManager = m.calendarManager.OpenAccount(params).SetSize(m.width, m.height)
 		m.calendarManagerOpen = true
@@ -98,9 +105,7 @@ func (m Model) finishAccountRemoval(msg accountRemovalFinishedMsg) (Model, tea.C
 	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
-		if !m.calendarManagerOpen {
-			m = m.reopenAccountSettings(msg.accountID)
-		}
+		m = m.reopenAccountSettings(msg.accountID)
 		m.syncStatus = "Account removal failed: " + msg.err.Error()
 		return m, tea.Batch(
 			queued,
@@ -146,10 +151,9 @@ func (m Model) finishAccountManagementDiscovery(
 	cancelled := m.opCancelled
 	m, queued := m.endSync()
 	if cancelled && !stale {
-		// esc stopped the discovery. Reopen the account screen the user
-		// came from, with no error to read.
+		// esc stopped the discovery. The manager still shows the screen the
+		// user is on, with no error to read.
 		m.pendingAccountManagementID = 0
-		m = m.reopenAccountSettings(msg.accountID)
 		m.statusToken++
 		m.syncStatus = "Discovery cancelled"
 		return m, m.expireStatusAfter(6*time.Second, m.statusToken)
@@ -161,10 +165,6 @@ func (m Model) finishAccountManagementDiscovery(
 	}
 	if msg.err != nil {
 		m.pendingAccountManagementID = 0
-		if params, ok := m.accountSettingsParams(msg.accountID); ok {
-			m.calendarManager = m.calendarManager.OpenAccount(params).SetSize(m.width, m.height)
-			m.calendarManagerOpen = true
-		}
 		m.statusToken++
 		m.syncStatus = "Calendar discovery failed: " + msg.err.Error()
 		return m, tea.Batch(
@@ -174,6 +174,13 @@ func (m Model) finishAccountManagementDiscovery(
 		)
 	}
 	m.pendingAccountManagementID = 0
+	if !m.calendarManager.showsAccount(msg.accountID) {
+		// The user left the account screen while the discovery ran. The
+		// picker must not cover the screen that the user is on now.
+		m.statusToken++
+		m.syncStatus = "Calendars found · open the account again to manage them"
+		return m, tea.Batch(m.loadCalendars(), queued, m.expireStatusAfter(6*time.Second, m.statusToken))
+	}
 	m.calendarManager = m.calendarManager.OpenAccountCalendars(msg.discovery).SetSize(m.width, m.height)
 	m.calendarManagerOpen = true
 	m.syncStatus = ""
@@ -214,7 +221,6 @@ func (m Model) startOAuthFlow(clientID, clientSecret string) (Model, tea.Cmd) {
 	if m.oauthPurpose.calendarDiscovery {
 		m.calendarManagerOpen = false
 	}
-	m.calendarManagerOpen = false
 	m.accountOAuthConfigOpen = false
 	m.oauthFlowOpen = true
 	m.oauthFlow = m.oauthFlow.SetSize(m.width, m.height)
@@ -330,15 +336,17 @@ func (m Model) finishOAuthCredentialStore(msg oauthCredentialStoredMsg) (Model, 
 			msg.err,
 		)
 		m = m.reopenAccountSettings(msg.accountID)
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(m.loadCalendars(), m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
 	m = m.reopenAccountSettings(msg.accountID)
 	queued := m.syncing
 	m, cmd := m.startAccountSync(msg.accountID, msg.name)
 	if queued {
 		m.syncStatus = fmt.Sprintf("Signed in · %s syncs next", syncProgressLabel(msg.name))
+	} else {
+		m.syncStatus = "Signed in · " + m.syncStatus
 	}
-	return m, cmd
+	return m, tea.Batch(cmd, m.loadCalendars())
 }
 
 // updateAccountCredentials rotates one account's secret in place. The stored

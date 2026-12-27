@@ -62,12 +62,14 @@ func passUnlessKeyOrClick(msg tea.Msg) bool {
 // Each host filter calls this helper, so a new filter cannot forget a tick.
 // The result of a Mute all alarms write passes too. It must clear the
 // pending toggle, and a failed write must revert and show a toast, under
-// any overlay.
+// any overlay. The result of a load passes too, or the lists of the host stay
+// old after the overlay closes.
 func passHostBackground(msg tea.Msg) bool {
 	switch msg.(type) {
 	case syncStatusExpiredMsg, toastTickMsg, spinner.TickMsg,
 		tea.BackgroundColorMsg, tea.WindowSizeMsg,
-		calendarMuteSavedMsg:
+		calendarMuteSavedMsg,
+		eventsLoadedMsg, calendarsLoadedMsg:
 		return true
 	default:
 		return false
@@ -132,7 +134,6 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 		accountDiscoveryReadyMsg, accountImportFinishedMsg, accountSelectionFinishedMsg,
 		calendarDiscoveryDiscardedMsg,
 		calendarDeleteCountMsg,
-		eventsLoadedMsg, calendarsLoadedMsg,
 		calendarMutationDoneMsg:
 		return true
 	default:
@@ -143,7 +144,6 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 func passFormHost(msg tea.Msg) bool {
 	switch msg.(type) {
 	case EventFormSaveMsg, EventFormClosedMsg,
-		eventsLoadedMsg, calendarsLoadedMsg,
 		eventCreatedMsg, eventUpdatedMsg:
 		return true
 	default:

@@ -20,10 +20,7 @@ func (m Model) handleAccountReauthReady(msg accountReauthReadyMsg) (tea.Model, t
 		msg.err = fmt.Errorf("account is no longer available for OAuth")
 	}
 	if msg.err != nil {
-		if params, ok := m.accountSettingsParams(msg.accountID); ok {
-			m.calendarManager = m.calendarManager.OpenAccount(params).SetSize(m.width, m.height)
-			m.calendarManagerOpen = true
-		}
+		m = m.reopenAccountSettings(msg.accountID)
 		m.statusToken++
 		m.syncStatus = "Re-authentication failed: " + msg.err.Error()
 		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
@@ -180,10 +177,7 @@ func (m Model) handleAccountOAuthConfigClosed(msg AccountOAuthConfigClosedMsg) (
 	}
 	m.accountOAuthConfigOpen = false
 	m.oauthPending = false
-	if params, ok := m.accountSettingsParams(msg.AccountID); ok {
-		m.calendarManager = m.calendarManager.OpenAccount(params).SetSize(m.width, m.height)
-		m.calendarManagerOpen = true
-	}
+	m = m.reopenAccountSettings(msg.AccountID)
 	m.statusToken++
 	m.syncStatus = "Authorization cancelled"
 	return m, m.expireStatusAfter(6*time.Second, m.statusToken)

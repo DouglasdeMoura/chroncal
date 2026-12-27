@@ -185,6 +185,13 @@ func (m CalendarManagerModel) AccountSettings() (*AccountSettingsDialogModel, bo
 	return nil, false
 }
 
+// showsAccount reports whether the account detail of accountID is the
+// active screen.
+func (m CalendarManagerModel) showsAccount(accountID int64) bool {
+	settings, ok := m.AccountSettings()
+	return ok && settings.params.AccountID == accountID
+}
+
 func (m CalendarManagerModel) ActiveAccountID() int64 {
 	if m.accountSettings == nil {
 		return 0
