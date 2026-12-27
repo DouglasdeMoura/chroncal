@@ -3,11 +3,6 @@ SELECT * FROM events
 WHERE start_time < ? AND end_time > ? AND deleted_at IS NULL
 ORDER BY start_time;
 
--- name: ListEventsByCalendarAndDateRange :many
-SELECT * FROM events
-WHERE calendar_id = ? AND start_time < ? AND end_time > ? AND deleted_at IS NULL
-ORDER BY start_time;
-
 -- name: GetEvent :one
 SELECT * FROM events WHERE id = ? AND deleted_at IS NULL;
 
