@@ -93,8 +93,10 @@ type oauth2HTTPClient struct {
 	accessToken string
 	expiry      time.Time
 	refreshFn   func(ctx context.Context) (string, time.Time, error)
-	// triedNoExpiry records the one refresh of a token with no expiry. The
-	// flag stays set after a failure too, so no request repeats the attempt.
+	// triedNoExpiry stops the refresh of a token with no expiry after one
+	// attempt. The flag stays set after a failure too, so no request repeats
+	// the attempt. A refresh of an expired token sets it too: the reply can
+	// carry no expires_in, and the new token then needs no second refresh.
 	triedNoExpiry bool
 	// noExpiryErr keeps a refused refresh of a token with no expiry. Each
 	// later request returns it, as the expiry path does.
@@ -116,6 +118,7 @@ func (c *oauth2HTTPClient) Do(req *http.Request) (*http.Response, error) {
 		if err == nil {
 			c.accessToken = newToken
 			c.expiry = newExpiry
+			c.triedNoExpiry = true
 		} else if !retry.IsTransient(err) {
 			// Non-transient refresh failure (e.g. revoked token): fail fast
 			// rather than sending a doomed request with a stale token.

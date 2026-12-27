@@ -475,7 +475,14 @@ func TestOAuthClientNoExpiryRefusedRefreshFails(t *testing.T) {
 // (see auth.RefreshGoogleToken). The client must read it as an unknown
 // expiry. Else each request refreshes again, and the saved expiry makes
 // each new client refresh on each request too.
-func TestOAuthClientNoExpiryReplyWithoutExpiresInRefreshesOnce(t *testing.T) {
+func TestOAuthClientReplyWithoutExpiresInRefreshesOnce(t *testing.T) {
+	expired := time.Now().Add(-time.Hour).Format(time.RFC3339)
+	for name, expiry := range map[string]string{"no stored expiry": "", "expired token": expired} {
+		t.Run(name, func(t *testing.T) { testReplyWithoutExpiresInRefreshesOnce(t, expiry) })
+	}
+}
+
+func testReplyWithoutExpiresInRefreshesOnce(t *testing.T, storedExpiry string) {
 	prevRefresh := refreshGoogleTokenFn
 	refreshes := 0
 	refreshGoogleTokenFn = func(context.Context, string, string, string) (*auth.GoogleOAuthResult, error) {
@@ -497,6 +504,7 @@ func TestOAuthClientNoExpiryReplyWithoutExpiresInRefreshesOnce(t *testing.T) {
 		AccountID:     3,
 		AccessToken:   "stale",
 		RefreshToken:  "refresh",
+		TokenExpiry:   storedExpiry,
 		OAuthClientID: "client-id",
 	}, func(c auth.Credential) error { persisted = c; return nil })
 	if err != nil {
