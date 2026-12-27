@@ -90,7 +90,8 @@ func inviteOn(t *testing.T, engine *Engine, srv *icloudFakeServer, q *storage.Qu
 		srv.setRemoteBody(path, strings.Replace(srv.body(path), icalPkg.ProductID, client, 1))
 		seenEtag(t, q, srv, calID, evt.UID, path)
 	}
-	attendees := []model.Attendee{{Email: "boss@example.com", Organizer: true, Role: "CHAIR"}}
+	attendees := make([]model.Attendee, 0, 1+len(guests))
+	attendees = append(attendees, model.Attendee{Email: "boss@example.com", Organizer: true, Role: "CHAIR"})
 	for _, g := range guests {
 		attendees = append(attendees, model.Attendee{Email: g, Role: "REQ-PARTICIPANT"})
 	}
