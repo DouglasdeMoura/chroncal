@@ -401,7 +401,11 @@ func (e *Engine) loadCalendarClient(ctx context.Context, calendarID int64) (stor
 	client, err := caldav.NewClientFromCredential(account.ServerUrl, cred, func(updated authpkg.Credential) error {
 		updated.AccountID = account.ID
 		updated.AccountFingerprint = fingerprint
-		return e.credStore.Set(updated)
+		err := e.credStore.Set(updated)
+		if healthErr := storage.RecordTokenSave(ctx, e.q, account.ID, err); healthErr != nil {
+			e.logger.Warn("record token save failed", "account_id", account.ID, "error", healthErr)
+		}
+		return err
 	})
 	if err != nil {
 		return cal, account, nil, "", fmt.Errorf("create client: %w", err)
@@ -453,12 +457,13 @@ func (e *Engine) SyncCalendar(ctx context.Context, calendarID int64, strategy Co
 	// LastSyncError stays stale and the ambient ⚠ glyph never lights up for a
 	// permanently failing calendar (issue #416).
 	attemptedAt := time.Now().UTC().Format(time.RFC3339)
+	var accountID int64
 	defer func() {
 		// The sync context can be expired when this defer runs. One example
 		// is the per-calendar deadline that SyncAll enforces. The health
 		// write must still record the failed attempt, so it uses a context
 		// with the cancellation removed.
-		if updateErr := e.updateSyncHealth(context.WithoutCancel(ctx), calendarID, attemptedAt, result, err); updateErr != nil {
+		if updateErr := e.updateSyncHealth(context.WithoutCancel(ctx), calendarID, accountID, attemptedAt, result, err); updateErr != nil {
 			e.logger.Warn("update sync health failed", "calendar_id", calendarID, "error", updateErr)
 			if result != nil {
 				result.Errors = append(result.Errors, fmt.Errorf("update sync health: %w", updateErr))
@@ -470,6 +475,8 @@ func (e *Engine) SyncCalendar(ctx context.Context, calendarID int64, strategy Co
 	if err != nil {
 		return nil, err
 	}
+	accountID = account.ID
+	defer client.Finish() // runs before the health update
 	result = &SyncResult{CalendarID: cal.ID}
 	strategy, err = e.relinkStrategy(ctx, cal, strategy)
 	if err != nil {
@@ -595,6 +602,7 @@ func (e *Engine) PushLocalEdits(ctx context.Context, calendarID int64) (*SyncRes
 	if err != nil {
 		return nil, err
 	}
+	defer client.Finish()
 	result := &SyncResult{CalendarID: calendarID}
 	if remoteCalendarIsReadOnly(cal) {
 		return result, nil
@@ -1199,12 +1207,19 @@ func (e *Engine) settleRelink(ctx context.Context, calendarID int64) {
 // and the calendar detail check last_sync_error first. The JSON output of
 // `calendar` and `sync status` carries last_sync_ok, because a time alone no
 // longer means a clean sync.
-func (e *Engine) updateSyncHealth(ctx context.Context, calendarID int64, attemptedAt string, result *SyncResult, runErr error) error {
+//
+// A clean run with an unsaved sign-in stamps last_sync_at, and it records the
+// warning of storage.TokenSaveWarning. The data is in sync, but the next run
+// can fail.
+func (e *Engine) updateSyncHealth(ctx context.Context, calendarID, accountID int64, attemptedAt string, result *SyncResult, runErr error) error {
 	lastSyncAt := ""
 	lastSyncError := summarizeSyncError(result, runErr)
 	if runErr == nil && (result == nil || len(result.Errors) == 0) {
 		lastSyncAt = attemptedAt
 		lastSyncError = ""
+		if saveErr := caldav.UnsavedTokenError(accountID); saveErr != nil {
+			lastSyncError = storage.TokenSaveWarning(saveErr)
+		}
 	} else if lastSyncError == "" {
 		// A failed run with no error text still counts as a failure. An
 		// empty error would look clean next to the kept last_sync_at.

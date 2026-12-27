@@ -14,6 +14,12 @@ func (m Model) dispatchLifecycleMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	case syncFinishedMsg:
 		next, cmd := m.finishSync(msg)
 		return next, cmd, true
+	case tokenSaveMsg:
+		next, cmd := m.handleTokenSave(msg)
+		return next, cmd, true
+	case tokenSaveNoticeExpiredMsg:
+		next, cmd := m.handleTokenSaveNoticeExpired(msg)
+		return next, cmd, true
 	case oauthCredentialStoredMsg:
 		next, cmd := m.finishOAuthCredentialStore(msg)
 		return next, cmd, true

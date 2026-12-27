@@ -20,6 +20,9 @@ func (m Model) handleCalendarsLoaded(msg calendarsLoadedMsg) (tea.Model, tea.Cmd
 	if msg.err == nil {
 		m.calendars = msg.calendars
 		m.accounts = msg.accounts
+		if msg.accountsErr == nil {
+			m = m.dropRemovedTokenSaveFailures()
+		}
 		// Overlay any unconfirmed reorder so a reload that races an
 		// in-flight SetOrder reflects the user's move instead of the stale
 		// DB order. Applied to m.calendars itself so the sidebar items and

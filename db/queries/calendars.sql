@@ -47,6 +47,22 @@ UPDATE calendars SET
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE id = sqlc.arg(id);
 
+-- name: MarkAccountTokenUnsaved :exec
+-- Record a failed save of a refreshed sign-in (issue #1030). A sync error
+-- stays, because it is the more important fact. See RecordTokenSave.
+UPDATE calendars SET
+    last_sync_error = sqlc.arg(warning),
+    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE account_id = sqlc.arg(account_id)
+  AND (COALESCE(last_sync_error, '') = '' OR last_sync_error LIKE 'sign-in not saved: %');
+
+-- name: ClearAccountTokenUnsaved :exec
+UPDATE calendars SET
+    last_sync_error = '',
+    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE account_id = sqlc.arg(account_id)
+  AND last_sync_error LIKE 'sign-in not saved: %';
+
 -- name: ClearCalendarSyncHealth :exec
 -- A relink with another credential identity on the same account row drops
 -- the sync health of the old identity (issue #886).

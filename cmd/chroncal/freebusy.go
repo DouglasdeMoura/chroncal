@@ -15,6 +15,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/caldav"
 	"github.com/douglasdemoura/chroncal/internal/calendar"
 	"github.com/douglasdemoura/chroncal/internal/freebusy"
+	"github.com/douglasdemoura/chroncal/internal/storage"
 	"github.com/douglasdemoura/chroncal/internal/synclock"
 )
 
@@ -125,11 +126,16 @@ queries the connected remote CalDAV calendar instead.`,
 				client, err := caldav.NewClientFromCredential(account.ServerUrl, cred, func(updated auth.Credential) error {
 					updated.AccountID = account.ID
 					updated.AccountFingerprint = fingerprint
-					return credStore.Set(updated)
+					err := credStore.Set(updated)
+					// The health record is a hint for the user. Its failure
+					// must not change the result of the save.
+					_ = storage.RecordTokenSave(ctx, a.Queries, account.ID, err)
+					return err
 				})
 				if err != nil {
 					return fmt.Errorf("create client: %w", err)
 				}
+				defer client.Finish()
 				result, err = client.QueryFreeBusy(ctx, calendarRef.RemoteURL, from.UTC(), to.UTC())
 				if err != nil {
 					return err

@@ -96,7 +96,11 @@ func (s *Service) discoverLocked(ctx context.Context, accountID int64, store aut
 	found, err := s.discover(ctx, account, cred, func(updated auth.Credential) error {
 		updated.AccountID = accountID
 		updated.AccountFingerprint = account.CredentialFingerprint()
-		return store.Set(updated)
+		err := store.Set(updated)
+		// The health record is a hint for the user. Its failure must not
+		// change the result of the save.
+		_ = storage.RecordTokenSave(ctx, s.q, accountID, err)
+		return err
 	})
 	if err != nil {
 		return Discovery{}, fmt.Errorf("discover calendars: %w", err)
@@ -191,6 +195,7 @@ func discoverRemoteCalendars(ctx context.Context, account Account, cred auth.Cre
 	if err != nil {
 		return nil, err
 	}
+	defer client.Finish()
 	return client.DiscoverCalendars(ctx)
 }
 

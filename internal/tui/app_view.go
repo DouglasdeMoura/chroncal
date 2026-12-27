@@ -226,6 +226,9 @@ func (m Model) View() tea.View {
 			statusText += lipgloss.NewStyle().Foreground(m.theme.TextDim).Render(" · esc to cancel")
 		}
 	}
+	if statusText == "" {
+		statusText = m.renderTokenSaveNotice()
+	}
 	innerWidth := m.width - padding*2
 	var footerLine string
 	if m.anyOverlayOpen() {

@@ -31,6 +31,8 @@ func NewClientFromCredential(endpoint string, cred auth.Credential, persist func
 }
 
 func httpClientFromCredential(cred auth.Credential, persist func(auth.Credential) error) (webdav.HTTPClient, error) {
+	tokens := newTokenSource(cred, persist)
+	cred = tokens.cred
 	switch {
 	case cred.AccessToken != "":
 		httpClient := &oauth2HTTPClient{
@@ -43,34 +45,9 @@ func httpClientFromCredential(cred auth.Credential, persist func(auth.Credential
 			}
 		}
 		if cred.RefreshToken != "" && cred.OAuthClientID != "" {
-			httpClient.refreshFn = func(ctx context.Context) (string, time.Time, error) {
-				refreshed, err := refreshGoogleTokenFn(ctx, cred.OAuthClientID, cred.OAuthClientSecret, cred.RefreshToken)
-				if err != nil {
-					return "", time.Time{}, err
-				}
-				cred.AccessToken = refreshed.AccessToken
-				if refreshed.RefreshToken != "" {
-					cred.RefreshToken = refreshed.RefreshToken
-				}
-				// A reply with no expires_in gives an expiry at the time of
-				// the refresh. Keep that expiry as unknown, or each request
-				// refreshes again.
-				expiry := refreshed.Expiry
-				cred.TokenExpiry = ""
-				if expiry.After(time.Now()) {
-					cred.TokenExpiry = expiry.Format(time.RFC3339)
-				} else {
-					expiry = time.Time{}
-				}
-				if persist != nil {
-					if err := persist(cred); err != nil {
-						// The server accepted the refresh, so the new token
-						// works. Give it back with the error.
-						return refreshed.AccessToken, expiry, fmt.Errorf("%w: %w", errPersistRefresh, err)
-					}
-				}
-				return refreshed.AccessToken, expiry, nil
-			}
+			httpClient.refreshFn = tokens.refresh
+			httpClient.retrySave = tokens.retrySave
+			httpClient.finalSave = tokens.finalSave
 		}
 		return httpClient, nil
 	case cred.Password != "" || cred.HasPasswordCommand():
@@ -93,6 +70,10 @@ type oauth2HTTPClient struct {
 	accessToken string
 	expiry      time.Time
 	refreshFn   func(ctx context.Context) (string, time.Time, error)
+	// retrySave saves a token again after a failed save. It can be nil.
+	retrySave func()
+	// finalSave does the same at the end of an operation. It can be nil.
+	finalSave func()
 	// triedNoExpiry stops the refresh of a token with no expiry after one
 	// attempt. The flag stays set after a failure too, so no request repeats
 	// the attempt. A refresh of an expired token sets it too: the reply can
@@ -127,6 +108,9 @@ func (c *oauth2HTTPClient) Do(req *http.Request) (*http.Response, error) {
 		}
 		// Transient failure after internal retries exhausted: proceed with
 		// stale token and let the outer CalDAV retry handle the 401.
+	}
+	if c.retrySave != nil {
+		c.retrySave()
 	}
 	token := c.accessToken
 	c.mu.Unlock()

@@ -10,6 +10,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/douglasdemoura/chroncal/internal/account"
+	"github.com/douglasdemoura/chroncal/internal/storage"
 )
 
 // CalendarDialogParams seeds the calendar dialog. All fields are optional.
@@ -340,8 +341,12 @@ func syncHealthDialogLines(params CalendarDialogParams, theme Theme) []syncHealt
 		return nil
 	}
 	if params.LastSyncError != "" {
+		text := "⚠ Sync failed: " + humanizeSyncError(params.LastSyncError)
+		if cause, unsaved := storage.CutTokenSaveWarning(params.LastSyncError); unsaved {
+			text = "⚠ Sign-in not saved: " + humanizeSyncError(cause)
+		}
 		lines := []syncHealthLine{{
-			text:  "⚠ Sync failed: " + humanizeSyncError(params.LastSyncError),
+			text:  text,
 			style: lipgloss.NewStyle().Foreground(theme.Error),
 		}}
 		// A failed sync keeps the time of the last clean sync (issue
@@ -390,6 +395,9 @@ func humanizeSyncError(raw string) string {
 
 // reLinkHint points credential failures to the account-level repair surface.
 func reLinkHint(params CalendarDialogParams) string {
+	if _, unsaved := storage.CutTokenSaveWarning(params.LastSyncError); unsaved {
+		return "Check your keyring, then sync again."
+	}
 	if strings.Contains(params.LastSyncError, "invalid_grant") {
 		return "Manage Account to sign in again."
 	}

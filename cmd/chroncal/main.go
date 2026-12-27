@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/journal"
 	"github.com/douglasdemoura/chroncal/internal/maintenance"
 	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/textsafe"
 	"github.com/douglasdemoura/chroncal/internal/todo"
 	"github.com/douglasdemoura/chroncal/internal/tui"
 )
@@ -288,6 +290,10 @@ Helpful conventions:
 			ical.ProductID = cfg.ProductID
 		}
 		applyCalDAVHTTPTimeout(cfg.Sync.HTTPTimeout)
+		// The TUI replaces this reporter before it takes over the terminal.
+		caldav.SetTokenSaveReporter(func(e caldav.TokenSaveEvent) {
+			fprintTokenSave(os.Stderr, e)
+		})
 		switch outputFmt {
 		case "text", "json":
 			return nil
@@ -353,6 +359,27 @@ func applyCalDAVHTTPTimeout(raw string) {
 		return
 	}
 	caldav.SetHTTPTimeout(d)
+}
+
+// fprintTokenSave tells the user that the credential store did not save a
+// refreshed sign-in, or that a later attempt saved it. The command itself
+// continues with the new token.
+func fprintTokenSave(w io.Writer, e caldav.TokenSaveEvent) {
+	who := fmt.Sprintf("account %d", e.AccountID)
+	if e.Username != "" {
+		who = textsafe.Display(e.Username)
+	}
+	if e.Err == nil {
+		fmt.Fprintf(w, "note: the sign-in for %s is saved now\n", who)
+		return
+	}
+	next := "Fix the cause. The next sync tries again."
+	if e.Rotated {
+		// The server replaced the refresh token, so the saved sign-in can
+		// stop working when this process ends.
+		next = fmt.Sprintf("Fix the cause. If the next sync fails, run \"chroncal account reauth %d\" to sign in again.", e.AccountID)
+	}
+	fmt.Fprintf(w, "warning: chroncal could not save the sign-in for %s: %v. %s\n", who, e.Err, next)
 }
 
 // warnBadHTTPTimeout reports an unusable sync.http_timeout value. The

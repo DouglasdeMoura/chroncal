@@ -98,7 +98,7 @@ func TestEngineKnownHrefStopsBlockingAfterBudget(t *testing.T) {
 				}
 				sr := &SyncResult{CalendarID: calendarID}
 				sr.Errors = append(sr.Errors, result.errors...)
-				if err := engine.updateSyncHealth(ctx, calendarID, time.Now().UTC().Format(time.RFC3339), sr, nil); err != nil {
+				if err := engine.updateSyncHealth(ctx, calendarID, 0, time.Now().UTC().Format(time.RFC3339), sr, nil); err != nil {
 					t.Fatalf("updateSyncHealth %d: %v", run, err)
 				}
 				return result
