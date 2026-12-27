@@ -4680,7 +4680,7 @@ func TestReconcileAfterRestore_LegacyKeepsItsTombstone(t *testing.T) {
 		t.Fatalf("upsert legacy row: %v", err)
 	}
 	seedTombstone(t, svc, calL, master.UID)
-	if err := storage.ReconcileAfterRestore(ctx, svc.db, calL, master.UID, "event"); err != nil {
+	if err := storage.ReconcileAfterRestore(ctx, svc.db, calL, master.UID, "event", true); err != nil {
 		t.Fatalf("ReconcileAfterRestore: %v", err)
 	}
 	if n := countTombstones(t, svc, calL, master.UID); n != 1 {

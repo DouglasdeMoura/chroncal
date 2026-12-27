@@ -39,8 +39,8 @@ func (s *Service) ReplaceAttachments(ctx context.Context, journalID int64, attac
 			return fmt.Errorf("create attachment: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, journalID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, journalID)
+	return commit()
 }

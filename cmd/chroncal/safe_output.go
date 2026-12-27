@@ -105,6 +105,9 @@ func writeSyncConflictLine(w io.Writer, conflict syncPkg.Conflict) {
 	if conflict.MoveSourceCalendarID != 0 {
 		moved = fmt.Sprintf("  moved-from-calendar=%d  move=%s", conflict.MoveSourceCalendarID, safeText(conflict.MoveState))
 	}
+	if conflict.ServerUnread != "" {
+		moved += fmt.Sprintf("  server-unread=%q", safeText(conflict.ServerUnread))
+	}
 	if conflict.Resolution != "" {
 		fmt.Fprintf(w, "  #%d  type=%s  uid=%s  detected=%s  resolved=%s  resolution=%s%s\n",
 			conflict.ID,
@@ -135,6 +138,7 @@ func writeSyncResult(outW, errW io.Writer, r *syncPkg.SyncResult) {
 	for _, err := range r.Errors {
 		fmt.Fprintf(errW, "    error: %s\n", safeText(err.Error()))
 	}
+	fprintNotSent(errW, r.NotSent)
 }
 
 func printDiscoveredCalendars(w io.Writer, accountName string, calendars []caldav.RemoteCalendar) {

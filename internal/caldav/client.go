@@ -2,11 +2,13 @@ package caldav
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -490,23 +492,55 @@ func (c *Client) DeleteResource(ctx context.Context, path, etag string) error {
 	}
 }
 
-// GetResource fetches a single calendar object by path.
+// UndecodableError reports an object that the server sent whole, as
+// text/calendar, and that does not decode. A new request gives the same
+// body, so a retry does not help.
+type UndecodableError struct {
+	// Body is never empty: an empty object gives one line break.
+	Body string
+	ETag string
+	Err  error
+}
+
+func (e *UndecodableError) Error() string { return "decode resource: " + e.Err.Error() }
+func (e *UndecodableError) Unwrap() error { return e.Err }
+
+// GetResource fetches a single calendar object by path. An HTTP error keeps
+// its status (retry.HTTPError). A body that does not decode gives an
+// *UndecodableError. A body of another media type, for example the login page
+// of a proxy, is no calendar object and gives a plain error.
 func (c *Client) GetResource(ctx context.Context, path string) (*Resource, error) {
-	obj, err := c.inner.GetCalendarObject(ctx, path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.ResolveURL(path), nil)
 	if err != nil {
-		// Keep the status of the go-webdav error as a typed HTTPError, so
-		// IsAbsent and IsConflict do not depend on the message prefix.
-		wrapped := fmt.Errorf("get resource: %w", err)
-		if code := retry.StatusCode(err); code != 0 {
-			return nil, retry.NewHTTPError(code, wrapped)
-		}
-		return nil, wrapped
+		return nil, fmt.Errorf("new GET request: %w", err)
 	}
-	return &Resource{
-		Path: obj.Path,
-		ETag: normalizeETag(obj.ETag),
-		Data: obj.Data,
-	}, nil
+	req.Header.Set("Accept", ical.MIMEType)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("get resource: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("get resource: %w", httpError(resp))
+	}
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil {
+		return nil, fmt.Errorf("get resource: %w", err)
+	}
+	if !strings.EqualFold(mediaType, ical.MIMEType) {
+		return nil, fmt.Errorf("get resource: expected Content-Type %q, got %q", ical.MIMEType, mediaType)
+	}
+	// Read the whole body first, so a broken connection is no decode failure.
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("get resource: %w", err)
+	}
+	etag := normalizeETag(resp.Header.Get("ETag"))
+	data, err := ical.NewDecoder(bytes.NewReader(body)).Decode()
+	if err != nil {
+		return nil, &UndecodableError{Body: cmp.Or(string(body), "\r\n"), ETag: etag, Err: err}
+	}
+	return &Resource{Path: path, ETag: etag, Data: data}, nil
 }
 
 // HTTPClient exposes the authenticated HTTP client for raw WebDAV requests.

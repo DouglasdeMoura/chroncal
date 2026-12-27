@@ -196,6 +196,7 @@ func createGatedEvent(t *testing.T, engine *Engine, calID int64) event.Event {
 	}
 	if err := engine.events.ReplaceAttendeesForSync(ctx, evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}

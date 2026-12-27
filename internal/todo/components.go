@@ -92,11 +92,10 @@ func (s *Service) ReplaceAttachments(ctx context.Context, todoID int64, attachme
 			return fmt.Errorf("create attachment: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, todoID); err != nil {
 		return err
 	}
-	s.markDirtyByID(ctx, todoID)
-	return nil
+	return commit()
 }
 
 // Comment CRUD
@@ -130,11 +129,10 @@ func (s *Service) ReplaceComments(ctx context.Context, todoID int64, comments []
 			return fmt.Errorf("create comment: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, todoID); err != nil {
 		return err
 	}
-	s.markDirtyByID(ctx, todoID)
-	return nil
+	return commit()
 }
 
 // Contact CRUD
@@ -168,11 +166,10 @@ func (s *Service) ReplaceContacts(ctx context.Context, todoID int64, contacts []
 			return fmt.Errorf("create contact: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, todoID); err != nil {
 		return err
 	}
-	s.markDirtyByID(ctx, todoID)
-	return nil
+	return commit()
 }
 
 // Resource CRUD
@@ -206,11 +203,10 @@ func (s *Service) ReplaceResources(ctx context.Context, todoID int64, resources 
 			return fmt.Errorf("create resource: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, todoID); err != nil {
 		return err
 	}
-	s.markDirtyByID(ctx, todoID)
-	return nil
+	return commit()
 }
 
 // Relation CRUD
@@ -244,11 +240,10 @@ func (s *Service) ReplaceRelations(ctx context.Context, todoID int64, relations 
 			return fmt.Errorf("create relation: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, todoID); err != nil {
 		return err
 	}
-	s.markDirtyByID(ctx, todoID)
-	return nil
+	return commit()
 }
 
 // X-Property CRUD
@@ -289,9 +284,8 @@ func (s *Service) ReplaceXProperties(ctx context.Context, todoID int64, xprops [
 			return fmt.Errorf("insert x-property: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, todoID); err != nil {
 		return err
 	}
-	s.markDirtyByID(ctx, todoID)
-	return nil
+	return commit()
 }

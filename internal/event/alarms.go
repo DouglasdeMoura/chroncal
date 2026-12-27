@@ -371,10 +371,10 @@ func (s *Service) ReplaceAlarmsForSync(ctx context.Context, eventID int64, alarm
 	if err := replaceAlarmsTx(ctx, qtx, eventID, alarms); err != nil {
 		return err
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, eventID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, eventID)
+	return commit()
 }
 
 // replaceAlarmsTx reconciles an event's alarms (content/UID match, in-place

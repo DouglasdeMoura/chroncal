@@ -83,6 +83,7 @@ func TestGatedPushKeepsAConcurrentEdit(t *testing.T) {
 	evt := createPushedEvent(t, engine, calA)
 	if err := engine.events.ReplaceAttendeesForSync(context.Background(), evt.ID, []model.Attendee{
 		{Email: "mailto:boss@example.com", Organizer: true, Role: "CHAIR"},
+		{Email: "user", Role: "REQ-PARTICIPANT"},
 	}); err != nil {
 		t.Fatalf("ReplaceAttendeesForSync: %v", err)
 	}

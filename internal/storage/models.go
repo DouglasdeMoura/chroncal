@@ -412,6 +412,8 @@ type SyncResource struct {
 	LastPushError        string
 	WaitKind             int64
 	WaitHolderCalendarID int64
+	ImportState          int64
+	ImportProblem        string
 }
 
 type Timezone struct {

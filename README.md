@@ -727,6 +727,12 @@ Stuck resources:
 - Sync stops the retries after three failed runs, when at least one hour has gone by since the first failure. A frequent background sync then cannot use up the retries on a short server problem. The calendar is then no longer marked as failing. The local copy stays, and the server changes to that resource are not imported.
 - After the stop, a new version of the resource on the server (a new ETag) gets one more attempt. When that attempt fails, the retries stay stopped, and sync does not warn again.
 - `chroncal sync status` lists each such resource on a `stuck href=...` line below its calendar. The `-o json` output lists it under `stuck_hrefs`. Correct the resource on the server. The next good fetch removes the entry.
+- An event with an organizer goes to the server as any other event. One exception applies: an invitation. That is an event of another organizer that lists your address (the owner email of the calendar, else the account username) as an attendee. Only the organizer can change it on the server, so sync does not send your change. The command prints a note, and the TUI names it in the status line. The change stays on this device until the next server update of the event.
+- When the server refuses a change, the command prints the reason on stderr, and the change stays on this device for the next sync.
+- An item on the server can hold a part that chroncal cannot read, for example one occurrence with an invalid start time. Sync imports the other parts and prints a warning. An edit on this device would delete that part on the server, so chroncal locks the item:
+  - You can read the item, but you cannot change it or move it. Change it in another app. After a repair on the server, the next sync removes the lock.
+  - You can delete the whole item. The delete removes the whole object on the server.
+  - When you edited the item before chroncal found the part, sync does not send the edit. It records a conflict, and the conflict stays open with `server-wins` too. The `sync conflicts` line shows `server-unread="..."` with the reason, and the JSON output has `server_unread`. `--pick server` takes the server version. `--pick local` sends your version. That pick deletes the part on the server, and the command prints a warning.
 
 Failed pushes:
 

@@ -108,9 +108,9 @@ func (e undoRefusal) Is(target error) bool { return target == ErrUndoNotPossible
 // keeps the undo entry and shows the message.
 var ErrUndoNotYet = errors.New("event: the undo is not possible yet")
 
-// undoNotYet are the refusals of an undo that a later restore can lift
-// (ErrUndoNotYet).
-var undoNotYet = []error{ErrNewerTruncation}
+// undoNotYet are the refusals of an undo that a later restore, or a repair of
+// a partial item on the server, can lift (ErrUndoNotYet).
+var undoNotYet = []error{ErrNewerTruncation, storage.ErrPartialItem}
 
 // undoLater is a refusal of an undo that a later restore can lift. Its text
 // is the text of the cause, and it matches ErrUndoNotYet and the cause.
@@ -2295,7 +2295,7 @@ func (s *Service) restoreFromInstance(ctx context.Context, meta UndoMeta) error 
 // It runs in the transaction of the restore, so the restore, the tombstone
 // delete, and the dirty mark commit together or not at all.
 func reconcileTx(ctx context.Context, qtx *storage.Queries, calendarID int64, uid string) error {
-	if err := qtx.ReconcileAfterRestore(ctx, calendarID, uid, "event"); err != nil {
+	if err := qtx.ReconcileAfterRestore(ctx, calendarID, uid, "event", true); err != nil {
 		return fmt.Errorf("reconcile sync after restore: %w", err)
 	}
 	return nil

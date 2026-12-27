@@ -53,10 +53,10 @@ func (s *Service) ReplaceAttendeesForSync(ctx context.Context, eventID int64, at
 	if err := replaceAttendeesTx(ctx, qtx, eventID, attendees); err != nil {
 		return err
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, eventID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, eventID)
+	return commit()
 }
 
 // replaceAttendeesTx replaces an event's attendees using a tx-bound Queries. It

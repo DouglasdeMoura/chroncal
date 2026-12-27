@@ -255,11 +255,10 @@ func (s *Service) ReplaceAlarmsForSync(ctx context.Context, todoID int64, alarms
 		}
 	}
 
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, todoID); err != nil {
 		return err
 	}
-	s.markDirtyByID(ctx, todoID)
-	return nil
+	return commit()
 }
 
 // loadExistingTodoAlarms loads a todo's alarms with attendees and

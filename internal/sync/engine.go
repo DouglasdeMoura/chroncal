@@ -58,6 +58,10 @@ type SyncResult struct {
 	// local: the next local edit marks the resource dirty and pushes it back
 	// over the value the server still holds correctly.
 	Warnings []ImportWarning
+	// NotSent lists the edits that a rule of the client kept off the server
+	// for good. The push cleared their dirty flag, so no later sync sends
+	// them. The front ends must show them (issue #958).
+	NotSent []ImportWarning
 }
 
 // ImportWarning is one thing ImportFile could not represent faithfully
@@ -498,6 +502,7 @@ func (e *Engine) SyncCalendar(ctx context.Context, calendarID int64, strategy Co
 			result.SkippedPendingDeletes = pushResult.skippedPendingDeletes
 			result.Errors = append(result.Errors, pushResult.errors...)
 			result.Warnings = append(result.Warnings, pushResult.warnings...)
+			result.NotSent = pushResult.notSent
 		}
 	}
 
@@ -611,6 +616,7 @@ func (e *Engine) PushLocalEdits(ctx context.Context, calendarID int64) (*SyncRes
 	result.SkippedPendingDeletes = pushResult.skippedPendingDeletes
 	result.Errors = append(result.Errors, pushResult.errors...)
 	result.Warnings = append(result.Warnings, pushResult.warnings...)
+	result.NotSent = pushResult.notSent
 
 	resolved, err := e.resolveMootMoveConflicts(ctx, calendarID)
 	result.AutoResolved += resolved
@@ -1237,11 +1243,14 @@ func resolvePushIdentity(cal storage.Calendar, account storage.Account) string {
 }
 
 // userOrganizesEvent reports whether the calendar owner can legitimately
-// PUT this event. Returns true when the event has no organizer attendee
-// (locally-created event) or when the organizer's email matches identity
-// (case-insensitive, mailto: prefix tolerated). Returns false only when
-// we can prove the user is just an attendee. A missing master row counts
-// as "no organizer" so an orphaned dirty row can still push. Any other
+// PUT this event. It returns false only for an invitation: another address
+// organizes the event, and identity is one of its attendees. A different
+// organizer alone proves nothing. The user can write any organizer in an
+// event of their own calendar, for example a bare name, and an account
+// username is not always an email address (issue #958). The push then sends
+// the event, and a refusal of the server is an error that the user sees. The
+// compare ignores the letter case and a mailto: prefix. A missing master row
+// counts as "no organizer" so an orphaned dirty row can still push. Any other
 // failed lookup returns an error; the caller keeps the row dirty and makes
 // no guess. The master is the one in calendarID: two calendars can
 // hold the same UID (issue #842).
@@ -1263,13 +1272,26 @@ func userOrganizesEventOn(ctx context.Context, q *storage.Queries, calendarID in
 	if err != nil {
 		return false, fmt.Errorf("list attendees: %w", err)
 	}
+	foreign, invited := false, false
 	for _, a := range attendees {
-		if a.Organizer == 1 {
-			return strings.EqualFold(stripMailtoPrefix(a.Email), stripMailtoPrefix(identity)), nil
+		own := strings.EqualFold(stripMailtoPrefix(a.Email), stripMailtoPrefix(identity))
+		switch {
+		case a.Organizer == 1 && own:
+			return true, nil
+		case a.Organizer == 1:
+			// A bare word is not a calendar address (RFC 5545 section
+			// 3.3.3), so nobody else can organize the event with it.
+			foreign = strings.ContainsAny(a.Email, "@:/")
+		case own:
+			invited = true
 		}
 	}
-	return true, nil
+	return !foreign || !invited, nil
 }
+
+// notSentInvitation is the message of an edit that the organizer gate held
+// back.
+const notSentInvitation = "you are an attendee of this event, and only its organizer can change it on the server; the change stays on this device, and the next server update replaces it"
 
 func stripMailtoPrefix(s string) string {
 	s = strings.TrimSpace(s)

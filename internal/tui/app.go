@@ -270,8 +270,11 @@ type syncTotals struct {
 	// of their UID (issue #841).
 	skippedPendingDeletes int
 	warnings              int
-	errCount              int
-	firstErr              error
+	// notSent counts edits of invitations, which the client never sends
+	// (issue #958).
+	notSent  int
+	errCount int
+	firstErr error
 }
 
 // syncAllPlannedMsg is emitted by runSyncAllPlan after a list of the connected
@@ -299,6 +302,10 @@ type syncCalendarFinishedMsg struct {
 type opportunisticPushFinishedMsg struct {
 	summary string
 	err     error
+	// notSent is the count of SyncResult.NotSent. held marks a message that
+	// waited for the end of a running sync (handleOpportunisticPushFinished).
+	notSent int
+	held    bool
 }
 
 // oauthFlowPurpose records why an OAuth flow is in progress so the
@@ -375,8 +382,10 @@ type accountImportFinishedMsg struct {
 	// (values the importer had to fabricate). The status line shows them
 	// like every other TUI sync path. Full text is in the state-dir log.
 	warnings int
-	err      error
-	syncErr  error
+	// notSent counts the edits that the client does not send (issue #958).
+	notSent int
+	err     error
+	syncErr error
 }
 
 type accountSelectionFinishedMsg struct {
@@ -386,7 +395,9 @@ type accountSelectionFinishedMsg struct {
 	synced     int
 	// warnings counts the import warnings collected across the first syncs
 	// of newly added calendars; see accountImportFinishedMsg.warnings.
-	warnings          int
+	warnings int
+	// notSent counts the edits that the client does not send (issue #958).
+	notSent           int
 	accountRemoved    bool
 	removedCurrent    bool
 	err               error

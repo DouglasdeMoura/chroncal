@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func TestRunSyncPassPartialErrorsDoNotFailTheTick(t *testing.T) {
 		},
 	}
 
-	err := runSyncPass(context.Background(), fake, now, 15*time.Minute, syncPkg.ConflictServerWins)
+	err := runSyncPass(context.Background(), io.Discard, fake, now, 15*time.Minute, syncPkg.ConflictServerWins)
 	if err != nil {
 		t.Errorf("runSyncPass = %q, want nil: a per-item result error is logged by the engine, not a tick failure", err)
 	}
@@ -74,7 +75,7 @@ func TestRunSyncPassHardErrorFailsTheTick(t *testing.T) {
 		errs:    map[int64]error{2: errors.New("credential store: keyring locked")},
 	}
 
-	err := runSyncPass(context.Background(), fake, now, 15*time.Minute, syncPkg.ConflictServerWins)
+	err := runSyncPass(context.Background(), io.Discard, fake, now, 15*time.Minute, syncPkg.ConflictServerWins)
 	if err == nil {
 		t.Fatal("runSyncPass returned nil despite a hard SyncCalendar failure")
 	}
@@ -100,7 +101,7 @@ func TestRunSyncPassCleanCycleAndDueFilter(t *testing.T) {
 		results: map[int64]*syncPkg.SyncResult{1: {CalendarID: 1}},
 	}
 
-	if err := runSyncPass(context.Background(), fake, now, 15*time.Minute, syncPkg.ConflictServerWins); err != nil {
+	if err := runSyncPass(context.Background(), io.Discard, fake, now, 15*time.Minute, syncPkg.ConflictServerWins); err != nil {
 		t.Fatalf("runSyncPass clean cycle: %v", err)
 	}
 	if len(fake.synced) != 1 || fake.synced[0] != 1 {
@@ -130,5 +131,24 @@ func TestSyncDue(t *testing.T) {
 				t.Fatalf("syncDue(%q, %v) = %v, want %v", tt.lastAttempt, tt.interval, got, tt.want)
 			}
 		})
+	}
+}
+
+// The engine clears the mark of an edit that it does not send, so the tick
+// must name it (issue #958). A hard error does not hide it.
+func TestRunSyncPassPrintsNotSentEdits(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
+	fake := &fakeTickSyncer{
+		statuses: []syncPkg.SyncStatus{{CalendarID: 1, CalendarName: "Work"}},
+		results:  map[int64]*syncPkg.SyncResult{1: {NotSent: []syncPkg.ImportWarning{{UID: "invite-uid", Message: "only the organizer can change it"}}}},
+		errs:     map[int64]error{1: errors.New("network down")},
+	}
+	var out strings.Builder
+	if err := runSyncPass(context.Background(), &out, fake, now, 15*time.Minute, syncPkg.ConflictPrompt); err == nil {
+		t.Error("runSyncPass = nil, want the hard error")
+	}
+	if !strings.Contains(out.String(), "not sent") || !strings.Contains(out.String(), "invite-uid") {
+		t.Errorf("stderr = %q, want the edit that is not sent", out.String())
 	}
 }

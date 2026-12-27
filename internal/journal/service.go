@@ -54,16 +54,6 @@ func (s *Service) txscope(ctx context.Context) (qtx *storage.Queries, commit fun
 	return s.q.WithTx(tx), tx.Commit, func() { _ = tx.Rollback() }, nil
 }
 
-// dirtyExec returns the DBTX the dirty-mark side effect must use. That is the
-// outer transaction when one is active, so the write joins it and cannot
-// deadlock against the held write lock. Otherwise it is the pooled *sql.DB.
-func (s *Service) dirtyExec() storage.DBTX {
-	if s.tx != nil {
-		return s.tx
-	}
-	return s.db
-}
-
 // ErrInstanceCalendarMove reports an edit of one occurrence that asks for
 // another calendar. One CalDAV object holds the whole series, so move the
 // master instead (issue #828).
@@ -253,14 +243,15 @@ func (s *Service) GetByUIDAndRecurrenceID(ctx context.Context, uid, recurrenceID
 	return j, nil
 }
 
-// markDirtyByID looks up a journal by ID and marks its sync resource as dirty.
-// The error is surfaced so a dropped dirty flag is never silent.
-func (s *Service) markDirtyByID(ctx context.Context, journalID int64) error {
-	r, err := s.q.GetJournal(ctx, journalID)
+// markDirtyByID marks the sync resource of the journal journalID dirty in
+// the transaction of qtx. A failed mark, or the refusal of a partial item,
+// then rolls the change back (issue #1022).
+func markDirtyByID(ctx context.Context, qtx *storage.Queries, journalID int64) error {
+	r, err := qtx.GetJournal(ctx, journalID)
 	if err != nil {
 		return fmt.Errorf("get journal for dirty mark: %w", err)
 	}
-	if err := storage.MarkResourceDirty(ctx, s.dirtyExec(), r.CalendarID, r.Uid, "journal"); err != nil {
+	if err := qtx.MarkResourceDirty(ctx, r.CalendarID, r.Uid, "journal"); err != nil {
 		return fmt.Errorf("mark resource dirty: %w", err)
 	}
 	return nil
@@ -349,13 +340,13 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Journal, error) {
 	if err := replaceCategoriesTx(ctx, qtx, j.ID, timeutil.ParseCategoryList(p.Categories)); err != nil {
 		return Journal{}, fmt.Errorf("replace categories: %w", err)
 	}
+	if err := qtx.MarkResourceDirty(ctx, j.CalendarID, j.UID, "journal"); err != nil {
+		return Journal{}, fmt.Errorf("mark resource dirty: %w", err)
+	}
 	if err := commit(); err != nil {
 		return Journal{}, fmt.Errorf("commit create journal: %w", err)
 	}
 	j.Categories = p.Categories
-	if err := storage.MarkResourceDirty(ctx, s.dirtyExec(), j.CalendarID, j.UID, "journal"); err != nil {
-		return Journal{}, fmt.Errorf("mark resource dirty: %w", err)
-	}
 	return j, nil
 }
 
@@ -617,10 +608,10 @@ func (s *Service) ReplaceComments(ctx context.Context, journalID int64, comments
 			return fmt.Errorf("create comment: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, journalID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, journalID)
+	return commit()
 }
 
 // Contact CRUD
@@ -654,10 +645,10 @@ func (s *Service) ReplaceContacts(ctx context.Context, journalID int64, contacts
 			return fmt.Errorf("create contact: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, journalID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, journalID)
+	return commit()
 }
 
 // Relation CRUD
@@ -691,10 +682,10 @@ func (s *Service) ReplaceRelations(ctx context.Context, journalID int64, relatio
 			return fmt.Errorf("create relation: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, journalID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, journalID)
+	return commit()
 }
 
 // Converters
@@ -807,10 +798,10 @@ func (s *Service) ReplaceXProperties(ctx context.Context, journalID int64, xprop
 			return fmt.Errorf("insert x-property: %w", err)
 		}
 	}
-	if err := commit(); err != nil {
+	if err := markDirtyByID(ctx, qtx, journalID); err != nil {
 		return err
 	}
-	return s.markDirtyByID(ctx, journalID)
+	return commit()
 }
 
 func fromStorageSlice(rows []storage.Journal) []Journal {

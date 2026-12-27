@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/emersion/go-ical"
 
@@ -39,6 +40,25 @@ type ImportResult struct {
 	// means Events/Todos/Journals is an incomplete inventory of the input, so
 	// absence-based reconciliation (e.g. override pruning) is unsafe.
 	SkippedComponents int
+	// UnreadPart names the first component of the input that is in none of
+	// the lists, with the reason. That is a skipped component, or one of a
+	// kind that chroncal does not store. It is empty for a full import.
+	UnreadPart string
+}
+
+// noteUnread stores part when it is the first one. The text can quote the
+// input, so it drops control characters and has a limit.
+func (r *ImportResult) noteUnread(part string) {
+	if r.UnreadPart != "" {
+		return
+	}
+	clean := []rune(strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) {
+			return -1
+		}
+		return c
+	}, part))
+	r.UnreadPart = string(clean[:min(len(clean), 200)])
 }
 
 const (
@@ -150,6 +170,7 @@ func importCalendar(result *ImportResult, cal *ical.Calendar, remote bool) error
 	skipComponent := func(kind string, err error) {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("%s: %v", kind, err))
 		result.SkippedComponents++
+		result.noteUnread(fmt.Sprintf("%s: %v", kind, err))
 	}
 
 	// Build timezone map from VTIMEZONE components.
@@ -240,6 +261,7 @@ func importCalendar(result *ImportResult, cal *ical.Calendar, remote bool) error
 		default:
 			if child.Name != "VTIMEZONE" {
 				skipped[child.Name]++
+				result.noteUnread(child.Name)
 			}
 		}
 	}

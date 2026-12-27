@@ -1,11 +1,28 @@
 -- name: UpsertSyncResource :exec
-INSERT INTO sync_resources (calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sync_resources (calendar_id, uid, owner_type, remote_url, etag, dirty, sync_strategy, import_state, import_problem)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(calendar_id, uid) DO UPDATE SET
     remote_url = excluded.remote_url,
     etag = excluded.etag,
     dirty = MAX(sync_resources.dirty, excluded.dirty),
-    sync_strategy = excluded.sync_strategy;
+    sync_strategy = excluded.sync_strategy,
+    import_state = excluded.import_state,
+    import_problem = excluded.import_problem;
+
+-- name: SetSyncResourceImportState :exec
+-- Store whether the local rows hold the whole server object (migration 069,
+-- issue #1022).
+UPDATE sync_resources SET import_state = ?, import_problem = ? WHERE calendar_id = ? AND uid = ?;
+
+-- name: GetSyncMarkState :one
+-- The columns that a dirty mark reads: the link of the calendar and the
+-- import state of the sync row of the UID.
+SELECT c.account_id, c.relink_pending,
+  CAST(COALESCE(r.import_state, 0) AS INTEGER) AS import_state,
+  CAST(COALESCE(r.import_problem, '') AS TEXT) AS import_problem
+FROM calendars c
+LEFT JOIN sync_resources r ON r.calendar_id = c.id AND r.uid = sqlc.arg(uid)
+WHERE c.id = sqlc.arg(calendar_id);
 
 -- name: GetSyncResource :one
 SELECT * FROM sync_resources WHERE calendar_id = ? AND uid = ?;
@@ -114,7 +131,7 @@ DELETE FROM sync_resources WHERE calendar_id = ?;
 -- server-specific identity so a later link cannot reuse stale hrefs or ETags.
 -- Dirty=1 makes the retained local objects first-time creates on a new server.
 UPDATE sync_resources
-SET remote_url = '', etag = '', dirty = 1, rev = rev + 1
+SET remote_url = '', etag = '', import_state = 0, import_problem = '', dirty = 1, rev = rev + 1
 WHERE calendar_id = ?;
 
 -- name: CreateTombstone :exec
@@ -384,7 +401,7 @@ DELETE FROM tombstones WHERE id = sqlc.arg(id) AND version = sqlc.arg(version);
 -- href and its etag, and it becomes dirty with a new rev. A detach does the
 -- same (DetachSyncResourcesByCalendar). Its live rows then go out as a create
 -- on the next push. See issue #841.
-UPDATE sync_resources SET remote_url = '', etag = '', dirty = 1, rev = rev + 1
+UPDATE sync_resources SET remote_url = '', etag = '', import_state = 0, import_problem = '', dirty = 1, rev = rev + 1
 WHERE calendar_id = sqlc.arg(calendar_id) AND uid = sqlc.arg(uid);
 
 -- name: ForgetGoneServerObject :execrows
@@ -392,7 +409,7 @@ WHERE calendar_id = sqlc.arg(calendar_id) AND uid = sqlc.arg(uid);
 -- gone. The row stays dirty and keeps its rev, so the next push sends the
 -- local edit as a create. The old href guards the write: a pull or a push
 -- that changed the row meanwhile makes the count 0. See issue #866.
-UPDATE sync_resources SET remote_url = '', etag = ''
+UPDATE sync_resources SET remote_url = '', etag = '', import_state = 0, import_problem = ''
 WHERE calendar_id = sqlc.arg(calendar_id) AND uid = sqlc.arg(uid)
   AND remote_url = sqlc.arg(remote_url) AND remote_url != '' AND dirty = 1;
 
@@ -400,7 +417,7 @@ WHERE calendar_id = sqlc.arg(calendar_id) AND uid = sqlc.arg(uid)
 -- Drop the href and the etag of a sync row whose server object is gone,
 -- and leave its dirty flag as it is. The clear of a tombstone uses it on a
 -- version miss when no live row of the UID remains. See issue #841.
-UPDATE sync_resources SET remote_url = '', etag = ''
+UPDATE sync_resources SET remote_url = '', etag = '', import_state = 0, import_problem = ''
 WHERE calendar_id = sqlc.arg(calendar_id) AND uid = sqlc.arg(uid);
 
 -- name: ListTombstoneHoldingCalendars :many
@@ -480,7 +497,7 @@ ORDER BY sr.calendar_id, sr.uid;
 -- import, or a move back clears such a tombstone. The server object is
 -- gone, so the next push must create the item again. plain_only limits the check to a tombstone without a move
 -- target, as the import clears only such a tombstone. See issue #841.
-UPDATE sync_resources SET remote_url = '', etag = '', dirty = 1, rev = rev + 1
+UPDATE sync_resources SET remote_url = '', etag = '', import_state = 0, import_problem = '', dirty = 1, rev = rev + 1
 WHERE sync_resources.calendar_id = sqlc.arg(calendar_id) AND sync_resources.uid = sqlc.arg(uid)
   AND EXISTS (
     SELECT 1 FROM tombstones t

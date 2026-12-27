@@ -10,11 +10,11 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/storage"
 )
 
-// TestEnginePullOpenConflictKeepsServerBodyWhenUnencodable covers a fetched
+// TestEnginePullOpenConflictStoresUnencodableServerBody covers a fetched
 // body that the importer accepts but the strict go-ical encoder rejects. The
-// open conflict row needs the body as text, so the pull keeps the older
-// server copy and warns. The pull must not write an empty server body.
-func TestEnginePullOpenConflictKeepsServerBodyWhenUnencodable(t *testing.T) {
+// open conflict row takes the text of the new body, so a server pick adopts
+// the current server version (issue #1022).
+func TestEnginePullOpenConflictStoresUnencodableServerBody(t *testing.T) {
 	t.Parallel()
 
 	engine, db, q := newTestEngine(t)
@@ -114,16 +114,6 @@ END:VCALENDAR
 	if result.pulled != 0 {
 		t.Fatalf("pulled = %d, want 0 (open conflict)", result.pulled)
 	}
-	var warned bool
-	for _, w := range result.warnings {
-		if w.UID == uid && strings.Contains(w.Message, "keeps the older server copy") {
-			warned = true
-		}
-	}
-	if !warned {
-		t.Fatalf("warnings = %v, want the older-server-copy warning", result.warnings)
-	}
-
 	open, err := q.ListSyncConflictsByCalendar(ctx, calendarID)
 	if err != nil {
 		t.Fatalf("ListSyncConflictsByCalendar: %v", err)
@@ -131,7 +121,7 @@ END:VCALENDAR
 	if len(open) != 1 {
 		t.Fatalf("open conflicts = %d, want 1", len(open))
 	}
-	if open[0].ServerIcal != "server body" || open[0].ServerEtag != `"etag-server"` {
-		t.Fatalf("conflict server copy = (%q, %q), want the recorded copy", open[0].ServerIcal, open[0].ServerEtag)
+	if !strings.Contains(open[0].ServerIcal, "SUMMARY:Server version v2") || open[0].ServerEtag != "etag-server-v2" {
+		t.Fatalf("conflict server copy = (%q, %q), want the fetched body", open[0].ServerIcal, open[0].ServerEtag)
 	}
 }

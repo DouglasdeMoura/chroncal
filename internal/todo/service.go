@@ -71,16 +71,6 @@ func (s *Service) txscope(ctx context.Context) (qtx *storage.Queries, commit fun
 	return s.q.WithTx(tx), tx.Commit, func() { _ = tx.Rollback() }, nil
 }
 
-// dirtyExec returns the DBTX the dirty-mark side effect must use. That is the
-// outer transaction when one is active, so the write joins it and cannot
-// deadlock against the held write lock. Otherwise it is the pooled *sql.DB.
-func (s *Service) dirtyExec() storage.DBTX {
-	if s.tx != nil {
-		return s.tx
-	}
-	return s.db
-}
-
 type CreateParams struct {
 	CalendarID      int64
 	Summary         string
@@ -389,13 +379,18 @@ func (s *Service) GetByUIDAndRecurrenceID(ctx context.Context, uid, recurrenceID
 	return t, nil
 }
 
-// markDirtyByID looks up a todo by ID and marks its sync resource as dirty.
-func (s *Service) markDirtyByID(ctx context.Context, todoID int64) {
-	r, err := s.q.GetTodo(ctx, todoID)
+// markDirtyByID marks the sync resource of the todo todoID dirty in the
+// transaction of qtx. A failed mark, or the refusal of a partial item, then
+// rolls the change back (issue #1022).
+func markDirtyByID(ctx context.Context, qtx *storage.Queries, todoID int64) error {
+	r, err := qtx.GetTodo(ctx, todoID)
 	if err != nil {
-		return
+		return fmt.Errorf("get todo for dirty mark: %w", err)
 	}
-	_ = storage.MarkResourceDirty(ctx, s.dirtyExec(), r.CalendarID, r.Uid, "todo")
+	if err := qtx.MarkResourceDirty(ctx, r.CalendarID, r.Uid, "todo"); err != nil {
+		return fmt.Errorf("mark resource dirty: %w", err)
+	}
+	return nil
 }
 
 // todoCalendarIDsByUID returns the distinct calendar IDs of every row with
@@ -501,11 +496,13 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Todo, error) {
 			return Todo{}, fmt.Errorf("replace categories: %w", err)
 		}
 	}
+	if err := qtx.MarkResourceDirty(ctx, t.CalendarID, t.UID, "todo"); err != nil {
+		return Todo{}, fmt.Errorf("mark resource dirty: %w", err)
+	}
 	if err := commit(); err != nil {
 		return Todo{}, fmt.Errorf("commit create todo: %w", err)
 	}
 	t.Categories = p.Categories
-	_ = storage.MarkResourceDirty(ctx, s.dirtyExec(), t.CalendarID, t.UID, "todo")
 	return t, nil
 }
 
@@ -584,19 +581,29 @@ func (s *Service) Update(ctx context.Context, id int64, p UpdateParams) (Todo, e
 }
 
 func (s *Service) Complete(ctx context.Context, id int64) (Todo, error) {
-	existing, err := s.q.GetTodo(ctx, id)
+	qtx, commit, rollback, err := s.txscope(ctx)
 	if err != nil {
 		return Todo{}, err
 	}
-	if err := calendaraccess.EnsureWritable(ctx, s.q, existing.CalendarID, todoComponent); err != nil {
+	defer rollback()
+	existing, err := qtx.GetTodo(ctx, id)
+	if err != nil {
 		return Todo{}, err
 	}
-	r, err := s.q.CompleteTodo(ctx, id)
+	if err := calendaraccess.EnsureWritable(ctx, qtx, existing.CalendarID, todoComponent); err != nil {
+		return Todo{}, err
+	}
+	r, err := qtx.CompleteTodo(ctx, id)
 	if err != nil {
 		return Todo{}, err
 	}
 	t := fromStorage(r)
-	_ = storage.MarkResourceDirty(ctx, s.dirtyExec(), t.CalendarID, t.UID, "todo")
+	if err := qtx.MarkResourceDirty(ctx, t.CalendarID, t.UID, "todo"); err != nil {
+		return Todo{}, fmt.Errorf("mark resource dirty: %w", err)
+	}
+	if err := commit(); err != nil {
+		return Todo{}, fmt.Errorf("commit complete todo: %w", err)
+	}
 	return t, nil
 }
 

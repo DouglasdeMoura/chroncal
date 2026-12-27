@@ -107,6 +107,7 @@ func (m Model) runSyncCalendar(parent context.Context, id int64, name string) te
 			skippedConflicts:      result.SkippedConflicts,
 			skippedPendingDeletes: result.SkippedPendingDeletes,
 			warnings:              len(result.Warnings),
+			notSent:               len(result.NotSent),
 		})
 		var firstErr error
 		if len(result.Errors) > 0 {
@@ -143,6 +144,7 @@ func (m Model) runSyncAccount(parent context.Context, accountID int64, name stri
 			totals.skippedConflicts += result.SkippedConflicts
 			totals.skippedPendingDeletes += result.SkippedPendingDeletes
 			totals.warnings += len(result.Warnings)
+			totals.notSent += len(result.NotSent)
 			if totals.firstErr == nil && len(result.Errors) > 0 {
 				totals.firstErr = result.Errors[0]
 			}
@@ -282,12 +284,19 @@ func (m Model) runOpportunisticPush(calendarID int64) tea.Cmd {
 			skippedConflicts:      result.SkippedConflicts,
 			skippedPendingDeletes: result.SkippedPendingDeletes,
 			warnings:              len(result.Warnings),
+			notSent:               len(result.NotSent),
 		})
 		var firstErr error
 		if len(result.Errors) > 0 {
 			firstErr = result.Errors[0]
 		}
-		return opportunisticPushFinishedMsg{summary: summary, err: firstErr}
+		// With errors only, the summary says "up to date", which is false.
+		rest := *result
+		rest.Errors = nil
+		if quietPushResult(&rest) {
+			summary = ""
+		}
+		return opportunisticPushFinishedMsg{summary: summary, err: firstErr, notSent: len(result.NotSent)}
 	}
 }
 
@@ -321,6 +330,9 @@ func syncSummary(label string, t syncTotals) string {
 	if t.skippedPendingDeletes > 0 {
 		parts = append(parts, fmt.Sprintf("%d %s for a pending delete", t.skippedPendingDeletes, pluralize(t.skippedPendingDeletes, "edit waits", "edits wait")))
 	}
+	if t.notSent > 0 {
+		parts = append(parts, notSentSegment(t.notSent))
+	}
 	if t.warnings > 0 {
 		parts = append(parts, importWarningsSegment(t.warnings))
 	}
@@ -332,14 +344,15 @@ func syncSummary(label string, t syncTotals) string {
 
 // syncNewlyLinkedCalendars runs the first pull for each calendar an account
 // link just created. It returns how many synced cleanly, the total import-
-// warning count (fabricated values the status line must mention), and the
-// first error. Later calendars still sync. One failure then does not strand
+// warning count (fabricated values the status line must mention), the count
+// of the edits that the client does not send, and the first error. Later calendars still sync. One failure then does not strand
 // the rest unsynced.
-func syncNewlyLinkedCalendars(ctx context.Context, svc *syncpkg.Service, ids []int64, strategy syncpkg.ConflictStrategy) (synced, warnings int, syncErr error) {
+func syncNewlyLinkedCalendars(ctx context.Context, svc *syncpkg.Service, ids []int64, strategy syncpkg.ConflictStrategy) (synced, warnings, notSent int, syncErr error) {
 	for _, calendarID := range ids {
 		syncResult, err := svc.SyncCalendar(ctx, calendarID, strategy)
 		if syncResult != nil {
 			warnings += len(syncResult.Warnings)
+			notSent += len(syncResult.NotSent)
 		}
 		if err == nil && len(syncResult.Errors) > 0 {
 			err = errors.Join(syncResult.Errors...)
@@ -352,7 +365,21 @@ func syncNewlyLinkedCalendars(ctx context.Context, svc *syncpkg.Service, ids []i
 		}
 		synced++
 	}
-	return synced, warnings, syncErr
+	return synced, warnings, notSent, syncErr
+}
+
+// notSentSegment names the edits that the client does not send. The engine
+// clears their mark, so no later sync names them again.
+func notSentSegment(n int) string {
+	return fmt.Sprintf("%d %s not sent: only the organizer can change the event", n, pluralize(n, "change", "changes"))
+}
+
+// appendNotSent suffixes a status line with notSentSegment when n is not 0.
+func appendNotSent(status string, n int) string {
+	if n <= 0 {
+		return status
+	}
+	return strings.TrimPrefix(status+" · "+notSentSegment(n), " · ")
 }
 
 // importWarningsSegment renders the "N import warning(s)" counter shared by
@@ -388,7 +415,7 @@ func (m Model) expireStatusAfter(d time.Duration, token int) tea.Cmd {
 // the status line names. An edit that waits for a pending delete counts as
 // something to name (issue #841).
 func quietPushResult(result *syncpkg.SyncResult) bool {
-	return result.Pushed == 0 && result.Deleted == 0 && len(result.Errors) == 0 && len(result.Warnings) == 0 &&
+	return result.Pushed == 0 && result.Deleted == 0 && len(result.Errors) == 0 && len(result.Warnings) == 0 && len(result.NotSent) == 0 &&
 		result.Conflicts == 0 && result.AutoResolved == 0 &&
 		result.SkippedConflicts == 0 && result.SkippedPendingDeletes == 0
 }

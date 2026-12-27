@@ -112,7 +112,13 @@ func clearUnownedEdit(ctx context.Context, db DBTX, calendarID int64, uid, owner
 // The rows then stay local until their master comes back, and the server
 // object still gets its delete. A restore never leaves a dropped tombstone
 // with no dirty mark.
-func ReconcileAfterRestore(ctx context.Context, db DBTX, calendarID int64, uid, ownerType string) error {
+//
+// A partial item (PartialItemError) gets no mark. The undo of a delete that
+// did not go out yet only drops the tombstone: the server object is the same.
+// changed reports that the restore changed the series itself: its EXDATE
+// list, or an override that comes back beside a live master. Such a restore
+// is an edit, so the lock refuses it.
+func ReconcileAfterRestore(ctx context.Context, db DBTX, calendarID int64, uid, ownerType string, changed bool) error {
 	if calendarID == 0 || uid == "" {
 		return nil
 	}
@@ -132,23 +138,35 @@ func ReconcileAfterRestore(ctx context.Context, db DBTX, calendarID int64, uid, 
 	if target == 0 {
 		return nil
 	}
+	q := New(db)
+	undone := false
+	if target == calendarID {
+		_, err := q.GetTombstoneByCalendarAndUID(ctx, GetTombstoneByCalendarAndUIDParams{CalendarID: calendarID, Uid: uid})
+		if undone, err = Found(err); err != nil {
+			return fmt.Errorf("get tombstone after restore: %w", err)
+		}
+	}
 	// The mark of a legacy override goes to the calendar of its master. The
 	// tombstone of the calendar of the row then stays: the server object
 	// there still needs its delete.
 	if target == calendarID {
 		// A gone source also drops its href (see ClearTombstonesOfUID).
-		if err := ClearTombstonesOfUID(ctx, New(db), calendarID, uid); err != nil {
+		if err := ClearTombstonesOfUID(ctx, q, calendarID, uid); err != nil {
 			return fmt.Errorf("clear tombstone after restore: %w", err)
 		}
 	}
-	return markCalendarDirty(ctx, db, target, uid, ownerType)
+	err = markCalendarDirty(ctx, db, target, uid, ownerType)
+	if errors.Is(err, ErrPartialItem) && (undone || !changed) {
+		return nil
+	}
+	return err
 }
 
 // ReconcileAfterRestore is ReconcileAfterRestore on the connection of q. A
 // restore with a tx-bound Queries then commits the restore, the tombstone
 // delete, and the dirty mark together.
-func (q *Queries) ReconcileAfterRestore(ctx context.Context, calendarID int64, uid, ownerType string) error {
-	return ReconcileAfterRestore(ctx, q.db, calendarID, uid, ownerType)
+func (q *Queries) ReconcileAfterRestore(ctx context.Context, calendarID int64, uid, ownerType string, changed bool) error {
+	return ReconcileAfterRestore(ctx, q.db, calendarID, uid, ownerType, changed)
 }
 
 // markCalendarDirty marks uid dirty in calendarID when an account links the
@@ -158,33 +176,43 @@ func (q *Queries) ReconcileAfterRestore(ctx context.Context, calendarID int64, u
 // existing sync row. An edit in that time must mark its row, or the relink
 // never pushes the edit (issue #876). An item with no sync row gets its row
 // from the relink (issue #866).
+//
+// Each local edit of a synced item passes here, in its transaction. So the
+// lock of a partial item lives here (PartialItemError).
 func markCalendarDirty(ctx context.Context, db DBTX, calendarID int64, uid, ownerType string) error {
-	// The mark runs on each edit, so it reads the columns of the two
-	// predicates only.
-	var cal Calendar
-	err := db.QueryRowContext(ctx,
-		`SELECT account_id, relink_pending FROM calendars WHERE id = ?`, calendarID,
-	).Scan(&cal.AccountID, &cal.RelinkPending)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	// The mark runs on each edit, so it reads the columns that it needs only.
+	q := New(db)
+	state, err := q.GetSyncMarkState(ctx, GetSyncMarkStateParams{CalendarID: calendarID, Uid: uid})
+	if found, err := Found(err); !found {
 		return err
 	}
+	cal := Calendar{AccountID: state.AccountID, RelinkPending: state.RelinkPending}
+	partial := state.ImportState == ImportPartial
 	if !CalendarLinked(cal) {
 		if !CalendarAwaitsRelink(cal) {
 			return nil
 		}
-		return New(db).MarkSyncResourceDirty(ctx, MarkSyncResourceDirtyParams{CalendarID: calendarID, Uid: uid})
+		if partial {
+			// No other app can change the item for this calendar now, so the
+			// edit goes on. The push after the relink checks the object.
+			if err := q.SetSyncResourceImportState(ctx, SetSyncResourceImportStateParams{
+				ImportState: ImportUnchecked, CalendarID: calendarID, Uid: uid,
+			}); err != nil {
+				return err
+			}
+		}
+		return q.MarkSyncResourceDirty(ctx, MarkSyncResourceDirtyParams{CalendarID: calendarID, Uid: uid})
+	}
+	if partial && !isServerWrite(ctx) {
+		return &PartialItemError{Reason: state.ImportProblem}
 	}
 	// The write bumps rev on every edit. A concurrent push captured the
 	// prior rev before it exported the body. It then refuses to clear dirty,
 	// so it cannot drop this edit. See FinalizePushedResource and issue #92.
 	// One statement holds the write (UpsertDirtySyncResourceOfCalendar).
-	err = New(db).UpsertDirtySyncResourceOfCalendar(ctx, UpsertDirtySyncResourceOfCalendarParams{
+	return q.UpsertDirtySyncResourceOfCalendar(ctx, UpsertDirtySyncResourceOfCalendarParams{
 		CalendarID: calendarID, Uid: uid, OwnerType: ownerType,
 	})
-	return err
 }
 
 // A path that creates a UID again after a delete clears the tombstone of the
@@ -254,6 +282,11 @@ func createTombstoneIfSynced(ctx context.Context, db DBTX, calendarID int64, uid
 // transaction.
 func (q *Queries) MarkResourceDirty(ctx context.Context, calendarID int64, uid, ownerType string) error {
 	return MarkResourceDirty(ctx, q.db, calendarID, uid, ownerType)
+}
+
+// MarkEventRowDirty is MarkEventRowDirty on the connection of q.
+func (q *Queries) MarkEventRowDirty(ctx context.Context, calendarID int64, uid string, rowID int64) error {
+	return MarkEventRowDirty(ctx, q.db, calendarID, uid, rowID)
 }
 
 // LegacyOverride reports whether an override row is a legacy override.
@@ -447,6 +480,18 @@ func recordResourceMove(ctx context.Context, q *Queries, fromCalendarID, toCalen
 		return err
 	} else if kind != "" {
 		return fmt.Errorf("move %s: %w", uid, ErrMoveOpenConflict)
+	}
+	if movedTo != nil {
+		// A move deletes the source object, with the part that the copy in
+		// the target does not hold. A calendar with no account waits for the
+		// relink: the source delete then checks the object.
+		state, err := q.GetSyncMarkState(ctx, GetSyncMarkStateParams{CalendarID: fromCalendarID, Uid: uid})
+		if _, err := Found(err); err != nil {
+			return fmt.Errorf("read the import state of the source: %w", err)
+		}
+		if state.ImportState == ImportPartial && CalendarLinked(Calendar{AccountID: state.AccountID}) {
+			return &PartialItemError{Reason: state.ImportProblem}
+		}
 	}
 	if err := moveRows(ctx); err != nil {
 		return fmt.Errorf("move rows: %w", err)

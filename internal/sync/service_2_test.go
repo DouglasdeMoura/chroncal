@@ -278,7 +278,7 @@ func TestService_ResolveConflict_LocalReturnsNoImportWarnings(t *testing.T) {
 		OwnerID:    1,
 		Uid:        "resolve-local-uid",
 		LocalIcal:  localIcal,
-		ServerIcal: "server",
+		ServerIcal: strings.Replace(localIcal, "SUMMARY:Local", "SUMMARY:Server", 1),
 		ServerEtag: "etag-1",
 	}); err != nil {
 		t.Fatalf("CreateSyncConflict: %v", err)

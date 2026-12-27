@@ -1,11 +1,11 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/douglasdemoura/chroncal/internal/caldav"
 	"github.com/douglasdemoura/chroncal/internal/calendaraccess"
@@ -178,6 +178,9 @@ func (s *Service) resolveMoveConflict(ctx context.Context, conflict storage.Sync
 				}
 			}
 			res, err := resolutionOf(s.restoreLocalVersion(ctx, conflict.CalendarID, sourceID, conflict.Uid, conflict.LocalIcal, etag, move))
+			if err == nil && !move.sourceGone {
+				res.Warnings = append(res.Warnings, localPickLoss(conflict, src)...)
+			}
 			if err == nil && move.sourceGone {
 				res.UID = conflict.Uid
 				res.Note = "the source object is gone, so the next sync creates the item in the source calendar"
@@ -314,10 +317,12 @@ func (s *Service) resolveMoveConflict(ctx context.Context, conflict storage.Sync
 			// the pick with the answer read above (settleGoneSource).
 			return s.settleGoneSource(ctx, conflict, check, false)
 		}
-		if res.ETag == "" {
+		if res.etag == "" {
 			return moveResolution{}, fmt.Errorf("the server gives no etag for the source object of %q, so the move cannot complete on this server; pick server, or delete the copy on the server by hand", conflict.Uid)
 		}
-		sourceEtag = res.ETag
+		sourceEtag = res.etag
+		// The record had no etag, so it can hold no body of this object.
+		source.ImportProblem = cmp.Or(res.unread, source.ImportProblem)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -337,6 +342,11 @@ func (s *Service) resolveMoveConflict(ctx context.Context, conflict storage.Sync
 		}); err != nil {
 			return moveResolution{}, fmt.Errorf("set source etag: %w", err)
 		}
+		// The user picked the moved copy over the whole source object, so
+		// the source delete goes out with no check of that object.
+		if err := setImportState(ctx, qtx, sourceID, conflict.Uid, ""); err != nil {
+			return moveResolution{}, err
+		}
 	case sourceTombstoneFound:
 		if err := recreateSourceRowFromTombstone(ctx, qtx, sourceID, conflict, sourceTombstone, sourceEtag); err != nil {
 			return moveResolution{}, err
@@ -353,7 +363,7 @@ func (s *Service) resolveMoveConflict(ctx context.Context, conflict storage.Sync
 	if err := markConflictResolvedOn(ctx, qtx, targetID, conflict.Uid, ResolutionLocal); err != nil {
 		return moveResolution{}, fmt.Errorf("mark conflict resolved: %w", err)
 	}
-	return moveResolution{}, tx.Commit()
+	return moveResolution{Warnings: localPickLoss(conflict, source)}, tx.Commit()
 }
 
 // setMoveState writes the state of the move of conflict through q. The
@@ -448,22 +458,18 @@ func (s *Service) cancelMove(ctx context.Context, conflict storage.SyncConflict,
 			// ends it: it imports the recorded body over those rows.
 			return moveResolution{}, fmt.Errorf("the source object of %q is gone, so the cancel cannot complete; the item stays as it is; pick local to keep the moved version in the source calendar", conflict.Uid)
 		}
-		fresh, err := caldav.EncodeCalendar(res.Data)
-		if err != nil {
-			return moveResolution{}, fmt.Errorf("the server body of %q cannot be read; fix it on the server, or pick local: %w", conflict.Uid, err)
-		}
-		if res.ETag == "" {
+		if res.etag == "" {
 			return moveResolution{}, fmt.Errorf("the server gives no etag for the source object of %q, so the cancel cannot run on this server; pick local, or delete the copy on the server by hand", conflict.Uid)
 		}
-		serverIcal, serverEtag = string(fresh), res.ETag
+		serverIcal, serverEtag = res.text, res.etag
 	}
 	// Check the server body before the first write. A body that the import
 	// cannot use must not leave a half-cancelled move.
-	parsed, err := icalPkg.ImportFileRemote(strings.NewReader(serverIcal))
+	parsed, err := icalPkg.ImportServerText(serverIcal)
 	if err != nil {
 		return moveResolution{}, fmt.Errorf("import server version: %w", err)
 	}
-	if len(parsed.Events) == 0 && len(parsed.Todos) == 0 && len(parsed.Journals) == 0 {
+	if len(parsed.Events) == 0 && len(parsed.Todos) == 0 && len(parsed.Journals) == 0 && parsed.UnreadPart == "" {
 		return moveResolution{}, fmt.Errorf("server version has no importable data for %q", conflict.Uid)
 	}
 	ops, err := ownerOpsFor(conflict.OwnerType)
@@ -575,7 +581,7 @@ func (s *Service) cancelMove(ctx context.Context, conflict storage.SyncConflict,
 	// their own connection, so it runs outside the transactions here. See
 	// ResolveConflict for the same order on an edit conflict. The move back
 	// is idempotent, so a reopened row replays the pick.
-	imported, revs, warnings, err := s.engine.importICal(ctx, sourceID, serverIcal)
+	imported, revs, warnings, err := s.engine.importServerPick(ctx, sourceID, conflict.Uid, serverIcal)
 	if err != nil || !imported {
 		if err == nil {
 			err = fmt.Errorf("server version has no importable data for %q", conflict.Uid)
@@ -986,7 +992,7 @@ func recreateSourceRowFromTombstone(ctx context.Context, qtx *storage.Queries, s
 // with a nil error means that the object is absent (404 or 410). The
 // picks need the fresh body and etag: no pull refreshes the record of a
 // move conflict, because the source UID has a tombstone.
-func (s *Service) fetchSourceObject(ctx context.Context, sourceID int64, tombstone storage.Tombstone) (*caldav.Resource, error) {
+func (s *Service) fetchSourceObject(ctx context.Context, sourceID int64, tombstone storage.Tombstone) (*serverObject, error) {
 	_, _, client, remoteURL, err := s.engine.loadCalendarClient(ctx, sourceID)
 	if err != nil {
 		return nil, fmt.Errorf("connect to the source calendar: %w", &sourceClientError{err: err})
@@ -995,7 +1001,7 @@ func (s *Service) fetchSourceObject(ctx context.Context, sourceID int64, tombsto
 	if err != nil {
 		return nil, fmt.Errorf("validate the source href of %q: %w", tombstone.Uid, err)
 	}
-	res, err := client.GetResource(ctx, path)
+	res, err := readServerObject(ctx, client, path)
 	if caldav.IsAbsent(err) {
 		return nil, nil
 	}

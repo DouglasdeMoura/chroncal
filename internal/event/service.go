@@ -70,8 +70,9 @@ func (e *AmbiguousOverrideError) Unwrap() error { return ErrAmbiguousOverride }
 
 // IsMoveRefusal reports whether err is a refusal of an edit that the user
 // can fix in the edit form: a refused calendar move or a refused
-// occurrence edit. A caller that shows a form keeps it open with the error,
-// so the edits are not lost.
+// occurrence edit. It also covers the lock of a partial item, so the user can
+// copy the typed values. A caller that shows a form keeps it open with the
+// error, so the edits are not lost.
 func IsMoveRefusal(err error) bool {
 	for _, refusal := range []error{
 		ErrInstanceCalendarMove,
@@ -79,6 +80,7 @@ func IsMoveRefusal(err error) bool {
 		ErrAmbiguousUID,
 		ErrOccurrenceOutsideSeries,
 		storage.ErrMoveOpenConflict,
+		storage.ErrPartialItem,
 	} {
 		if errors.Is(err, refusal) {
 			return true
@@ -119,16 +121,6 @@ func (s *Service) txscope(ctx context.Context) (qtx *storage.Queries, commit fun
 		return nil, nil, nil, fmt.Errorf("begin tx: %w", err)
 	}
 	return s.q.WithTx(tx), tx.Commit, func() { _ = tx.Rollback() }, nil
-}
-
-// dirtyExec returns the DBTX the dirty-mark side effect must use. That is the
-// outer transaction when one is active, so the write joins it and cannot
-// deadlock against the held write lock. Otherwise it is the pooled *sql.DB.
-func (s *Service) dirtyExec() storage.DBTX {
-	if s.tx != nil {
-		return s.tx
-	}
-	return s.db
 }
 
 type CreateParams struct {
@@ -330,19 +322,24 @@ func (p *UpdateParams) applyDefaults() {
 	normalizeEventTimes(&p.StartTime, &p.EndTime, p.AllDay)
 }
 
-// markDirtyByID marks the sync resource of the event with the given ID dirty
-// through the service's current dirty executor. A failed mark returns an
-// error so every caller can propagate it per the issue #107 contract: a
-// change that is never pushed must not stay silent.
-func (s *Service) markDirtyByID(ctx context.Context, eventID int64) error {
-	r, err := s.q.GetEvent(ctx, eventID)
+// markDirtyByID marks the sync resource of the event eventID dirty in the
+// transaction of qtx. A failed mark, or the refusal of a partial item, then
+// rolls the change back (issues #107 and #1022).
+func markDirtyByID(ctx context.Context, qtx *storage.Queries, eventID int64) error {
+	r, err := qtx.GetEvent(ctx, eventID)
 	if err != nil {
 		return fmt.Errorf("get event for dirty mark: %w", err)
 	}
-	if err := storage.MarkEventRowDirty(ctx, s.dirtyExec(), r.CalendarID, r.Uid, r.ID); err != nil {
+	if err := qtx.MarkEventRowDirty(ctx, r.CalendarID, r.Uid, r.ID); err != nil {
 		return fmt.Errorf("mark resource dirty: %w", err)
 	}
 	return nil
+}
+
+// EnsureEditable returns the refusal that an edit of e would get for a
+// partial item (storage.ErrPartialItem). A form calls it before it opens.
+func (s *Service) EnsureEditable(ctx context.Context, e Event) error {
+	return storage.EnsureItemEditable(ctx, s.q, e.CalendarID, e.UID, "event")
 }
 
 // ensureEventWritable resolves an event by ID and enforces remote
