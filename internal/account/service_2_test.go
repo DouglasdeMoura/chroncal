@@ -901,3 +901,41 @@ func TestServiceDeleteKeepsTheMovesOfItsCalendars(t *testing.T) {
 		t.Fatalf("move conflict = %+v, %v; want it kept open", row, err)
 	}
 }
+
+// A new sign-in ends the warning about an unsaved one at once, not after the
+// next clean sync of each calendar (issue #1030).
+func TestServiceStoreCredentialClearsTheUnsavedSignInWarning(t *testing.T) {
+	db, q := testutil.NewTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	store := newMemoryCredentialStore()
+	svc := NewService(db, q)
+	account, err := svc.Create(ctx, CreateParams{
+		Name: "Work", ServerURL: "https://dav.example.com/", Username: "alice", AuthType: "basic",
+	}, auth.Credential{Username: "alice", Password: "old"}, store)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE calendars SET account_id = ? WHERE id = 1`, account.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.RecordTokenSave(ctx, q, account.ID, errors.New("keyring locked")); err != nil {
+		t.Fatal(err)
+	}
+	health := func() (msg string) {
+		t.Helper()
+		if err := db.QueryRowContext(ctx, `SELECT COALESCE(last_sync_error, '') FROM calendars WHERE id = 1`).Scan(&msg); err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	if health() == "" {
+		t.Fatal("the setup recorded no warning")
+	}
+	if err := svc.StoreCredential(ctx, account.ID, account.CredentialFingerprint(), auth.Credential{Password: "new"}, store); err != nil {
+		t.Fatalf("StoreCredential: %v", err)
+	}
+	if msg := health(); msg != "" {
+		t.Errorf("last_sync_error = %q after a new sign-in, want none", msg)
+	}
+}

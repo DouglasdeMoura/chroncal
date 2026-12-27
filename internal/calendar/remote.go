@@ -230,6 +230,9 @@ func (s *Service) Connect(ctx context.Context, cal Calendar, link RemoteLink, cr
 		// Write the new credential only after the DB writes succeed. The
 		// fingerprint keeps a failed compensation from exposing it to the
 		// old account identity.
+		if err := storage.RecordTokenSave(ctx, qtx, existing.ID, nil); err != nil {
+			return fmt.Errorf("clear sign-in warning: %w", err)
+		}
 		if err := credStore.Set(cred); err != nil {
 			return fmt.Errorf("store credentials: %w", err)
 		}

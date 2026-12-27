@@ -64,11 +64,14 @@ func reportTokenSaves(send func(tea.Msg)) {
 
 func (m Model) handleTokenSave(msg tokenSaveMsg) (Model, tea.Cmd) {
 	m.tokenSave.failures = m.tokenSave.without(msg.AccountID)
+	// The sync health changed before the event, and a push of an edit reloads
+	// no calendars. The load updates the ⚠ of the sidebar.
 	if msg.Err == nil {
-		return m, nil
+		return m, m.loadCalendars()
 	}
 	m.tokenSave.failures = append(m.tokenSave.failures, tokenSaveFailure{msg.AccountID, msg.Username})
-	return m.showTokenSaveNotice()
+	m, notice := m.showTokenSaveNotice()
+	return m, tea.Batch(notice, m.loadCalendars())
 }
 
 // dropRemovedTokenSaveFailures forgets the failure of each account that the

@@ -283,7 +283,15 @@ func (s *Service) storeCredentialLocked(ctx context.Context, accountID int64, ex
 	if err := store.Set(cred); err != nil {
 		return fmt.Errorf("store account credentials: %w", err)
 	}
+	s.signInSaved(ctx, accountID)
 	return nil
+}
+
+// signInSaved removes the warning about an unsaved sign-in after a write of
+// the credential. The write succeeded, so a failed record is no error: the
+// next clean sync removes the warning.
+func (s *Service) signInSaved(ctx context.Context, accountID int64) {
+	_ = storage.RecordTokenSave(ctx, s.q, accountID, nil)
 }
 
 // RemoveWithCalendars deletes an account and every local calendar attached to
