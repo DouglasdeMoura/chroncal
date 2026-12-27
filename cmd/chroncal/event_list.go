@@ -11,6 +11,7 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/recurrence"
 	"github.com/douglasdemoura/chroncal/internal/termcolor"
 	"github.com/douglasdemoura/chroncal/internal/textsafe"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 	"github.com/douglasdemoura/chroncal/internal/tui"
 )
 
@@ -210,7 +211,7 @@ func compactEventDateColumns(e event.Event) (dateCol, timeCol string) {
 	start := e.LocalStart()
 	end := e.LocalEnd()
 	if e.AllDay {
-		last := end.AddDate(0, 0, -1)
+		last := timeutil.AddDays(end, -1)
 		if start.Year() == last.Year() && start.YearDay() == last.YearDay() {
 			dateCol = start.Format("2006-01-02")
 		} else {

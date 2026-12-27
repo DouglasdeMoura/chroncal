@@ -94,7 +94,7 @@ func NewRecurrenceEditorModel(startDate time.Time, w, h int, theme Theme) Recurr
 	endsField.SetOptions([]SelectOption{
 		{Label: "Never", Value: "never"},
 		{Label: "After", Value: "after"},
-		{Label: "On " + startDate.AddDate(0, 3, 0).Format("Jan 2, 2006"), Value: "ondate"},
+		{Label: "On " + timeutil.AddMonths(startDate, 3).Format("Jan 2, 2006"), Value: "ondate"},
 	})
 
 	endsCountField := NewTextField("1")
@@ -110,7 +110,7 @@ func NewRecurrenceEditorModel(startDate time.Time, w, h int, theme Theme) Recurr
 		onField:        NewRecurrenceOnField(startDate),
 		endsField:      endsField,
 		endsCountField: endsCountField,
-		endsDate:       startDate.AddDate(0, 3, 0),
+		endsDate:       timeutil.AddMonths(startDate, 3),
 		help:           newThemedHelp(theme),
 		width:          w,
 		height:         h,

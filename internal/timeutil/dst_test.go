@@ -117,3 +117,18 @@ func TestFloatingLocalSkippedLastHour(t *testing.T) {
 		t.Errorf("FloatingLocal = %s, want about %s", got, want)
 	}
 }
+
+// In America/Asuncion, 2023-10-01 00:00 does not exist. A month step must
+// reach October from both sides.
+func TestAddMonthsOverSkippedMidnight(t *testing.T) {
+	loc := setLocal(t, "America/Asuncion")
+	at := func(m time.Month) time.Time {
+		return StartOfDay(time.Date(2023, m, 1, 0, 0, 0, 0, time.UTC), loc)
+	}
+	if got := AddMonths(at(time.September), 1); !got.Equal(at(time.October)) {
+		t.Errorf("next month = %s, want %s", got, at(time.October))
+	}
+	if got := AddMonths(at(time.November), -1); !got.Equal(at(time.October)) {
+		t.Errorf("previous month = %s, want %s", got, at(time.October))
+	}
+}

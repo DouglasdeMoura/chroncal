@@ -11,7 +11,7 @@ import (
 // extracts ending conditions.
 func parseRecurrenceRule(rule string, fallbackDate time.Time) (int, string, endsMode, time.Time) {
 	var ends endsMode
-	endsDate := fallbackDate.AddDate(0, 1, 0)
+	endsDate := timeutil.AddMonths(fallbackDate, 1)
 
 	parts := strings.Split(rule, ";")
 	var baseParts []string

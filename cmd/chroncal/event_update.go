@@ -11,6 +11,7 @@ import (
 
 	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/model"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 )
 
 func eventUpdateCmd() *cobra.Command {
@@ -288,7 +289,7 @@ values. Repeatable flags such as --alarm, --attendee, --resource, and
 					p.EndTime = dayAfter(startOfDay(endDate, loc))
 				} else if cmd.Flags().Changed("date") {
 					span := max(int(existing.EndTime.Sub(existing.StartTime)/(24*time.Hour)), 1)
-					p.EndTime = p.StartTime.AddDate(0, 0, span)
+					p.EndTime = timeutil.AddDays(p.StartTime, span)
 				}
 			case cmd.Flags().Changed("end-time"):
 				t, err := parseCLITime("end-time", endTimeStr)

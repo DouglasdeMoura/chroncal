@@ -324,7 +324,7 @@ func printDetailCount(w io.Writer, label string, count int) {
 
 func formatEventDetailWhen(start, end time.Time, allDay bool) string {
 	if allDay {
-		last := end.AddDate(0, 0, -1)
+		last := timeutil.AddDays(end, -1)
 		if start.Year() == last.Year() && start.YearDay() == last.YearDay() {
 			return start.Format("Mon, Jan 2 2006") + " (all day)"
 		}
@@ -338,7 +338,7 @@ func formatEventDetailWhen(start, end time.Time, allDay bool) string {
 
 func formatEventListTime(start, end time.Time, allDay bool) string {
 	if allDay {
-		last := end.AddDate(0, 0, -1)
+		last := timeutil.AddDays(end, -1)
 		if start.Year() == last.Year() && start.YearDay() == last.YearDay() {
 			return "all day"
 		}

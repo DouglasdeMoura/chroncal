@@ -209,7 +209,7 @@ Alarms default to ACTION=DISPLAY unless prefixed (e.g. EMAIL:-PT1H).`,
 					}
 					endTime = dayAfter(startOfDay(endDate, loc))
 				} else {
-					endTime = startTime.AddDate(0, 0, 1)
+					endTime = dayAfter(startTime)
 				}
 			case endTimeStr != "":
 				t, err := parseCLITime("end-time", endTimeStr)

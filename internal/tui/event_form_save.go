@@ -477,8 +477,12 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 	}
 
 	// Interpret entered times in the selected timezone, then convert to UTC.
-	start := time.Date(day.Year(), day.Month(), day.Day(),
-		st.Hour(), st.Minute(), 0, 0, loc).UTC()
+	// A time that a clock change skips moves to the end of the skipped hour.
+	at := func(d time.Time, addDays int, clock time.Time) time.Time {
+		return timeutil.InZone(time.Date(d.Year(), d.Month(), d.Day()+addDays,
+			clock.Hour(), clock.Minute(), 0, 0, time.UTC), loc).UTC()
+	}
+	start := at(day, 0, st)
 	endDay := day
 	if m.rangeHasEnd {
 		endDay = m.rangeEndDate
@@ -493,11 +497,13 @@ func (m EventFormModel) save(f *Form) tea.Cmd {
 			endDay = timeutil.AddDays(endDay, 1)
 		}
 	}
-	end := time.Date(endDay.Year(), endDay.Month(), endDay.Day(),
-		et.Hour(), et.Minute(), 0, 0, loc).UTC()
+	end := at(endDay, 0, et)
 	// Same-day cross-midnight fallback (HH:MM→HH:MM where end ≤ start).
-	if !m.rangeHasEnd && !end.After(start) {
-		end = timeutil.AddDays(end, 1)
+	if !m.rangeHasEnd && !et.After(st) {
+		end = at(endDay, 1, et)
+	} else if !m.rangeHasEnd && !end.After(start) {
+		// A clock change skips both times. Keep the typed duration.
+		end = start.Add(et.Sub(st))
 	}
 
 	desc := strings.TrimSpace(m.descField.Value())
