@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -269,5 +271,56 @@ func TestRefreshGoogleToken_NoRetryOn400(t *testing.T) {
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("transport calls = %d, want 1", got)
+	}
+}
+
+// A redirect of a token request must stop at the client. The form body
+// carries the client secret and the refresh token or the authorization
+// code. A 307 or 308 makes net/http send that body again (issue #1019).
+func TestTokenRequestsRefuseEveryRedirect(t *testing.T) {
+	calls := map[string]func() error{
+		"refresh": func() error {
+			_, err := RefreshGoogleToken(context.Background(), "cid", "secret", "rt")
+			return err
+		},
+		"exchange": func() error {
+			_, err := exchangeGoogleCode(context.Background(), "cid", "secret", "code", "http://127.0.0.1:1", "verifier")
+			return err
+		},
+	}
+	targets := map[string]string{
+		"other host":         "https://other.example.com/token",
+		"plaintext":          "http://oauth2.googleapis.com/token",
+		"same host over TLS": "https://oauth2.googleapis.com/token2",
+	}
+	for callName, call := range calls {
+		for targetName, target := range targets {
+			for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+				t.Run(fmt.Sprintf("%s/%s/%d", callName, targetName, status), func(t *testing.T) {
+					prev := googleHTTPClient
+					client := *prev // keeps the redirect policy under test
+					var urls []string
+					client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+						urls = append(urls, r.URL.String())
+						return &http.Response{
+							StatusCode: status,
+							Body:       io.NopCloser(strings.NewReader("")),
+							Header:     http.Header{"Location": []string{target}},
+							Request:    r,
+						}, nil
+					})
+					googleHTTPClient = &client
+					t.Cleanup(func() { googleHTTPClient = prev })
+
+					err := call()
+					if !errors.Is(err, errTokenRedirect) {
+						t.Errorf("error = %v, want errTokenRedirect", err)
+					}
+					if len(urls) != 1 || urls[0] != googleTokenURL {
+						t.Errorf("requests = %q, want one request to %q", urls, googleTokenURL)
+					}
+				})
+			}
+		}
 	}
 }

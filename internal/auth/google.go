@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -29,7 +30,20 @@ const (
 	googleScope    = "https://www.googleapis.com/auth/calendar"
 )
 
-var googleHTTPClient = &http.Client{Timeout: 30 * time.Second}
+// errTokenRedirect reports a redirect of a token request.
+var errTokenRedirect = errors.New("refuse a redirect of the OAuth token request: it can leak the sign-in")
+
+// googleHTTPClient sends the token requests. It follows no redirect. Each
+// token request carries secrets in its body: the client secret, and the
+// refresh token or the authorization code. A 307 or 308 makes net/http send
+// that body again, possibly to another host or over plaintext. The token
+// endpoint is a fixed URL, so no redirect of it is legitimate.
+var googleHTTPClient = &http.Client{
+	Timeout: 30 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return errTokenRedirect
+	},
+}
 
 var tokenRetryOptions = retry.RetryOptions{
 	MaxAttempts: 4,
