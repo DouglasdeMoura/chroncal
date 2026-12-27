@@ -571,6 +571,10 @@ type Model struct {
 	// stays set after ctrl+c or a close of the manager, because neither
 	// stops the write. The zero value means that no write runs.
 	moveWrite calendarMoveKey
+	// movedCalendars holds the account name for each local calendar that a
+	// move removed in this session. A form of the calendar can still be open,
+	// and its Save then says where the calendar is.
+	movedCalendars map[int64]string
 
 	// pendingAccountManagementID and pendingDiscovery* above drain through
 	// their own lifecycles. They are not dialog wait state; see

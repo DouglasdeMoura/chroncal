@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -439,6 +440,7 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 	if stored, ok := m.calendars[saved.ID]; ok && saved.ID != 0 && strings.EqualFold(stored.Color, color) {
 		color = stored.Color
 	}
+	movedTo, moved := m.movedCalendars[saved.ID]
 	return m, func() tea.Msg {
 		ctx := context.Background()
 		var (
@@ -454,6 +456,9 @@ func (m Model) handleCalendarSaved(msg CalendarSavedMsg) (tea.Model, tea.Cmd) {
 			cal, err = m.app.Calendars.Create(ctx, saved.Name, color, saved.Description)
 		default:
 			cal, err = m.app.Calendars.Update(ctx, saved.ID, saved.Name, color, saved.Description)
+			if moved && errors.Is(err, sql.ErrNoRows) {
+				err = errors.New(movedCalendarText(movedTo))
+			}
 		}
 		if err != nil {
 			return calendarMutationDoneMsg{err: err}

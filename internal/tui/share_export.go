@@ -193,11 +193,13 @@ func organizerForShare(m Model) string {
 //
 // The path causes a failed write, so the dialog opens again with its values
 // and shows the error under the path. When another dialog is open, that
-// dialog stays, and the main view shows the error.
+// dialog stays, and the main view shows the error. The main view shows it too
+// when the share dialog now holds the path of a later export.
 func (m Model) finishShareExport(msg ShareExportDoneMsg) (Model, tea.Cmd) {
 	if msg.Err != nil {
 		var pathErr *fs.PathError
-		if errors.As(msg.Err, &pathErr) && !m.anyOverlayOpen() {
+		if errors.As(msg.Err, &pathErr) && !m.anyOverlayOpen() &&
+			strings.TrimSpace(stringFieldAt(&m.shareDialog.form, sharePathIdx)) == msg.Path {
 			var cmd tea.Cmd
 			m.shareDialog, cmd = m.shareDialog.WithFieldError(sharePathIdx, sharePathFailure(msg.Path, msg.Err))
 			m.shareOpen = true

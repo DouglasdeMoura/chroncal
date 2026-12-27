@@ -198,6 +198,15 @@ func TestShareWriteFailureReturnsToTheDialog(t *testing.T) {
 		t.Fatalf("path = %q", got)
 	}
 
+	// The user opened and closed another share dialog while the export ran.
+	// Its path is not the path that failed, so the error does not go there.
+	other := updateModel(t, m, ShareAvailabilityMsg{})
+	other.shareDialog.form.FormTextField(sharePathIdx).SetValue("next.ics")
+	other = updateModel(t, updateModel(t, other, ShareDialogClosedMsg{}), done)
+	if other.shareOpen || other.err == nil {
+		t.Fatalf("open=%v err=%v, want the error in the main view", other.shareOpen, other.err)
+	}
+
 	m.formOpen = true
 	m.form, _ = NewEventFormModel(time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC), testEventFormCalendars(), m.theme)
 	if busy := updateModel(t, m, done); busy.shareOpen || busy.err == nil {

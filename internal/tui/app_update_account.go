@@ -439,7 +439,7 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 		m.syncStatus = "Importing and syncing all calendars…"
 		return m, tea.Batch(
 			m.syncSpinner.Tick,
-			m.importAndSyncAccountCalendars(paths),
+			m.importAndSyncAccountCalendars(msg.discovery, paths),
 		)
 	}
 	if left {
@@ -479,8 +479,8 @@ func (m Model) handleAccountCalendarPickerClosed(msg AccountCalendarPickerClosed
 }
 
 func (m Model) handleAccountCalendarsImportRequested(msg AccountCalendarsImportRequestedMsg) (tea.Model, tea.Cmd) {
-	if m.calendarManager.DiscoveryPicker() == nil ||
-		msg.AccountID != m.calendarManager.DiscoveryPicker().discovery.Account.ID {
+	picker := m.calendarManager.DiscoveryPicker()
+	if picker == nil || msg.AccountID != picker.discovery.Account.ID {
 		return m, m.toast.Failed("Import", "calendar selection no longer matches the open account")
 	}
 	if m.syncing {
@@ -489,7 +489,7 @@ func (m Model) handleAccountCalendarsImportRequested(msg AccountCalendarsImportR
 	m.calendarManagerOpen = false
 	m.syncing = true
 	m.syncStatus = "Importing and syncing selected calendars…"
-	return m, tea.Batch(m.syncSpinner.Tick, m.importAndSyncAccountCalendars(msg.Paths))
+	return m, tea.Batch(m.syncSpinner.Tick, m.importAndSyncAccountCalendars(picker.discovery, msg.Paths))
 }
 
 func (m Model) handleAccountCalendarsReconcileRequested(msg AccountCalendarsReconcileRequestedMsg) (tea.Model, tea.Cmd) {

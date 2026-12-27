@@ -621,13 +621,9 @@ func (m Model) finishOAuthCalendarDiscovery(parent context.Context, result *auth
 	return m.connectAndDiscoverCalendar(parent, req, cred)
 }
 
-func (m Model) importAndSyncAccountCalendars(paths []string) tea.Cmd {
-	if m.calendarManager.DiscoveryPicker() == nil {
-		return func() tea.Msg {
-			return accountImportFinishedMsg{err: fmt.Errorf("calendar discovery is no longer open")}
-		}
-	}
-	discovery := m.calendarManager.DiscoveryPicker().discovery
+// importAndSyncAccountCalendars takes the discovery from its caller, not from
+// the open picker. The user can leave the picker before the import starts.
+func (m Model) importAndSyncAccountCalendars(discovery account.Discovery, paths []string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), syncAccountBudget())
 		defer cancel()

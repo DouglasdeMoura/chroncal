@@ -189,6 +189,7 @@ The TUI background purge loop writes logs to the state-dir file `$XDG_STATE_HOME
 - A close of a dialog does not stop a write in the background. The write of an iCal transfer (`transferRun`) or of a calendar move (`moveWrite`) keeps the gate until its result arrives. The status line then shows the result.
 - `dispatchLifecycleMsg` handles each result message of such an operation, so no overlay takes it. `TestGateMessagesUseTheLifecyclePath` reads the source and refuses a result message in `dispatchAppMsg`. `gateMessages` in `gate_lifecycle_test.go` has one entry for each type.
 - The result of an operation does not replace a form that the user opened in the meantime. Use `showCalendarManager` to open the manager for a result.
+- The next step of an operation takes its data from the result message, not from an open dialog. The user can close the dialog before the result arrives.
 
 ### TUI Buttons
 

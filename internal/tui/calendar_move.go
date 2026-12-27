@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -148,6 +149,11 @@ func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (M
 	), queued
 }
 
+// movedCalendarText tells the user where a moved calendar is now.
+func movedCalendarText(accountName string) string {
+	return "This calendar moved to " + textsafe.Display(accountName) + ". Edit it there."
+}
+
 // calendarMoveKey names the write of one calendar move.
 type calendarMoveKey struct{ sourceID, accountID int64 }
 
@@ -181,13 +187,18 @@ func (m Model) finishCalendarMove(msg calendarMoveFinishedMsg) (Model, tea.Cmd) 
 		m.syncStatus = "Couldn't move calendar: " + msg.err.Error()
 		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
+	moved := maps.Clone(m.movedCalendars)
+	if moved == nil {
+		moved = map[int64]string{}
+	}
+	moved[msg.sourceID] = msg.account.DisplayName
+	m.movedCalendars = moved
 	// The move removed the local calendar, so its form has nothing to save.
 	// The form closes, unless it holds typed values. Each other screen of the
 	// manager stays.
 	if form, ok := m.calendarManager.CalendarForm(); ok && form.localDraft != nil && form.localDraft.ID == msg.sourceID {
 		if form.dirtyMetadata() {
-			m.calendarManager = m.calendarManager.FormSetError(cdIdxName,
-				"This calendar moved to "+textsafe.Display(msg.account.DisplayName)+". Edit it there.")
+			m.calendarManager = m.calendarManager.FormSetError(cdIdxName, movedCalendarText(msg.account.DisplayName))
 		} else {
 			m.calendarManagerOpen = false
 		}
