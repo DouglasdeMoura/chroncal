@@ -45,7 +45,14 @@ func (m Model) accountSettingsParams(accountID int64) (AccountSettingsParams, bo
 	return params, true
 }
 
+// reopenAccountSettings returns the user to the settings of the account when
+// an account operation ends. The operation runs in the background, so the
+// user can open another dialog in the meantime. That dialog can hold typed
+// values, so it stays, and the status line alone shows the result.
 func (m Model) reopenAccountSettings(accountID int64) Model {
+	if m.anyOverlayOpen() {
+		return m
+	}
 	if params, ok := m.accountSettingsParams(accountID); ok {
 		m.calendarManager = m.calendarManager.OpenAccount(params).SetSize(m.width, m.height)
 		m.calendarManagerOpen = true
@@ -54,20 +61,28 @@ func (m Model) reopenAccountSettings(accountID int64) Model {
 }
 
 func (m Model) finishAccountRename(msg accountRenameFinishedMsg) (Model, tea.Cmd) {
-	m.syncing = false
+	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
+		m.syncStatus = "Account rename failed: " + msg.err.Error()
 		if m.accountRenameFromSettings {
 			m.accountRename.form.SetError(0, msg.err.Error())
-			m.accountRenameOpen = true
+			if m.resultMayRestore() {
+				m.accountRename = m.accountRename.SetSize(m.width, m.height)
+				m.accountRenameOpen = true
+			} else {
+				m.accountRenameDraft = m.accountRename.accountID
+				m.syncStatus += " · open the account and rename it again"
+			}
 		}
-		m.syncStatus = "Account rename failed: " + msg.err.Error()
 		return m, tea.Batch(
+			queued,
 			m.toast.Failed("Rename", msg.err.Error()),
 			m.expireStatusAfter(8*time.Second, m.statusToken),
 		)
 	}
 	m.accountRenameFromSettings = false
+	m.accountRenameDraft = 0
 	if m.accounts == nil {
 		m.accounts = make(map[int64]account.Account)
 	}
@@ -83,20 +98,24 @@ func (m Model) finishAccountRename(msg accountRenameFinishedMsg) (Model, tea.Cmd
 	}
 	m.syncStatus = fmt.Sprintf("Renamed account to %s", msg.account.DisplayName)
 	return m, tea.Batch(
+		queued,
 		m.loadCalendars(),
 		m.expireStatusAfter(6*time.Second, m.statusToken),
 	)
 }
 
 func (m Model) finishAccountRemoval(msg accountRemovalFinishedMsg) (Model, tea.Cmd) {
-	m.syncing = false
+	if msg.err == nil && m.pendingAccountSync.ID == msg.accountID {
+		// The account is gone, so its queued sync has nothing to do.
+		m.pendingAccountSync = syncTarget{}
+	}
+	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
-		if !m.calendarManagerOpen {
-			m = m.reopenAccountSettings(msg.accountID)
-		}
+		m = m.reopenAccountSettings(msg.accountID)
 		m.syncStatus = "Account removal failed: " + msg.err.Error()
 		return m, tea.Batch(
+			queued,
 			m.toast.Failed("Remove", msg.err.Error()),
 			m.expireStatusAfter(10*time.Second, m.statusToken),
 		)
@@ -114,6 +133,7 @@ func (m Model) finishAccountRemoval(msg accountRemovalFinishedMsg) (Model, tea.C
 		textsafe.Display(msg.name),
 	)
 	return m, tea.Batch(
+		queued,
 		m.loadCalendars(),
 		m.expireStatusAfter(10*time.Second, m.statusToken),
 	)
@@ -122,22 +142,25 @@ func (m Model) finishAccountRemoval(msg accountRemovalFinishedMsg) (Model, tea.C
 func (m Model) finishAccountManagementDiscovery(
 	msg accountManagementDiscoveryReadyMsg,
 ) (Model, tea.Cmd) {
-	stale := msg.generation != m.accountManagementGeneration ||
-		msg.accountID != m.pendingAccountManagementID
+	if msg.generation != m.accountManagementGeneration ||
+		msg.accountID != m.pendingAccountManagementID {
+		// The user closed the manager, and the close ended this operation.
+		// The sync gate can belong to another operation now.
+		return m, nil
+	}
+	stale := false
 	if configured, ok := m.accounts[msg.accountID]; !ok || configured.ID == 0 {
 		stale = true
 	}
 	if msg.err == nil && msg.discovery.Account.ID != msg.accountID {
 		stale = true
 	}
-	m.syncing = false
 	cancelled := m.opCancelled
-	m = m.endCancellableOp()
+	m, queued := m.endSync()
 	if cancelled && !stale {
-		// esc stopped the discovery. Reopen the account screen the user
-		// came from, with no error to read.
+		// esc stopped the discovery. The manager still shows the screen the
+		// user is on, with no error to read.
 		m.pendingAccountManagementID = 0
-		m = m.reopenAccountSettings(msg.accountID)
 		m.statusToken++
 		m.syncStatus = "Discovery cancelled"
 		return m, m.expireStatusAfter(6*time.Second, m.statusToken)
@@ -145,26 +168,29 @@ func (m Model) finishAccountManagementDiscovery(
 	if stale {
 		m.pendingAccountManagementID = 0
 		m.syncStatus = ""
-		return m, nil
+		return m, queued
 	}
 	if msg.err != nil {
 		m.pendingAccountManagementID = 0
-		if params, ok := m.accountSettingsParams(msg.accountID); ok {
-			m.calendarManager = m.calendarManager.OpenAccount(params).SetSize(m.width, m.height)
-			m.calendarManagerOpen = true
-		}
 		m.statusToken++
 		m.syncStatus = "Calendar discovery failed: " + msg.err.Error()
 		return m, tea.Batch(
+			queued,
 			m.toast.Failed("Discovery", msg.err.Error()),
 			m.expireStatusAfter(10*time.Second, m.statusToken),
 		)
 	}
 	m.pendingAccountManagementID = 0
+	if !m.calendarManagerOpen || !m.calendarManager.showsAccount(msg.accountID) {
+		// The user left the account screen while the discovery ran. The
+		// picker must not cover the screen that the user is on now.
+		m.statusToken++
+		m.syncStatus = "Calendars found · open the account again to manage them"
+		return m, tea.Batch(m.loadCalendars(), queued, m.expireStatusAfter(6*time.Second, m.statusToken))
+	}
 	m.calendarManager = m.calendarManager.OpenAccountCalendars(msg.discovery).SetSize(m.width, m.height)
-	m.calendarManagerOpen = true
 	m.syncStatus = ""
-	return m, m.loadCalendars()
+	return m, tea.Batch(m.loadCalendars(), queued)
 }
 
 // sortedCalendarListItems builds the sidebar's calendar rows from the calendar
@@ -201,7 +227,6 @@ func (m Model) startOAuthFlow(clientID, clientSecret string) (Model, tea.Cmd) {
 	if m.oauthPurpose.calendarDiscovery {
 		m.calendarManagerOpen = false
 	}
-	m.calendarManagerOpen = false
 	m.accountOAuthConfigOpen = false
 	m.oauthFlowOpen = true
 	m.oauthFlow = m.oauthFlow.SetSize(m.width, m.height)
@@ -316,17 +341,21 @@ func (m Model) finishOAuthCredentialStore(msg oauthCredentialStoredMsg) (Model, 
 			"Authorized, but storing the tokens failed: %s — re-authenticating again is safe",
 			msg.err,
 		)
+		if errors.Is(msg.err, auth.ErrPlaintextRequired) {
+			m.syncStatus = "Authorized, but the tokens were not saved: " + signInNeedsStore
+		}
 		m = m.reopenAccountSettings(msg.accountID)
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(m.loadCalendars(), m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
 	m = m.reopenAccountSettings(msg.accountID)
-	m.syncing = true
-	m.syncStatus = fmt.Sprintf("Syncing %s…", syncProgressLabel(msg.name))
-	m, ctx := m.beginCancellableOp()
-	return m, tea.Batch(
-		m.syncSpinner.Tick,
-		m.runSyncAccount(ctx, msg.accountID, msg.name),
-	)
+	queued := m.syncing
+	m, cmd := m.startAccountSync(msg.accountID, msg.name)
+	if queued {
+		m.syncStatus = fmt.Sprintf("Signed in · %s syncs next", syncProgressLabel(msg.name))
+	} else {
+		m.syncStatus = "Signed in · " + m.syncStatus
+	}
+	return m, tea.Batch(cmd, m.loadCalendars())
 }
 
 // updateAccountCredentials rotates one account's secret in place. The stored
@@ -355,11 +384,7 @@ func (m Model) updateAccountCredentials(configured account.Account, secret, secr
 		fingerprint := configured.CredentialFingerprint()
 		if secret != "" {
 			if err := auth.EnsureCanStoreSecret(credStore, configured.ID, fingerprint); err != nil {
-				refused := storedMsg(err)
-				refused.plaintextRetry = &AccountCredentialsUpdateSubmittedMsg{
-					AccountID: configured.ID, Secret: secret, SecretCommand: secretCommand,
-				}
-				return refused
+				return storedMsg(err)
 			}
 		}
 		cred, err := credentialForRotation(credStore.Get(configured.ID, fingerprint))
@@ -389,37 +414,45 @@ func credentialForRotation(cred auth.Credential, err error) (auth.Credential, er
 
 // finishAccountCredentialStore lands the in-place rotation. Success reopens
 // Account Settings and syncs to confirm the new secret works; failure reopens
-// Settings with the error and leaves the previous credential intact.
+// Settings with the error and leaves the previous credential intact. While
+// another dialog is open, only the status line shows the result.
 func (m Model) finishAccountCredentialStore(msg accountCredentialStoredMsg) (Model, tea.Cmd) {
+	m, queued := m.endSync()
 	if msg.err != nil {
-		m.syncing = false
 		m.statusToken++
 		m.syncStatus = fmt.Sprintf(
 			"Couldn't update credentials: %s — the previous sign-in is unchanged",
 			msg.err,
 		)
 		// A refused secret returns the user to the form that holds the
-		// typed secret, and the prompt offers the plaintext opt-in. A
-		// confirm saves the same secret again, so the user does not type
-		// it a second time.
-		if msg.plaintextRetry != nil && errors.Is(msg.err, auth.ErrPlaintextRequired) &&
-			m.accountCredentials.accountID == msg.accountID {
-			m.accountCredentials = m.accountCredentials.SetSecretError(plaintextRefusalFieldError)
+		// typed secret. The form shows the error and the plaintext button.
+		refused := errors.Is(msg.err, auth.ErrPlaintextRequired) && m.accountCredentials.accountID == msg.accountID
+		if refused && !m.resultMayRestore() {
+			// The form holds the secret only, so nothing is worth a draft.
+			if !m.accountCredentialsOpen {
+				m.accountCredentials = AccountCredentialsDialogModel{}
+			}
+			m.syncStatus = "Credentials not saved: no keyring is available · open the account and choose Update Credentials"
+			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
+		}
+		if refused {
+			var offer bool
+			m, offer = m.plaintextOffer()
+			m.accountCredentials = m.accountCredentials.
+				WithPlaintextRefusal(plaintextRefusalText(m.accountCredentials.authType), offer).
+				SetSize(m.width, m.height)
 			m.accountCredentialsOpen = true
-			m = m.offerPlaintextOptIn(*msg.plaintextRetry, accountAuthIsBearer(m.accountCredentials.authType))
-			return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+			return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
+		}
+		if !m.resultMayOpen() {
+			m.syncStatus += " · open the account to try again"
 		}
 		m = m.reopenAccountSettings(msg.accountID)
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
 	m = m.reopenAccountSettings(msg.accountID)
-	m.syncing = true
-	m.syncStatus = fmt.Sprintf("Syncing %s…", syncProgressLabel(msg.name))
-	m, ctx := m.beginCancellableOp()
-	return m, tea.Batch(
-		m.syncSpinner.Tick,
-		m.runSyncAccount(ctx, msg.accountID, msg.name),
-	)
+	m, cmd := m.startAccountSync(msg.accountID, msg.name)
+	return m, tea.Batch(queued, cmd)
 }
 
 func calendarDiscoveryAccountName(accounts []account.Account, username string) string {
@@ -498,7 +531,7 @@ func (m Model) connectAndDiscoverCalendar(parent context.Context, req CalendarDi
 		}
 		if existing, ok := existingCalendarDiscoveryAccount(configured, req); ok {
 			if err := ensureDiscoveryCanStoreSecret(store, cred, existing.ID, existing.CredentialFingerprint()); err != nil {
-				return discoveryRefusal(req, err)
+				return accountDiscoveryReadyMsg{err: err}
 			}
 			discovery, err := m.app.Accounts.DiscoverWithCredential(ctx, existing.ID, cred, store)
 			if err != nil {
@@ -512,7 +545,7 @@ func (m Model) connectAndDiscoverCalendar(parent context.Context, req CalendarDi
 		// cannot keep the secret reports the remedy instead of a store
 		// error from deep inside Create (issue #777).
 		if err := ensureDiscoveryCanStoreSecret(store, cred, 0, discoveryFingerprint(req)); err != nil {
-			return discoveryRefusal(req, err)
+			return accountDiscoveryReadyMsg{err: err}
 		}
 		created, err := m.app.Accounts.Create(ctx, account.CreateParams{
 			Name:          calendarDiscoveryAccountName(configured, req.Username),
@@ -551,20 +584,6 @@ func ensureDiscoveryCanStoreSecret(
 		return nil
 	}
 	return auth.EnsureCanStoreSecret(store, accountID, fingerprint)
-}
-
-// discoveryRefusal returns the message for an Add Account request that the
-// credential store refused. A password or a token can go to the plaintext
-// store after an opt-in, so the message keeps the request for a retry. An
-// OAuth request does not get a retry: the retry would open the browser again,
-// and the OAuth preflight already refuses before the consent.
-func discoveryRefusal(req CalendarDiscoveryRequestedMsg, err error) accountDiscoveryReadyMsg {
-	msg := accountDiscoveryReadyMsg{err: err}
-	if !calendarAuthIsOAuth(req.AuthType) {
-		retry := req
-		msg.plaintextRetry = &retry
-	}
-	return msg
 }
 
 // discoveryFingerprint returns the credential identity of one Add Account
@@ -606,13 +625,9 @@ func (m Model) finishOAuthCalendarDiscovery(parent context.Context, result *auth
 	return m.connectAndDiscoverCalendar(parent, req, cred)
 }
 
-func (m Model) importAndSyncAccountCalendars(paths []string) tea.Cmd {
-	if m.calendarManager.DiscoveryPicker() == nil {
-		return func() tea.Msg {
-			return accountImportFinishedMsg{err: fmt.Errorf("calendar discovery is no longer open")}
-		}
-	}
-	discovery := m.calendarManager.DiscoveryPicker().discovery
+// importAndSyncAccountCalendars takes the discovery from its caller, not from
+// the open picker. The user can leave the picker before the import starts.
+func (m Model) importAndSyncAccountCalendars(discovery account.Discovery, paths []string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), syncAccountBudget())
 		defer cancel()

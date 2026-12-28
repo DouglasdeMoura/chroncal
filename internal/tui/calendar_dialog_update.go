@@ -25,6 +25,13 @@ func (m CalendarDialogModel) Update(msg tea.Msg) (CalendarDialogModel, tea.Cmd) 
 		return m, cmd
 	}
 
+	if _, ok := msg.(plaintextPressedMsg); ok {
+		var cmd tea.Cmd
+		m.form, cmd = m.form.Submit()
+		m.syncBodyViewport(true)
+		return m, requestPlaintextOptIn(cmd)
+	}
+
 	if _, ok := msg.(calendarSavePromotePressedMsg); ok {
 		if m.saveMakeDefault != nil {
 			*m.saveMakeDefault = true

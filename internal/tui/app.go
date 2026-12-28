@@ -129,6 +129,7 @@ const (
 	pendingActionCalendarKeepLocal
 	pendingActionCalendarDelete
 	pendingActionPlaintextOptIn // plaintext credential storage opt-in
+	pendingActionShareOverwrite // share export over files that exist
 	// Choice dialogs.
 	pendingActionEventDeleteScope        // recurring delete scope
 	pendingActionEditScope               // recurring edit scope
@@ -163,7 +164,9 @@ type pendingTarget struct {
 	defaultCands []accountDefaultCandidate
 	entries      []trash.Entry // purgeEntries
 	move         *calendarMoveState
-	retry        tea.Msg // plaintextOptIn: the refused request
+	form         *EventFormModel // editScope: the form of the save
+	retry        tea.Msg         // plaintextOptIn: the refused request
+	share        shareExport     // shareOverwrite: the checked request
 }
 
 // isCalendarMove reports whether the armed action drives the calendar
@@ -172,6 +175,12 @@ type pendingTarget struct {
 func (p pendingAction) isCalendarMove() bool {
 	return p.kind == pendingActionCalendarMoveAccount ||
 		p.kind == pendingActionCalendarMoveCollection
+}
+
+// moveRunning reports whether the armed action is a calendar move whose
+// discovery or migration runs now.
+func (p pendingAction) moveRunning() bool {
+	return p.isCalendarMove() && p.target.move != nil && p.target.move.running
 }
 
 type eventViewLoadedMsg struct {
@@ -188,6 +197,9 @@ type eventUpdatedMsg struct {
 	// split into another calendar leaves a change there, so the push after
 	// the edit pushes it too.
 	fromCalendarID int64
+	// form is the form that the user saved. The user can open another event
+	// form while the write runs, so a refused edit brings back this one.
+	form *EventFormModel
 	// uid is the UID of the edited event, or of the master of a scope
 	// edit. The source push of a move checks the target state of that UID
 	// first.
@@ -242,11 +254,9 @@ type deferredPush struct {
 // SyncAllRequestedMsg asks the app to sync every connected calendar.
 type SyncAllRequestedMsg struct{}
 
-// SyncCalendarRequestedMsg asks the app to sync a single calendar.
-type SyncCalendarRequestedMsg struct {
-	ID   int64
-	Name string
-}
+// queuedAccountSyncMsg asks the app to start the account sync that waits in
+// Model.pendingAccountSync. endSync sends it.
+type queuedAccountSyncMsg struct{}
 
 // syncFinishedMsg is emitted when a manual sync run completes.
 type syncFinishedMsg struct {
@@ -343,9 +353,6 @@ type accountCredentialStoredMsg struct {
 	accountID int64
 	name      string
 	err       error
-	// plaintextRetry holds the refused rotation when the secretless store
-	// refused the secret. The handler then offers the plaintext opt-in.
-	plaintextRetry *AccountCredentialsUpdateSubmittedMsg
 }
 
 type accountDiscoveryReadyMsg struct {
@@ -357,10 +364,6 @@ type accountDiscoveryReadyMsg struct {
 	// failed cleanup does not leave the row and the credential behind in
 	// silence.
 	orphanAccountID int64
-	// plaintextRetry holds the refused Add Account request when the
-	// secretless store refused the secret. The handler then offers the
-	// plaintext opt-in.
-	plaintextRetry *CalendarDiscoveryRequestedMsg
 }
 
 type accountManagementDiscoveryReadyMsg struct {
@@ -503,7 +506,6 @@ type Model struct {
 	paletteOpen     bool
 	shareDialog     ShareDialogModel
 	shareOpen       bool
-	shareOverwrite  bool
 	// pending is the single armed intent behind an open confirm or choice
 	// dialog (see pendingAction). armConfirm and armChoice set it;
 	// clearPending resets it.
@@ -520,13 +522,23 @@ type Model struct {
 	hiddenCalendars map[int64]bool
 	clickedEventID  int64
 
-	sidebar                     SidebarModel
-	calendarManager             CalendarManagerModel
-	calendarManagerOpen         bool
-	calendarTransferGeneration  uint64
-	accountRename               AccountRenameDialogModel
-	accountRenameOpen           bool
-	accountRenameFromSettings   bool
+	sidebar                    SidebarModel
+	calendarManager            CalendarManagerModel
+	calendarManagerOpen        bool
+	calendarTransferGeneration uint64
+	accountRename              AccountRenameDialogModel
+	accountRenameOpen          bool
+	accountRenameFromSettings  bool
+	// accountRenameDraft is the account whose failed rename could not come
+	// back. accountRename still holds the typed name.
+	accountRenameDraft int64
+	// addAccountSent is the running Add Account request, and addAccountDraft
+	// is a failed one whose form could not come back. Neither holds a
+	// password, a token, or a client secret.
+	addAccountSent  *addAccountDraft
+	addAccountDraft *addAccountDraft
+	// eventDraft is the form of a refused edit that could not come back.
+	eventDraft                  *EventFormModel
 	accountOAuthConfig          AccountOAuthConfigDialogModel
 	accountOAuthConfigOpen      bool
 	accountCredentials          AccountCredentialsDialogModel
@@ -555,11 +567,21 @@ type Model struct {
 	// in this session. The model holds it, not the shared *app.App,
 	// because commands read app.App from other goroutines.
 	plaintextOptedIn bool
-	// pendingSyncCalendar holds a calendar whose sync was requested while
-	// another sync was running (e.g. a re-auth completing mid-sync).
-	// syncFinishedMsg drains it so the post-reauth sync isn't lost and the
-	// sidebar ⚠ always clears. Zero ID means nothing queued.
-	pendingSyncCalendar syncTarget
+	// pendingAccountSync names the account whose sync waits for the end of
+	// the running operation. A re-authentication can end while a sync runs.
+	// endSync asks for the queued sync, and startQueuedAccountSync takes it.
+	pendingAccountSync syncTarget
+	// transferRun is the operation of the iCal transfer dialog that holds the
+	// sync gate. The zero value means that no such operation runs.
+	transferRun transferRun
+	// moveWrite is the calendar move whose write holds the sync gate. It
+	// stays set after ctrl+c or a close of the manager, because neither
+	// stops the write. The zero value means that no write runs.
+	moveWrite calendarMoveKey
+	// movedCalendars holds the account name for each local calendar that a
+	// move removed in this session. A form of the calendar can still be open,
+	// and its Save then says where the calendar is.
+	movedCalendars map[int64]string
 
 	// pendingAccountManagementID and pendingDiscovery* above drain through
 	// their own lifecycles. They are not dialog wait state; see

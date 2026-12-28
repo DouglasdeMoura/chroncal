@@ -246,6 +246,7 @@ func NewEventFormModelForEditInstance(ev event.Event, instanceTime time.Time, ca
 	m.editID = ev.ID
 	m.editCalendarID = ev.CalendarID
 	m.editUID = ev.UID
+	m.editUpdatedAt = ev.UpdatedAt
 	m.instanceTime = instanceTime
 	m.titleField.SetValue(ev.Title)
 	m.locationField.SetValue(ev.Location)

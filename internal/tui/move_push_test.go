@@ -184,6 +184,9 @@ func TestOccurrenceMoveRefusalKeepsTheForm(t *testing.T) {
 	m, save := submitOpenForm(t, m)
 	updated, _ := m.Update(save)
 	m = updated.(Model)
+	// The user picks a scope, so the scope prompt closes.
+	updated, _ = m.Update(ChoiceDialogResultMsg{Choice: 0})
+	m = updated.(Model)
 	updated, _ = m.Update(eventUpdatedMsg{calendarID: f.personal, err: event.ErrInstanceCalendarMove, scoped: true})
 	m = updated.(Model)
 	require.True(t, m.formOpen, "the form closed after a refused move")
@@ -203,6 +206,9 @@ func TestMoveConflictRefusalKeepsTheForm(t *testing.T) {
 		m := f.openOccurrenceEdit(t)
 		m, save := submitOpenForm(t, m)
 		updated, _ := m.Update(save)
+		m = updated.(Model)
+		// The user picks a scope, so the scope prompt closes.
+		updated, _ = m.Update(ChoiceDialogResultMsg{Choice: 0})
 		m = updated.(Model)
 		updated, _ = m.Update(msg)
 		m = updated.(Model)

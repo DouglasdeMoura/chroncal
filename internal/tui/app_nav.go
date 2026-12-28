@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -175,18 +176,65 @@ func (m Model) armChoice(p pendingAction, d ChoiceDialogModel) Model {
 // point: the ctrl+c supersede and both cancel branches call it. The
 // superseded action can then never fire or reappear afterward.
 func (m Model) clearPending() Model {
-	// An in-flight calendar move keeps syncing=true with no dialog
-	// attached (discovery / migrate). Dropping the pending intent
-	// without clearing that flag leaves the spinner stuck: the
-	// matching finished message then ignores itself because pending
-	// is gone, and never reaches the syncing=false assignment.
-	if m.pending.isCalendarMove() && m.syncing {
-		m.syncing = false
-		m.syncStatus = ""
-	}
 	m.pending = pendingAction{}
 	m.choiceOpen = false
 	return m
+}
+
+// resultMayOpen reports whether the result of a background operation can open
+// a new dialog or a prompt. resultMayRestore is the rule for a form that the
+// user already filled in. The user can type in another dialog when the result
+// arrives. A prompt that opens then takes the next key, and one "y" confirms
+// it. So a result opens nothing over another dialog, and the status line
+// shows the result with the way back. own lists the overlays that the
+// operation starts from.
+func (m Model) resultMayOpen(own ...overlayKind) bool {
+	layers := m.overlayStack()
+	return len(layers) == 0 || slices.Contains(own, layers[0].kind)
+}
+
+// resultMayPromptForCalendar is resultMayOpen for a prompt that a calendar
+// form of the manager asks for. Another form of the manager keeps its keys.
+func (m Model) resultMayPromptForCalendar(id int64) bool {
+	return m.resultMayOpen(overlayCalendarManager) &&
+		(!m.calendarManagerOpen || !m.calendarManager.showsFormOtherThan(id))
+}
+
+// resultMayRestore reports whether the result of a background operation can
+// bring back the form that the operation came from. The palette, the help,
+// and a prompt stay on top of the form and keep the keys, so the form comes
+// back below them. Only another form with input of the user blocks it.
+func (m Model) resultMayRestore() bool {
+	return !m.accountCredentialsOpen && !m.accountOAuthConfigOpen && !m.accountRenameOpen &&
+		!m.formOpen && !m.shareOpen &&
+		(!m.calendarManagerOpen || !m.calendarManager.showsInput())
+}
+
+// showCalendarManager brings back the manager with its form or its picker for
+// the result of a background operation. Another form that the user opened in
+// the meantime stays.
+func (m Model) showCalendarManager() Model {
+	if m.resultMayRestore() {
+		m.calendarManagerOpen = true
+	}
+	return m
+}
+
+// abandonPending drops the armed intent when the user leaves its flow: the
+// ctrl+c supersede and the close of the manager. The discovery of a calendar
+// move holds the sync gate with no dialog on the screen. Its result then
+// finds no intent and does nothing, so this function ends the operation. The
+// write of a move goes on, so it keeps the gate, and finishCalendarMove
+// reports its result. A sync that is not part of the move keeps the gate.
+func (m Model) abandonPending() (Model, tea.Cmd) {
+	discovery := m.pending.moveRunning() && m.moveWrite == calendarMoveKey{}
+	m = m.clearPending()
+	if !discovery {
+		return m, nil
+	}
+	m, queued := m.endSync()
+	m.syncStatus = ""
+	return m, queued
 }
 
 // openQuitConfirm builds and opens the quit-confirm dialog. Shared by the
@@ -220,8 +268,8 @@ func (m Model) interceptGlobalKeys(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		// keystroke fall through to confirmDialog.Update (which ignores
 		// it). Clear the abandoned confirm's pending state. That keeps the
 		// destructive action from a later fire.
-		m = m.clearPending()
-		return m.openQuitConfirm(), nil, true
+		m, queued := m.abandonPending()
+		return m.openQuitConfirm(), queued, true
 	}
 	// esc stops a running sync or account discovery. The spinner gates the
 	// calendar list and the account manager, so without this key the user

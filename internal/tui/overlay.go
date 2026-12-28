@@ -22,9 +22,9 @@ const (
 	overlayTrash
 	overlayCalendarManager
 	overlayForm
+	overlayShare
 	overlayViewDialog
 	overlayDialog
-	overlayShare
 )
 
 // overlayLayer is one active modal. passthrough is true when this layer
@@ -62,12 +62,14 @@ func passUnlessKeyOrClick(msg tea.Msg) bool {
 // Each host filter calls this helper, so a new filter cannot forget a tick.
 // The result of a Mute all alarms write passes too. It must clear the
 // pending toggle, and a failed write must revert and show a toast, under
-// any overlay.
+// any overlay. The result of a load passes too, or the lists of the host stay
+// old after the overlay closes.
 func passHostBackground(msg tea.Msg) bool {
 	switch msg.(type) {
 	case syncStatusExpiredMsg, toastTickMsg, spinner.TickMsg,
 		tea.BackgroundColorMsg, tea.WindowSizeMsg,
-		calendarMuteSavedMsg:
+		calendarMuteSavedMsg,
+		eventsLoadedMsg, calendarsLoadedMsg:
 		return true
 	default:
 		return false
@@ -94,7 +96,8 @@ func passOAuthConfigHost(msg tea.Msg) bool {
 
 func passCredentialsHost(msg tea.Msg) bool {
 	switch msg.(type) {
-	case AccountCredentialsUpdateSubmittedMsg, AccountCredentialsUpdateClosedMsg:
+	case AccountCredentialsUpdateSubmittedMsg, AccountCredentialsUpdateClosedMsg,
+		PlaintextOptInRequestedMsg:
 		return true
 	default:
 		return passHostBackground(msg)
@@ -114,14 +117,13 @@ func passRenameHost(msg tea.Msg) bool {
 func passCalendarManagerHost(msg tea.Msg) bool {
 	switch msg.(type) {
 	case CalendarManagerClosedMsg, CalendarManagerRequestedMsg, CalendarTransferClosedMsg,
-		CalendarSavedMsg, CalendarDiscoveryRequestedMsg,
+		CalendarSavedMsg, CalendarDiscoveryRequestedMsg, PlaintextOptInRequestedMsg,
 		CalendarDeleteRequestedMsg, CalendarKeepLocalRequestedMsg, CalendarMoveToAccountRequestedMsg, CalendarTestRequestedMsg,
 		CalendarVisibilityToggledMsg, CalendarReorderedMsg, AccountReorderedMsg,
 		CalendarAlarmsMuteToggledMsg,
 		calendarOrderSavedMsg, accountOrderSavedMsg,
 		CalendarExportRequestedMsg, CalendarImportPreviewRequestedMsg,
 		CalendarImportRequestedMsg, CalendarExportWriteRequestedMsg,
-		calendarImportPreviewReadyMsg, calendarImportFinishedMsg, calendarExportFinishedMsg,
 		AccountSettingsRequestedMsg, AccountSettingsClosedMsg, AccountSettingsManageRequestedMsg, AccountSettingsSyncRequestedMsg,
 		AccountSettingsRenameRequestedMsg, AccountSettingsReauthRequestedMsg,
 		AccountSettingsUpdateCredentialsRequestedMsg,
@@ -129,10 +131,6 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 		CalendarSetDefaultRequestedMsg,
 		AccountCalendarsImportRequestedMsg, AccountCalendarsReconcileRequestedMsg,
 		AccountCalendarPickerClosedMsg,
-		accountDiscoveryReadyMsg, accountImportFinishedMsg, accountSelectionFinishedMsg,
-		calendarDiscoveryDiscardedMsg,
-		calendarDeleteCountMsg,
-		eventsLoadedMsg, calendarsLoadedMsg,
 		calendarMutationDoneMsg:
 		return true
 	default:
@@ -142,9 +140,7 @@ func passCalendarManagerHost(msg tea.Msg) bool {
 
 func passFormHost(msg tea.Msg) bool {
 	switch msg.(type) {
-	case EventFormSaveMsg, EventFormClosedMsg,
-		eventsLoadedMsg, calendarsLoadedMsg,
-		eventCreatedMsg, eventUpdatedMsg:
+	case EventFormSaveMsg, EventFormClosedMsg:
 		return true
 	default:
 		return passHostBackground(msg)
@@ -187,17 +183,6 @@ func (m Model) overlayStack() []overlayLayer {
 			update: func(m *Model, msg tea.Msg) tea.Cmd {
 				var cmd tea.Cmd
 				m.palette, cmd = m.palette.Update(msg)
-				return cmd
-			},
-		})
-	}
-	if m.shareOpen {
-		layers = append(layers, overlayLayer{
-			kind:        overlayShare,
-			passthrough: passUnlessInput,
-			update: func(m *Model, msg tea.Msg) tea.Cmd {
-				var cmd tea.Cmd
-				m.shareDialog, cmd = m.shareDialog.Update(msg)
 				return cmd
 			},
 		})
@@ -297,6 +282,17 @@ func (m Model) overlayStack() []overlayLayer {
 			update: func(m *Model, msg tea.Msg) tea.Cmd {
 				var cmd tea.Cmd
 				m.form, cmd = m.form.Update(msg)
+				return cmd
+			},
+		})
+	}
+	if m.shareOpen {
+		layers = append(layers, overlayLayer{
+			kind:        overlayShare,
+			passthrough: passUnlessInput,
+			update: func(m *Model, msg tea.Msg) tea.Cmd {
+				var cmd tea.Cmd
+				m.shareDialog, cmd = m.shareDialog.Update(msg)
 				return cmd
 			},
 		})

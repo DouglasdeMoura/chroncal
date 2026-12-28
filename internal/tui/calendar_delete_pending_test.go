@@ -51,3 +51,17 @@ func TestCalendarDeleteCountIgnoredWhenQuitArmed(t *testing.T) {
 		t.Fatalf("stale count opened delete confirm over quit:\n%s", plain)
 	}
 }
+
+// A second press of Delete sends a second count. The prompt of the first
+// press stays armed.
+func TestSecondCalendarDeleteCountKeepsThePrompt(t *testing.T) {
+	m := NewModel(nil, "")
+	m.calendarManagerOpen = true
+	m = m.armCalendarDeleteCount(1, 0, "Work")
+	for range 2 {
+		m = updateModel(t, m, calendarDeleteCountMsg{id: 1, name: "Work"})
+	}
+	if !m.confirmOpen || m.pending.kind != pendingActionCalendarDelete {
+		t.Fatalf("confirm=%v kind=%v, want the armed prompt", m.confirmOpen, m.pending.kind)
+	}
+}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -545,6 +546,39 @@ func (f *Form) SetLeadingActionButton(label string, variant ButtonVariant, onPre
 // order. Tab then visits them before the commit controls.
 func (f *Form) SetUtilityActionButton(label string, variant ButtonVariant, onPress func() tea.Msg) {
 	f.actionButtons = append(f.actionButtons, FormActionButton{Label: label, Variant: variant, OnPress: onPress, Leading: true, Utility: true})
+}
+
+// ShowUtilityAction adds a utility button to a form on the screen. The focus
+// stays on its control, so the user never presses the new button by accident.
+// A button with the same label stays as it is.
+func (f *Form) ShowUtilityAction(label string, variant ButtonVariant, onPress func() tea.Msg) {
+	if f.actionButton(label) >= 0 {
+		return
+	}
+	if f.focused >= f.submitIndex() {
+		f.focused++
+	}
+	f.actionButtons = append(slices.Clone(f.actionButtons),
+		FormActionButton{Label: label, Variant: variant, OnPress: onPress, Leading: true, Utility: true})
+}
+
+// HideAction removes the action button with this label. The focus stays on
+// its control, and it goes to the next button when it was on this one.
+func (f *Form) HideAction(label string) {
+	i := f.actionButton(label)
+	if i < 0 {
+		return
+	}
+	if f.focused > f.actionIndex(i) {
+		f.focused--
+	}
+	f.actionButtons = slices.Delete(slices.Clone(f.actionButtons), i, i+1)
+}
+
+// actionButton returns the position of the action button with this label, or
+// -1 when the form has none.
+func (f Form) actionButton(label string) int {
+	return slices.IndexFunc(f.actionButtons, func(b FormActionButton) bool { return b.Label == label })
 }
 
 func (f *Form) SetCancelVariant(v ButtonVariant) {

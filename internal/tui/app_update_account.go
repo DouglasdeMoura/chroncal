@@ -20,12 +20,17 @@ func (m Model) handleAccountReauthReady(msg accountReauthReadyMsg) (tea.Model, t
 		msg.err = fmt.Errorf("account is no longer available for OAuth")
 	}
 	if msg.err != nil {
-		if params, ok := m.accountSettingsParams(msg.accountID); ok {
-			m.calendarManager = m.calendarManager.OpenAccount(params).SetSize(m.width, m.height)
-			m.calendarManagerOpen = true
-		}
+		m = m.reopenAccountSettings(msg.accountID)
 		m.statusToken++
 		m.syncStatus = "Re-authentication failed: " + msg.err.Error()
+		if errors.Is(msg.err, auth.ErrPlaintextRequired) {
+			m.syncStatus = "Re-authentication failed: " + signInNeedsStore
+		}
+		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
+	}
+	if !m.resultMayOpen() {
+		m.statusToken++
+		m.syncStatus = "Sign-in did not start · open the account and sign in again"
 		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
 	}
 	if msg.cred.OAuthClientID == "" || msg.cred.OAuthClientSecret == "" {
@@ -140,10 +145,7 @@ func (m Model) handleAccountSettingsSyncRequested(msg AccountSettingsSyncRequest
 	if !ok {
 		return m, nil
 	}
-	m.syncing = true
-	m.syncStatus = "Syncing " + textsafe.Display(params.DisplayName) + "…"
-	m, ctx := m.beginCancellableOp()
-	return m, tea.Batch(m.syncSpinner.Tick, m.runSyncAccount(ctx, msg.AccountID, params.DisplayName))
+	return m.startAccountSync(msg.AccountID, textsafe.Display(params.DisplayName))
 }
 
 func (m Model) handleAccountSettingsRenameRequested(msg AccountSettingsRenameRequestedMsg) (tea.Model, tea.Cmd) {
@@ -155,8 +157,12 @@ func (m Model) handleAccountSettingsRenameRequested(msg AccountSettingsRenameReq
 	if !ok {
 		return m, nil
 	}
-	m.accountRename = newAccountRenameDialogModel(configured, m.theme).
-		SetSize(m.width, m.height)
+	// The dialog of a failed rename still holds the typed name.
+	if m.accountRenameDraft != msg.AccountID {
+		m.accountRename = newAccountRenameDialogModel(configured, m.theme)
+	}
+	m.accountRenameDraft = 0
+	m.accountRename = m.accountRename.SetSize(m.width, m.height)
 	m.accountRenameFromSettings = true
 	m.accountRenameOpen = true
 	return m, nil
@@ -183,10 +189,7 @@ func (m Model) handleAccountOAuthConfigClosed(msg AccountOAuthConfigClosedMsg) (
 	}
 	m.accountOAuthConfigOpen = false
 	m.oauthPending = false
-	if params, ok := m.accountSettingsParams(msg.AccountID); ok {
-		m.calendarManager = m.calendarManager.OpenAccount(params).SetSize(m.width, m.height)
-		m.calendarManagerOpen = true
-	}
+	m = m.reopenAccountSettings(msg.AccountID)
 	m.statusToken++
 	m.syncStatus = "Authorization cancelled"
 	return m, m.expireStatusAfter(6*time.Second, m.statusToken)
@@ -331,8 +334,10 @@ func (m Model) handleCalendarDiscoveryRequested(msg CalendarDiscoveryRequestedMs
 	}
 	if m.calendarManagerOpen {
 		// Remove the message of an earlier blocked request.
-		m.calendarManager = m.calendarManager.WithTestStatus(lipgloss.NewStyle(), "")
+		m.calendarManager = m.calendarManager.ClearSubmitStatus()
 	}
+	m.addAccountSent = newAddAccountDraft(msg)
+	m.addAccountDraft = nil
 	if calendarAuthIsOAuth(msg.AuthType) {
 		m.oauthPurpose = oauthFlowPurpose{
 			calendarDiscovery:    true,
@@ -374,13 +379,12 @@ func cancelledDiscoveryLeftover(msg accountDiscoveryReadyMsg) int64 {
 }
 
 func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Model, tea.Cmd) {
-	m.syncing = false
 	cancelled := m.opCancelled
-	m = m.endCancellableOp()
+	m, queued := m.endSync()
 	if cancelled {
-		// esc stopped the discovery. The account manager stays open so the
+		// esc stopped the discovery. The Add Account form comes back, so the
 		// user can try again or leave.
-		m.calendarManagerOpen = true
+		m = m.returnToAddAccount("", false)
 		// The discovery can finish before the cancel arrives, and the
 		// removal of the account that it created can fail. The row and the
 		// credential are on disk in both cases, and the user reads a
@@ -404,19 +408,29 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 		m.syncStatus = cancelledDiscoveryStatus
 		return m, m.expireStatusAfter(6*time.Second, m.statusToken)
 	}
+	// The user can leave the Add Account form while the discovery runs. The
+	// result must not replace the screen that the user is on now.
+	left := !m.addAccountMayReturn()
 	if msg.err != nil {
-		m.calendarManagerOpen = true
 		m.statusToken++
 		m.syncStatus = "Couldn’t add account: " + msg.err.Error()
-		m.calendarManager = m.calendarManager.WithTestStatus(lipgloss.NewStyle().Foreground(m.theme.Error), "✗ "+msg.err.Error())
-		if msg.plaintextRetry != nil && errors.Is(msg.err, auth.ErrPlaintextRequired) {
-			m = m.offerPlaintextOptIn(*msg.plaintextRetry, accountAuthIsBearer(msg.plaintextRetry.AuthType))
+		refused := errors.Is(msg.err, auth.ErrPlaintextRequired)
+		if left {
+			if refused {
+				// The full error is long and hides the way back.
+				m.syncStatus = "Couldn’t add account: no keyring is available"
+			}
+			m.syncStatus += " · open Add Account to try again"
 		}
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		m = m.returnToAddAccount(msg.err.Error(), refused)
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
+	m.addAccountSent = nil
 	m.pendingDiscoveryAccountID = msg.discovery.Account.ID
 	m.pendingDiscoveryCreated = msg.createdAccount
-	m.calendarManager = m.calendarManager.ShowDiscovery(msg.discovery).SetSize(m.width, m.height)
+	if !left {
+		m.calendarManager = m.calendarManager.ShowDiscovery(msg.discovery).SetSize(m.width, m.height)
+	}
 	paths := make([]string, 0, len(msg.discovery.Calendars))
 	linkedElsewhere := false
 	for _, remote := range msg.discovery.Calendars {
@@ -433,17 +447,27 @@ func (m Model) handleAccountDiscoveryReady(msg accountDiscoveryReadyMsg) (tea.Mo
 	// stays open, so its detail tells the user why nothing was added
 	// (issue #874).
 	if msg.createdAccount && (len(paths) > 0 || !linkedElsewhere) {
-		m.calendarManagerOpen = false
+		if !left {
+			m.calendarManagerOpen = false
+		}
 		m.syncing = true
 		m.syncStatus = "Importing and syncing all calendars…"
 		return m, tea.Batch(
 			m.syncSpinner.Tick,
-			m.importAndSyncAccountCalendars(paths),
+			m.importAndSyncAccountCalendars(msg.discovery, paths),
 		)
+	}
+	if left {
+		// No picker is open, so no close of it can remove the account.
+		m.pendingDiscoveryAccountID = 0
+		m.pendingDiscoveryCreated = false
+		m.statusToken++
+		m.syncStatus = "Calendars found · open the account to manage them"
+		return m, tea.Batch(m.loadCalendars(), queued, m.expireStatusAfter(6*time.Second, m.statusToken))
 	}
 	m.calendarManagerOpen = true
 	m.syncStatus = ""
-	return m, m.loadCalendars()
+	return m, tea.Batch(m.loadCalendars(), queued)
 }
 
 func (m Model) handleAccountCalendarPickerClosed(msg AccountCalendarPickerClosedMsg) (tea.Model, tea.Cmd) {
@@ -470,17 +494,23 @@ func (m Model) handleAccountCalendarPickerClosed(msg AccountCalendarPickerClosed
 }
 
 func (m Model) handleAccountCalendarsImportRequested(msg AccountCalendarsImportRequestedMsg) (tea.Model, tea.Cmd) {
-	if m.calendarManager.DiscoveryPicker() == nil ||
-		msg.AccountID != m.calendarManager.DiscoveryPicker().discovery.Account.ID {
+	picker := m.calendarManager.DiscoveryPicker()
+	if picker == nil || msg.AccountID != picker.discovery.Account.ID {
 		return m, m.toast.Failed("Import", "calendar selection no longer matches the open account")
+	}
+	if m.syncing {
+		return m, m.toast.Failed("Import", syncBusyText)
 	}
 	m.calendarManagerOpen = false
 	m.syncing = true
 	m.syncStatus = "Importing and syncing selected calendars…"
-	return m, tea.Batch(m.syncSpinner.Tick, m.importAndSyncAccountCalendars(msg.Paths))
+	return m, tea.Batch(m.syncSpinner.Tick, m.importAndSyncAccountCalendars(picker.discovery, msg.Paths))
 }
 
 func (m Model) handleAccountCalendarsReconcileRequested(msg AccountCalendarsReconcileRequestedMsg) (tea.Model, tea.Cmd) {
+	if m.syncing {
+		return m, m.toast.Failed("Update", syncBusyText)
+	}
 	selection, candidates, err := m.prepareAccountCalendarSelection(msg)
 	if err != nil {
 		return m, m.toast.Failed("Update", err.Error())
@@ -519,7 +549,7 @@ func (m Model) handleAccountCalendarsReconcileRequested(msg AccountCalendarsReco
 }
 
 func (m Model) handleCalendarDiscoveryDiscarded(msg calendarDiscoveryDiscardedMsg) (tea.Model, tea.Cmd) {
-	m.syncing = false
+	m, queued := m.endSync()
 	m.calendarManager = m.calendarManager.HideDiscovery()
 	m.statusToken++
 	// Each flow names its own cancel. A message with no wording keeps the
@@ -534,17 +564,26 @@ func (m Model) handleCalendarDiscoveryDiscarded(msg calendarDiscoveryDiscardedMs
 		m.syncStatus = cancelled
 	}
 	return m, tea.Batch(
+		queued,
 		m.loadCalendars(),
 		m.expireStatusAfter(8*time.Second, m.statusToken),
 	)
 }
 
 func (m Model) handleAccountImportFinished(msg accountImportFinishedMsg) (tea.Model, tea.Cmd) {
-	m.syncing = false
+	m, queued := m.endSync()
 	m.statusToken++
 	switch {
 	case msg.err != nil:
-		m.calendarManagerOpen = m.calendarManager.DiscoveryPicker() != nil
+		if m.calendarManager.DiscoveryPicker() != nil {
+			m = m.showCalendarManager()
+		}
+		if m.calendarManager.DiscoveryPicker() == nil || !m.calendarManagerOpen {
+			// No picker is on the screen, so no close of it can remove the
+			// account. The account stays in the list.
+			m.pendingDiscoveryAccountID = 0
+			m.pendingDiscoveryCreated = false
+		}
 		m.syncStatus = "Calendar import failed: " + msg.err.Error()
 	case msg.created == 0 && msg.existing == 0:
 		m.syncStatus = "No calendars selected"
@@ -576,6 +615,7 @@ func (m Model) handleAccountImportFinished(msg accountImportFinishedMsg) (tea.Mo
 		m.syncStatus = appendImportWarnings(m.syncStatus, msg.warnings)
 	}
 	return m, tea.Batch(
+		queued,
 		m.loadCalendars(),
 		m.loadEvents(),
 		m.expireStatusAfter(10*time.Second, m.statusToken),
@@ -583,26 +623,29 @@ func (m Model) handleAccountImportFinished(msg accountImportFinishedMsg) (tea.Mo
 }
 
 func (m Model) handleAccountSelectionFinished(msg accountSelectionFinishedMsg) (tea.Model, tea.Cmd) {
-	m.syncing = false
+	m, queued := m.endSync()
 	m.statusToken++
 	if msg.err != nil {
-		if msg.accountManagement {
-			m.calendarManagerOpen = m.calendarManager.DiscoveryPicker() != nil
-		} else {
-			m.calendarManagerOpen = m.calendarManager.DiscoveryPicker() != nil
+		if m.calendarManager.DiscoveryPicker() != nil {
+			m = m.showCalendarManager()
 		}
 		m.syncStatus = "Calendar changes failed: " + msg.err.Error()
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
 
 	m.pendingDiscoveryAccountID = 0
 	m.pendingDiscoveryCreated = false
-	if msg.accountManagement {
+	// Without the picker, the user is on another screen of the manager, and
+	// that screen stays.
+	if m.calendarManager.DiscoveryPicker() != nil {
 		m.calendarManager = m.calendarManager.HideDiscovery()
-		m.calendarManagerOpen = !msg.accountRemoved
-	} else {
-		m.calendarManager = m.calendarManager.HideDiscovery()
-		m.calendarManagerOpen = !msg.removedCurrent && !msg.accountRemoved
+		if msg.accountRemoved || (msg.removedCurrent && !msg.accountManagement) {
+			m.calendarManagerOpen = false
+		} else {
+			m = m.showCalendarManager()
+		}
+	} else if _, settings := m.calendarManager.AccountSettings(); settings && msg.accountRemoved {
+		m.calendarManagerOpen = false
 	}
 	if draft := m.calendarManager.LocalDraft(); draft != nil &&
 		slices.Contains(msg.removedIDs, draft.ID) {
@@ -624,6 +667,7 @@ func (m Model) handleAccountSelectionFinished(msg accountSelectionFinishedMsg) (
 	}
 	m.syncStatus = appendImportWarnings(m.syncStatus, msg.warnings)
 	return m, tea.Batch(
+		queued,
 		m.loadCalendars(),
 		m.loadEvents(),
 		m.expireStatusAfter(10*time.Second, m.statusToken),
@@ -648,7 +692,7 @@ func (m Model) handleOauthFlowDone(msg oauthFlowDoneMsg) (tea.Model, tea.Cmd) {
 		m.oauthFlowOpen = false
 		m.statusToken++
 		if m.oauthPurpose.calendarDiscovery {
-			m.calendarManagerOpen = true
+			m = m.returnToAddAccount("", false)
 			m.syncStatus = "Authorization cancelled"
 			return m, m.expireStatusAfter(6*time.Second, m.statusToken)
 		}
@@ -668,7 +712,13 @@ func (m Model) handleOauthFlowDone(msg oauthFlowDoneMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleOauthFlowClosed(msg oauthFlowClosedMsg) (tea.Model, tea.Cmd) {
 	m.oauthFlowOpen = false
 	if m.oauthPurpose.calendarDiscovery {
-		m.calendarManagerOpen = true
+		// The modal showed the error, and the form shows a refusal again with
+		// the plaintext button.
+		m = m.returnToAddAccount("", m.oauthFlow.refused)
+		if m.oauthFlow.refused {
+			m.statusToken++
+			return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		}
 	} else {
 		m = m.reopenAccountSettings(m.oauthPurpose.accountID)
 	}

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,9 @@ type calendarMoveState struct {
 	account     account.Account
 	discovery   account.Discovery
 	collections []account.DiscoveredCalendar
+	// running is true while the discovery or the migration of the move holds
+	// the sync gate. It is false while a choice dialog waits for the user.
+	running bool
 }
 
 type calendarMoveDiscoveryReadyMsg struct {
@@ -95,18 +99,20 @@ func (m Model) discoverCalendarMove(state calendarMoveState) tea.Cmd {
 
 func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (Model, tea.Cmd) {
 	pending := m.pending.target.move
-	if !m.pending.isCalendarMove() || pending == nil ||
+	if m.pending.kind != pendingActionCalendarMoveAccount || !m.pending.moveRunning() ||
 		pending.sourceID != msg.state.sourceID ||
 		pending.account.ID != msg.state.account.ID {
 		return m, nil
 	}
-	m.syncing = false
+	m, queued := m.endSync()
+	m.syncStatus = ""
 	state := msg.state
+	state.running = false
 	if msg.err != nil {
 		m = m.clearPending()
 		m.statusToken++
 		m.syncStatus = "Couldn't load destination calendars: " + msg.err.Error()
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
 	collections := make([]account.DiscoveredCalendar, 0, len(msg.discovery.Calendars))
 	for _, remote := range msg.discovery.Calendars {
@@ -118,11 +124,17 @@ func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (M
 	}
 	if len(collections) == 0 {
 		m = m.clearPending()
-		return m, m.toast.Failed("Move", "this account has no writable calendar collections")
+		return m, tea.Batch(queued, m.toast.Failed("Move", "this account has no writable calendar collections"))
 	}
 	slices.SortFunc(collections, func(a, b account.DiscoveredCalendar) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
+	if !m.resultMayPromptForCalendar(state.sourceID) {
+		m = m.clearPending()
+		m.statusToken++
+		m.syncStatus = "Calendar not moved · open it and start the move again"
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
+	}
 	labels := make([]string, len(collections))
 	for i, remote := range collections {
 		labels[i] = textsafe.Display(remote.Name)
@@ -140,7 +152,21 @@ func (m Model) finishCalendarMoveDiscovery(msg calendarMoveDiscoveryReadyMsg) (M
 		NewChoiceDialogModel(
 			fmt.Sprintf("Move %q into which calendar?", state.sourceName), m.theme, labels...,
 		),
-	), nil
+	), queued
+}
+
+// movedCalendarText tells the user where a moved calendar is now.
+func movedCalendarText(accountName string) string {
+	return "This calendar moved to " + textsafe.Display(accountName) + ". Edit it there."
+}
+
+// calendarMoveKey names the write of one calendar move.
+type calendarMoveKey struct{ sourceID, accountID int64 }
+
+// moveRunning reports whether the discovery or the write of a calendar move
+// runs now. The write can run after the user left the move flow.
+func (m Model) moveRunning() bool {
+	return m.pending.moveRunning() || m.moveWrite != calendarMoveKey{}
 }
 
 func (m Model) migrateCalendarMove(pending calendarMoveState, path string) tea.Cmd {
@@ -153,29 +179,39 @@ func (m Model) migrateCalendarMove(pending calendarMoveState, path string) tea.C
 }
 
 func (m Model) finishCalendarMove(msg calendarMoveFinishedMsg) (Model, tea.Cmd) {
-	pending := m.pending.target.move
-	if !m.pending.isCalendarMove() || pending == nil ||
-		pending.sourceID != msg.sourceID ||
-		pending.account.ID != msg.account.ID {
+	if m.moveWrite != (calendarMoveKey{sourceID: msg.sourceID, accountID: msg.account.ID}) {
 		return m, nil
 	}
-	m.syncing = false
-	m = m.clearPending()
+	m.moveWrite = calendarMoveKey{}
+	m, queued := m.endSync()
+	if m.pending.isCalendarMove() {
+		// After ctrl+c, the quit prompt owns the armed action.
+		m = m.clearPending()
+	}
 	if msg.err != nil {
 		m.statusToken++
 		m.syncStatus = "Couldn't move calendar: " + msg.err.Error()
-		return m, m.expireStatusAfter(10*time.Second, m.statusToken)
+		return m, tea.Batch(queued, m.expireStatusAfter(10*time.Second, m.statusToken))
 	}
-	m.calendarManagerOpen = false
-	m.syncing = true
+	moved := maps.Clone(m.movedCalendars)
+	if moved == nil {
+		moved = map[int64]string{}
+	}
+	moved[msg.sourceID] = msg.account.DisplayName
+	m.movedCalendars = moved
+	// The move removed the local calendar, so its form has nothing to save.
+	// The form closes, unless it holds typed values. Each other screen of the
+	// manager stays.
+	if form, ok := m.calendarManager.CalendarForm(); ok && form.localDraft != nil && form.localDraft.ID == msg.sourceID {
+		if form.dirtyMetadata() {
+			m.calendarManager = m.calendarManager.FormSetError(cdIdxName, movedCalendarText(msg.account.DisplayName))
+		} else {
+			m.calendarManagerOpen = false
+		}
+	}
+	m, upload := m.startAccountSync(msg.account.ID, msg.account.DisplayName)
 	m.syncStatus = "Uploading moved calendar to " + textsafe.Display(msg.account.DisplayName) + "…"
-	m, ctx := m.beginCancellableOp()
-	return m, tea.Batch(
-		m.syncSpinner.Tick,
-		m.loadCalendars(),
-		m.loadEvents(),
-		m.runSyncAccount(ctx, msg.account.ID, msg.account.DisplayName),
-	)
+	return m, tea.Batch(queued, upload, m.loadCalendars(), m.loadEvents())
 }
 
 // calendarMoveChoice resolves one step of the calendar move flow. act is
@@ -183,12 +219,17 @@ func (m Model) finishCalendarMove(msg calendarMoveFinishedMsg) (Model, tea.Cmd) 
 // the pending state; the working state rides in the dispatched message.
 func (m Model) calendarMoveChoice(act pendingAction, choice int) (tea.Model, tea.Cmd) {
 	move := act.target.move
+	if m.syncing {
+		// A sync started while the choice dialog was open.
+		return m, m.toast.Failed("Move", syncBusyText)
+	}
 	switch act.kind {
 	case pendingActionCalendarMoveAccount:
 		if move == nil || choice < 0 || choice >= len(move.accounts) {
 			return m, nil
 		}
 		move.account = move.accounts[choice]
+		move.running = true
 		m.syncing = true
 		m.syncStatus = "Loading calendars for " + textsafe.Display(move.account.DisplayName) + "…"
 		// Keep the move armed while discovery runs so a cancelled or
@@ -205,8 +246,10 @@ func (m Model) calendarMoveChoice(act pendingAction, choice int) (tea.Model, tea
 		if move == nil || choice < 0 || choice >= len(move.collections) {
 			return m, nil
 		}
+		move.running = true
 		state := *move
 		m.syncing = true
+		m.moveWrite = calendarMoveKey{sourceID: state.sourceID, accountID: state.account.ID}
 		m.syncStatus = "Moving " + textsafe.Display(move.sourceName) + "…"
 		m.pending = pendingAction{
 			kind:   pendingActionCalendarMoveCollection,

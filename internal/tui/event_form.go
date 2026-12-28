@@ -197,6 +197,9 @@ type EventFormModel struct {
 	// one instance of a recurring series. Zero for fresh creates, non-recurring
 	// events, or when editing the master from a non-instance entry point.
 	instanceTime time.Time
+	// editUpdatedAt is the time of the last write of the edited row when the
+	// form opened.
+	editUpdatedAt time.Time
 
 	// Fields (pointer types survive form rebuilds)
 	titleField         *TextField
@@ -687,6 +690,14 @@ func (m EventFormModel) BoxSize() (int, int) {
 		return 0, 0
 	}
 	return lipgloss.Size(m.View())
+}
+
+// editsSame reports whether the two forms edit the same occurrence of the
+// same version of an event. A refused form of an older version would write
+// old values over a later change.
+func (m EventFormModel) editsSame(other EventFormModel) bool {
+	return m.editID == other.editID && m.instanceTime.Equal(other.instanceTime) &&
+		m.editUpdatedAt.Equal(other.editUpdatedAt)
 }
 
 // withCalendarError shows a refused save under the calendar field, or

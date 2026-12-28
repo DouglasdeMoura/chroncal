@@ -514,7 +514,7 @@ allow_plaintext = true
 
 `--allow-plaintext` and `CHRONCAL_SECURITY_ALLOW_PLAINTEXT=true` do the same for one run. Both apply to the TUI: start it with `chroncal --allow-plaintext`. Prefer the config key. It holds for every run, and a TUI session that already runs cannot take a flag.
 
-The TUI can also set the key for you. When **Add Account…** or **Update Credentials** refuses a password or a token, the TUI shows a prompt with the trade-off below. Cancel has the focus, so a quick Enter writes nothing. Select **Store in Plaintext** to agree. The TUI then writes `allow_plaintext = true` to the `[security]` table of the config file, and it keeps the other lines of the file. It saves the secret that you typed, with no restart. If the TUI cannot edit the file safely, it changes nothing and shows the error. Then set the key by hand.
+The TUI can also set the key for you. When **Add Account…** or **Update Credentials** refuses a password or a token, the form shows the error and the button **Store in Plaintext…**. The button opens a prompt with the trade-off below. Cancel has the focus, so a quick Enter writes nothing. Select **Store in Plaintext** to agree. The TUI then writes `allow_plaintext = true` to the `[security]` table of the config file, and it keeps the other lines of the file. It saves the secret that you typed, with no restart. If the TUI cannot edit the file safely, it changes nothing and shows the error. Then set the key by hand.
 
 > **Read the trade-off first.** The 0600 mode blocks a casual `cat`. It does not block backups, filesystem snapshots, or sync tools (Dropbox, iCloud, rsync) that ignore Unix permissions. A password command keeps the secret out of the file, so prefer option 1 when your password manager supports it.
 
@@ -537,7 +537,7 @@ The last row wins over the three above it. An account whose file already holds a
 Each refusal names the three remedies above. Chroncal refuses before it does the work, but the two front ends ask you for the secret at different times:
 
 - The CLI stops before the prompt.
-- The TUI takes the dialog first. It stops when you submit the dialog. It does not contact the server and it does not add the account. For a password or a token, it then offers the plaintext opt-in that option 3 describes.
+- The TUI takes the dialog first. It stops when you submit the dialog. It does not contact the server and it does not add the account. The form then offers the plaintext opt-in that option 3 describes. **Sign In Again…** has no form, so its error names the config key.
 
 A read is always permitted, so an account you added once with `--allow-plaintext` keeps syncing on a later run without the flag. Chroncal also permits a rewrite of that same file. An OAuth access token expires after about an hour. Chroncal then writes the new token to the file it already wrote, and the account keeps working. The same applies to a credential that an older version of chroncal wrote: chroncal moves it to the current location and keeps it usable.
 

@@ -46,9 +46,10 @@ type accountRenameFinishedMsg struct {
 }
 
 type AccountRenameDialogModel struct {
-	dialog Dialog
-	form   Form
-	help   help.Model
+	accountID int64
+	dialog    Dialog
+	form      Form
+	help      help.Model
 }
 
 func newAccountRenameDialogModel(acct account.Account, theme Theme) AccountRenameDialogModel {
@@ -66,9 +67,10 @@ func newAccountRenameDialogModel(acct account.Account, theme Theme) AccountRenam
 		return func() tea.Msg { return accountRenameCancelledMsg{} }
 	})
 	return AccountRenameDialogModel{
-		dialog: NewDialog("Rename Account", DefaultDialogStyles()),
-		form:   form,
-		help:   newThemedHelp(theme),
+		accountID: acct.ID,
+		dialog:    NewDialog("Rename Account", DefaultDialogStyles()),
+		form:      form,
+		help:      newThemedHelp(theme),
 	}
 }
 

@@ -75,6 +75,8 @@ type OAuthFlowModel struct {
 	authURL       string
 	browserOpened bool
 	errText       string
+	// refused is true when the credential store cannot keep the tokens.
+	refused bool
 
 	// cancel aborts the in-flight flow. Stored on the model, not captured
 	// only in the start cmd's closure. Three parties need it: the Start
@@ -119,6 +121,7 @@ func (m OAuthFlowModel) Start(clientID, clientSecret string) (OAuthFlowModel, te
 	m.cancel = cancel
 	m.state = OAuthFlowStarting
 	m.errText = ""
+	m.refused = false
 	m.authURL = ""
 	m.flow = nil
 	startCmd := func() tea.Msg {
@@ -183,6 +186,7 @@ func (m OAuthFlowModel) Update(msg tea.Msg) (OAuthFlowModel, tea.Cmd) {
 		if msg.err != nil {
 			m.state = OAuthFlowFailed
 			m.errText = msg.err.Error()
+			m.refused = errors.Is(msg.err, auth.ErrPlaintextRequired)
 			if m.cancel != nil {
 				m.cancel()
 			}

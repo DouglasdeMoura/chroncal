@@ -56,14 +56,8 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case EventEditMsg:
 		return m.handleEventEdit(msg)
 
-	case eventEditLoadedMsg:
-		return m.handleEventEditLoaded(msg)
-
 	case EventViewRequestedMsg:
 		return m.handleEventViewRequested(msg)
-
-	case eventViewLoadedMsg:
-		return m.handleEventViewLoaded(msg)
 
 	case EventViewClosedMsg:
 		m.viewDialogOpen = false
@@ -93,7 +87,7 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleShareExport(msg)
 
 	case ShareAvailabilityMsg:
-		m.shareDialog = NewShareDialogModel(m.theme)
+		m.shareDialog = NewShareDialogModel(m.theme).SetSize(m.width, m.height)
 		m.shareOpen = true
 		return m, nil
 
@@ -138,12 +132,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ToggleWeekStartMsg:
 		return m.toggleWeekStart()
-
-	case eventCreatedMsg:
-		return m.handleEventCreated(msg)
-
-	case eventUpdatedMsg:
-		return m.handleEventUpdated(msg)
 
 	case EventRSVPMsg:
 		return m.handleEventRSVP(msg)
@@ -191,6 +179,7 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case accountRenameCancelledMsg:
 		m.accountRenameOpen = false
 		m.accountRenameFromSettings = false
+		m.accountRenameDraft = 0
 		return m, nil
 
 	case AccountSettingsRequestedMsg:
@@ -232,8 +221,8 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case CalendarDiscoveryRequestedMsg:
 		return m.handleCalendarDiscoveryRequested(msg)
 
-	case accountDiscoveryReadyMsg:
-		return m.handleAccountDiscoveryReady(msg)
+	case PlaintextOptInRequestedMsg:
+		return m.handlePlaintextOptInRequested(msg)
 
 	case AccountCalendarPickerClosedMsg:
 		return m.handleAccountCalendarPickerClosed(msg)
@@ -244,15 +233,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case AccountCalendarsReconcileRequestedMsg:
 		return m.handleAccountCalendarsReconcileRequested(msg)
 
-	case calendarDiscoveryDiscardedMsg:
-		return m.handleCalendarDiscoveryDiscarded(msg)
-
-	case accountImportFinishedMsg:
-		return m.handleAccountImportFinished(msg)
-
-	case accountSelectionFinishedMsg:
-		return m.handleAccountSelectionFinished(msg)
-
 	case CalendarExportRequestedMsg:
 		m.calendarTransferGeneration++
 		m.calendarManager = m.calendarManager.OpenExport(msg.ID, msg.Name, m.calendarTransferGeneration)
@@ -261,41 +241,28 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case CalendarTransferClosedMsg:
 		m.calendarTransferGeneration++
-		m.syncing = false
 		m.calendarManager = m.calendarManager.CloseTransfer()
-		return m, nil
+		if m.transferRun.writes {
+			// The write goes on without the dialog, so it keeps the gate.
+			// Its finished message reports the result.
+			return m, nil
+		}
+		return m.endTransfer()
 
 	case CalendarImportPreviewRequestedMsg:
 		return m.handleCalendarImportPreviewRequested(msg)
 
-	case calendarImportPreviewReadyMsg:
-		return m.handleCalendarImportPreviewReady(msg)
-
 	case CalendarImportRequestedMsg:
 		return m.handleCalendarImportRequested(msg)
 
-	case calendarImportFinishedMsg:
-		return m.handleCalendarImportFinished(msg)
-
 	case CalendarExportWriteRequestedMsg:
 		return m.handleCalendarExportWriteRequested(msg)
-
-	case calendarExportFinishedMsg:
-		return m.handleCalendarExportFinished(msg)
 
 	case CalendarManagerRequestedMsg:
 		return m.handleCalendarManagerRequested(msg)
 
 	case CalendarSavedMsg:
 		return m.handleCalendarSaved(msg)
-
-	case oauthFlowStartedMsg:
-		var cmd tea.Cmd
-		m.oauthFlow, cmd = m.oauthFlow.Update(msg)
-		return m, cmd
-
-	case oauthFlowDoneMsg:
-		return m.handleOauthFlowDone(msg)
 
 	case oauthFlowClosedMsg:
 		return m.handleOauthFlowClosed(msg)
@@ -315,9 +282,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case CalendarDeleteRequestedMsg:
 		return m.handleCalendarDeleteRequested(msg)
 
-	case calendarDeleteCountMsg:
-		return m.handleCalendarDeleteCount(msg)
-
 	case CalendarManagerClosedMsg:
 		return m.handleCalendarManagerClosed(msg)
 
@@ -335,15 +299,6 @@ func (m Model) dispatchAppMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case SyncAllRequestedMsg:
 		return m.handleSyncAllRequested(msg)
-
-	case syncAllPlannedMsg:
-		return m.handleSyncAllPlanned(msg)
-
-	case syncCalendarFinishedMsg:
-		return m.handleSyncCalendarFinished(msg)
-
-	case SyncCalendarRequestedMsg:
-		return m.handleSyncCalendarRequested(msg)
 
 	case spinner.TickMsg:
 		return m.handleTick(msg)

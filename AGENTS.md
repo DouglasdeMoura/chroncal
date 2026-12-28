@@ -178,6 +178,31 @@ If you pass a nil `*slog.Logger` to `maintenance.NewPurger` or `sync.NewEngine`,
 
 The TUI background purge loop writes logs to the state-dir file `$XDG_STATE_HOME/chroncal/chroncal.log`. The call is `purgeLogger()` in `cmd/chroncal/main.go`. The path comes from `config.LogFilePath()`. Send other TUI background jobs that need durable logs to that file. CLI commands that need visible logs pass an explicit stderr logger (see `sync run`).
 
+### TUI sync gate
+
+`Model.syncing` is the sync gate. One operation at a time holds it: a sync, an account operation, a calendar move, or an iCal transfer. These rules apply:
+
+- A new operation checks the gate before it starts. It tells the user when the gate is closed.
+- Each path that ends an operation calls `endSync` and returns its command. Do not set `m.syncing = false` in another place.
+- An account sync starts through `startAccountSync`. While the gate is closed, that function queues the account in `pendingAccountSync`.
+- A message of an operation that no longer holds the gate does nothing.
+- A close of a dialog does not stop a write in the background. The write of an iCal transfer (`transferRun`) or of a calendar move (`moveWrite`) keeps the gate until its result arrives. The status line then shows the result.
+- `dispatchLifecycleMsg` handles each result message of such an operation, so no overlay takes it. `TestGateMessagesUseTheLifecyclePath` reads the source and refuses a result message in `dispatchAppMsg`. `gateMessages` in `gate_lifecycle_test.go` has one entry for each type.
+- The result of an operation does not replace a form that the user opened in the meantime. Use `showCalendarManager` to open the manager for a result.
+- The next step of an operation takes its data from the result message, not from an open dialog. The user can close the dialog before the result arrives.
+
+### TUI background results
+
+A result of a background operation never opens a new dialog or a prompt while another dialog is open. The user can type in that dialog, and the prompt then takes the next key. The rules apply to each result message:
+
+- The handler asks `resultMayOpen` before it opens a new overlay. The parameters name the overlays that the operation starts from.
+- The handler asks `resultMayRestore` before it brings back the form that the operation came from. Only another form with input of the user blocks it. The palette, the help, and a prompt stay on top and keep the keys.
+- A blocked form keeps its typed values for the next time that the user opens it: `addAccountDraft`, `accountRenameDraft`, and `eventDraft`. A draft never holds a password, a token, or a client secret.
+- When the answer is no, the status line shows the result and tells the user the way back.
+- `dispatchLifecycleMsg` handles the message, so no overlay takes it.
+- `openingResults` in `result_dialog_test.go` has an entry for it. `TestOpeningResultsAreInTheTable` reads the source and refuses a message with no entry.
+- A result never opens the plaintext prompt. The refused form shows the error and the button **Store in Plaintext…**, and the button does not take the focus (`Form.offerPlaintext`). Only a press of that button opens the prompt.
+
 ### TUI Buttons
 
 There are exactly two variants: `Button` (neutral default) and `ButtonDanger` (destructive). There is no Primary, no Secondary, and no Ghost.

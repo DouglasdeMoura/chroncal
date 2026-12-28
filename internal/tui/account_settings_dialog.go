@@ -474,10 +474,13 @@ func NewAccountCredentialsDialogModel(
 	}
 }
 
-// SetSecretError shows text as the error of the password or token row. The
-// typed values stay in the form.
-func (m AccountCredentialsDialogModel) SetSecretError(text string) AccountCredentialsDialogModel {
+// WithPlaintextRefusal shows text as the error of the password or token row.
+// The typed values stay in the form. See Form.offerPlaintext for offer.
+func (m AccountCredentialsDialogModel) WithPlaintextRefusal(text string, offer bool) AccountCredentialsDialogModel {
 	m.form.SetError(credentialsIdxSecret, text)
+	if offer {
+		m.form.offerPlaintext()
+	}
 	return m
 }
 
@@ -504,6 +507,10 @@ func (m AccountCredentialsDialogModel) Update(
 		return m, func() tea.Msg { return AccountCredentialsUpdateClosedMsg{AccountID: m.accountID} }
 	}
 	var cmd tea.Cmd
+	if _, ok := msg.(plaintextPressedMsg); ok {
+		m.form, cmd = m.form.Submit()
+		return m, requestPlaintextOptIn(cmd)
+	}
 	m.form, cmd = m.form.Update(msg)
 	return m, cmd
 }

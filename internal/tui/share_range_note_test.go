@@ -2,7 +2,6 @@ package tui
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -131,38 +130,6 @@ func TestShareExportErrorPassesOverlay(t *testing.T) {
 	}
 }
 
-// The overwrite prompt is an error of the share dialog. A confirmed export
-// that ends well must not leave it beside the success line.
-func TestShareExportSuccessClearsOverwritePrompt(t *testing.T) {
-	db, q := testutil.NewTestDB(t)
-	path := filepath.Join(t.TempDir(), "share.ics")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m := Model{
-		app:       &app.App{Recurrences: recurrence.NewService(db, q)},
-		calendars: map[int64]CalendarInfo{1: {Name: "Personal"}},
-		shareOpen: true,
-	}
-	from := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
-	req := ShareExportRequestedMsg{From: from, To: from.AddDate(0, 0, 1), Path: path, Calendars: "All"}
-	updated, _ := m.Update(req)
-	m = updated.(Model)
-	if m.err == nil {
-		t.Fatal("no overwrite prompt for an existing file")
-	}
-	updated, cmd := m.Update(req)
-	m = updated.(Model)
-	if cmd == nil {
-		t.Fatal("the confirmed export returned no command")
-	}
-	updated, _ = m.Update(cmd())
-	m = updated.(Model)
-	if m.err != nil {
-		t.Fatalf("err = %v after a good export, want nil", m.err)
-	}
-}
-
 // The success line names the file, not the full path. A long path in the
 // status line pushes the undo toast out of the footer.
 func TestShareExportSuccessNamesFile(t *testing.T) {
@@ -185,6 +152,9 @@ func TestShareExportSuccessClearsEarlierExportError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "share.ics")
 	updated, _ := m.Update(ShareExportDoneMsg{Err: errors.New("disk full"), Path: path})
 	m = updated.(Model)
+	if m.err == nil {
+		t.Fatal("the failed export shows no error")
+	}
 	from := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
 	updated, cmd := m.Update(ShareExportRequestedMsg{From: from, To: from.AddDate(0, 0, 1), Path: path, Calendars: "All"})
 	m = updated.(Model)

@@ -23,15 +23,29 @@ func (m CalendarDialogModel) SetSize(w, h int) CalendarDialogModel {
 	return m
 }
 
+// statusLines returns the height of the status text above the buttons.
+func (m CalendarDialogModel) statusLines() int {
+	if m.testStatus == "" {
+		return 0
+	}
+	return lipgloss.Height(m.testStatus)
+}
+
+// statusView renders the status text and cuts each line to the width.
+func (m CalendarDialogModel) statusView(w int) string {
+	lines := strings.Split(m.testStatus, "\n")
+	for i, line := range lines {
+		lines[i] = truncateTo(line, w)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (m CalendarDialogModel) formViewportHeight() int {
 	const chromeLines = 2 + // top + bottom border
 		1 + // top padding (PaddingY)
 		2 + // dialog title + blank line
 		2 // blank line + help footer
-	extra := 0
-	if m.testStatus != "" {
-		extra = 1
-	}
+	extra := m.statusLines()
 	actionLines := 1 + max(lipgloss.Height(m.form.ButtonRowView()), 1) // separator + buttons
 	return max(m.dialog.height-chromeLines-actionLines-extra, 1)
 }
@@ -89,10 +103,7 @@ func (m CalendarDialogModel) SetInspectorSize(w, h int) CalendarDialogModel {
 		*m.contentWidth = w
 	}
 	bodyLines := strings.Split(m.form.BodyView(), "\n")
-	statusLines := 0
-	if m.testStatus != "" {
-		statusLines = 1
-	}
+	statusLines := m.statusLines()
 	buttonLines := max(lipgloss.Height(m.form.ButtonRowView()), 1)
 	bodyHeight := max(h-2-statusLines-1-buttonLines, 1)
 	m.body.SetWidth(w)
@@ -114,7 +125,7 @@ func (m CalendarDialogModel) InspectorView(w, h int) string {
 	}
 	parts := []string{lipgloss.NewStyle().Bold(true).Render(truncateTo(m.dialog.title, w)), m.body.View()}
 	if m.testStatus != "" {
-		parts = append(parts, truncateTo(m.testStatus, w))
+		parts = append(parts, m.statusView(w))
 	}
 	parts = append(parts, m.actionsSeparator(w), m.form.ButtonRowView())
 	return padLines(strings.Split(strings.Join(parts, "\n"), "\n"), w, h)
@@ -184,7 +195,7 @@ func (m CalendarDialogModel) View() string {
 	cw := m.dialog.ContentWidth()
 	parts := []string{m.body.View()}
 	if m.testStatus != "" {
-		parts = append(parts, truncateTo(m.testStatus, cw))
+		parts = append(parts, m.statusView(cw))
 	}
 	parts = append(parts, m.actionsSeparator(cw), m.form.ButtonRowView())
 	body := strings.Join(parts, "\n")

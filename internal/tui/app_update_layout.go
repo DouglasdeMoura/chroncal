@@ -71,6 +71,7 @@ func (m Model) handleWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	m.accountOAuthConfig = m.accountOAuthConfig.SetSize(m.width, m.height)
 	m.accountCredentials = m.accountCredentials.SetSize(m.width, m.height)
 	m.form = m.form.SetSize(m.width, m.height)
+	m.shareDialog = m.shareDialog.SetSize(m.width, m.height)
 	m.palette = m.palette.SetSize(m.width, m.height)
 	m.helpDialog = m.helpDialog.SetSize(m.width, m.height)
 	m.oauthFlow = m.oauthFlow.SetSize(m.width, m.height)

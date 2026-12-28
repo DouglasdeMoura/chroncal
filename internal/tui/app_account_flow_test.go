@@ -16,6 +16,13 @@ func openCalendarManagerForTest(m *Model, params CalendarDialogParams) {
 	m.calendarManagerOpen = true
 }
 
+// openAddAccountForTest opens the manager on the Add Account form.
+func openAddAccountForTest(m *Model) {
+	m.calendarManager = NewCalendarManagerModel(nil, nil, newThemedHelp(m.theme)).
+		SetSize(m.width, m.height).OpenAccountConnection()
+	m.calendarManagerOpen = true
+}
+
 func accountManagerOpen(m Model) bool {
 	_, ok := m.calendarManager.AccountSettings()
 	return m.calendarManagerOpen && ok
@@ -24,8 +31,7 @@ func accountManagerOpen(m Model) bool {
 func TestAppCalendarDiscoveryOpensPickerInsideCalendarDialog(t *testing.T) {
 	m := NewModel(nil, "")
 	m.width, m.height = 120, 40
-	openCalendarManagerForTest(&m, CalendarDialogParams{})
-	m.calendarManagerOpen = true
+	openAddAccountForTest(&m)
 	m.syncing = true
 
 	updated, _ := m.Update(accountDiscoveryReadyMsg{discovery: pickerDiscovery()})
@@ -39,8 +45,7 @@ func TestAppCalendarDiscoveryOpensPickerInsideCalendarDialog(t *testing.T) {
 func TestAppNewAccountDiscoveryImportsAllUsableCalendarsImmediately(t *testing.T) {
 	m := NewModel(nil, "")
 	m.width, m.height = 120, 40
-	openCalendarManagerForTest(&m, CalendarDialogParams{})
-	m.calendarManagerOpen = true
+	openAddAccountForTest(&m)
 	m.syncing = true
 
 	updated, cmd := m.Update(accountDiscoveryReadyMsg{
@@ -144,6 +149,8 @@ func TestAppCalendarDiscoveryCancelSchedulesTemporaryAccountCleanup(t *testing.T
 
 func TestAppOAuthCalendarDiscoveryCancelReturnsToConnectionStep(t *testing.T) {
 	m := NewModel(nil, "")
+	openAddAccountForTest(&m)
+	m.calendarManagerOpen = false // the sign-in window hides the form
 	m.oauthFlowOpen = true
 	m.oauthFlow.state = OAuthFlowWaiting
 	m.oauthPurpose.calendarDiscovery = true
@@ -853,8 +860,7 @@ func TestAppRemovingEveryAccountCalendarAlsoRemovesAccount(t *testing.T) {
 func TestAppNewAccountWithOnlyLinkedCalendarsOpensThePicker(t *testing.T) {
 	m := NewModel(nil, "")
 	m.width, m.height = 120, 40
-	openCalendarManagerForTest(&m, CalendarDialogParams{})
-	m.calendarManagerOpen = true
+	openAddAccountForTest(&m)
 	m.syncing = true
 
 	discovery := pickerDiscovery()

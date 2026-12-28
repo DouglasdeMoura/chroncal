@@ -5,7 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/douglasdemoura/chroncal/internal/sharefreebusy"
 )
@@ -45,9 +48,14 @@ const (
 	sharePathIdx
 )
 
+// shareDialogWidth is the largest width of the share dialog.
+const shareDialogWidth = 72
+
 // ShareDialogModel shows local share fields.
 type ShareDialogModel struct {
-	form Form
+	dialog Dialog
+	help   help.Model
+	form   Form
 	// note shows the range limit under the range fields. It is empty
 	// while the range fits the limit.
 	note *StaticField
@@ -60,29 +68,62 @@ func NewShareDialogModel(theme Theme) ShareDialogModel {
 	from := time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local)
 	to := time.Date(now.Year(), now.Month(), now.Day(), 17, 0, 0, 0, time.Local)
 
-	fromField := NewTextField("From (RFC3339)")
+	fromField := NewTextField("2026-04-01T09:00:00Z")
 	fromField.SetValue(from.Format(time.RFC3339))
-	toField := NewTextField("To (RFC3339)")
+	toField := NewTextField("2026-04-01T17:00:00Z")
 	toField.SetValue(to.Format(time.RFC3339))
-	calField := NewTextField("Calendars (All or name, name)")
+	calField := NewTextField("All, or names with commas between them")
 	calField.SetValue("All")
 	calField.SetCharLimit(0)
-	pathField := NewTextField("File path (.ics)")
+	pathField := NewTextField("availability.ics")
 	pathField.SetCharLimit(0)
-	workField := NewCheckboxField("Work hours", true)
+	workField := NewCheckboxField("", true)
+	workField.SetContent("Only work hours, 09:00 to 17:00")
+	fromField.SetValidate(func(v string) string {
+		if parseShareTime(v).IsZero() {
+			return shareTimeError
+		}
+		return ""
+	})
+	toField.SetValidate(func(v string) string {
+		to := parseShareTime(v)
+		if to.IsZero() {
+			return shareTimeError
+		}
+		if !to.After(parseShareTime(fromField.Value())) {
+			return "To must be after From"
+		}
+		return ""
+	})
+	pathField.SetValidate(sharePathError)
 	styles := DefaultFormStyles()
+	styles.LabelLayout = LabelInline
+	styles.ShowFocusMarker = true
 	note := NewStaticField("", func(s string) string { return styles.Note.Render(s) })
 
-	form := NewForm("Export", styles, FormItem{Field: fromField}, FormItem{Field: toField}, FormItem{Field: note}, FormItem{Field: workField}, FormItem{Field: calField}, FormItem{Field: pathField})
-	form.SetActionButton("Cancel", Button, func() tea.Msg { return ShareDialogClosedMsg{} })
+	form := NewForm("Export", styles,
+		FormItem{Label: "From", Field: fromField},
+		FormItem{Label: "To", Field: toField},
+		FormItem{Field: note},
+		FormItem{Field: workField, AlignToFieldColumn: true},
+		FormItem{Label: "Calendars", Field: calField},
+		FormItem{Label: "Save to", Field: pathField})
+	form.OnCancel(func(*Form) tea.Cmd {
+		return func() tea.Msg { return ShareDialogClosedMsg{} }
+	})
 	form.OnSubmit(func(f *Form) tea.Cmd {
 		return func() tea.Msg {
 			return ShareExportRequestedMsg{From: parseShareTime(stringFieldAt(f, shareFromIdx)), To: parseShareTime(stringFieldAt(f, shareToIdx)), WorkHours: boolFieldAt(f, shareWorkIdx), Calendars: strings.TrimSpace(stringFieldAt(f, shareCalIdx)), Path: strings.TrimSpace(stringFieldAt(f, sharePathIdx))}
 		}
 	})
-	m := ShareDialogModel{form: form, note: note}
+	m := ShareDialogModel{
+		dialog: NewDialog("Share Availability", DefaultDialogStyles()),
+		form:   form,
+		note:   note,
+		help:   newThemedHelp(theme),
+	}
 	m.refreshNote()
-	return m
+	return m.SetSize(shareDialogWidth, 0)
 }
 
 // refreshNote sets the range note from the From and To fields. The export
@@ -113,17 +154,35 @@ func shareRangeNote(from, to time.Time) string {
 		sharefreebusy.MaxRangeDays, start.Format(layout), end.Format(layout))
 }
 
+// SetSize fits the dialog to a terminal of w columns.
 func (m ShareDialogModel) SetSize(w, h int) ShareDialogModel {
+	w = min(w, shareDialogWidth)
+	m.dialog = m.dialog.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	m.dialog.SetWidth(w)
+	m.form.SetWidth(m.dialog.ContentWidth())
 	return m
 }
 
-// BoxSize returns the overlay box. The height holds the range note row,
-// so the button row stays inside the box.
+// BoxSize returns the overlay box. The height follows the content, so the
+// range note or an error row never pushes the button row out of the box.
 func (m ShareDialogModel) BoxSize() (int, int) {
-	return 72, 15
+	return lipgloss.Size(m.View())
+}
+
+// WithFieldError shows text under one field and moves the focus to it. The
+// host uses it for the checks that need more than the form values.
+func (m ShareDialogModel) WithFieldError(field int, text string) (ShareDialogModel, tea.Cmd) {
+	var cmd tea.Cmd
+	m.form.SetError(field, text)
+	m.form, cmd = m.form.focusIndex(field)
+	return m, cmd
 }
 
 func (m ShareDialogModel) Update(msg tea.Msg) (ShareDialogModel, tea.Cmd) {
+	if press, ok := msg.(tea.KeyPressMsg); ok &&
+		key.Matches(press, key.NewBinding(key.WithKeys("esc"))) {
+		return m, func() tea.Msg { return ShareDialogClosedMsg{} }
+	}
 	var cmd tea.Cmd
 	m.form, cmd = m.form.Update(msg)
 	m.refreshNote()
@@ -131,7 +190,13 @@ func (m ShareDialogModel) Update(msg tea.Msg) (ShareDialogModel, tea.Cmd) {
 }
 
 func (m ShareDialogModel) View() string {
-	return "Share Availability\n\n" + m.form.View()
+	m.dialog.SetHelpFooter(m.help, []key.Binding{
+		key.NewBinding(key.WithKeys("tab", "up", "down"), key.WithHelp("tab/↑↓", "navigate fields")),
+		key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "toggle")),
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "confirm")),
+		key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+	})
+	return m.dialog.Box(m.form.View())
 }
 
 // stringFieldAt returns the text of a text field by index.
@@ -166,19 +231,17 @@ func parseShareTime(field string) time.Time {
 	return t
 }
 
-// ValidateShareExport checks From To and Path.
-// It returns the first error text. Empty means valid.
-func ValidateShareExport(from, to time.Time, path string) string {
-	if from.IsZero() || to.IsZero() {
-		return "Enter From and To as RFC3339 times"
-	}
-	if !to.After(from) {
-		return "To must be after From"
-	}
-	if strings.TrimSpace(path) == "" {
+// shareTimeError is the error of a From or a To that does not parse.
+const shareTimeError = "Enter a time such as 2026-04-22T09:00:00Z"
+
+// sharePathError checks the form of the file path. It returns the error
+// text, or empty for a valid path. The host checks the file system.
+func sharePathError(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
 		return "Enter a file path"
 	}
-	if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(path)), ".ics") {
+	if !strings.HasSuffix(strings.ToLower(path), ".ics") {
 		return "File path must end with .ics"
 	}
 	return ""

@@ -169,9 +169,19 @@ func (m Model) handleEventEditLoaded(msg eventEditLoadedMsg) (tea.Model, tea.Cmd
 		m.err = msg.err
 		return m, nil
 	}
+	if !m.resultMayOpen(overlayDialog, overlayViewDialog) {
+		m.statusToken++
+		m.syncStatus = "Event form not opened · close this dialog and edit the event again"
+		return m, m.expireStatusAfter(8*time.Second, m.statusToken)
+	}
 	// An edit keeps the calendar of the event unless the user picks another
 	// one, so the form always lists that calendar and needs no fallback.
 	form, cmd := NewEventFormModelForEditInstance(msg.event, msg.instanceTime, eventEditFormCalendars(m.calendars, msg.event.CalendarID), m.theme)
+	if m.eventDraft != nil && m.eventDraft.editsSame(form) {
+		// The user gets the edits of the refused save back.
+		form = *m.eventDraft
+		m.eventDraft = nil
+	}
 	m.dialogOpen = false
 	if m.viewDialogOpen {
 		m.viewReturnEvent = msg.event
@@ -213,6 +223,9 @@ func (m Model) handleEventViewLoaded(msg eventViewLoadedMsg) (tea.Model, tea.Cmd
 		m.err = msg.err
 		return m, nil
 	}
+	if !m.resultMayOpen(overlayDialog, overlayViewDialog) {
+		return m, nil
+	}
 	cal := m.calendars[msg.event.CalendarID]
 	m.viewDialog = NewEventViewDialogModel(msg.event, cal, m.theme).
 		SetSize(m.width, m.height)
@@ -246,6 +259,7 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 	// reliably — see event_form.go:EventFormSaveMsg for the rationale.
 	editID := m.form.editID
 	fromCalendarID, uid := m.form.editCalendarID, m.form.editUID
+	savedForm := m.form
 	m.formOpen = false
 	attendees := msg.Attendees
 	alarms := msg.Alarms
@@ -274,7 +288,7 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 		return m.armChoice(
 			pendingAction{
 				kind:   pendingActionEditScope,
-				target: pendingTarget{save: msg, scopeOffset: offset},
+				target: pendingTarget{save: msg, scopeOffset: offset, form: &savedForm},
 			},
 			prompt,
 		), nil
@@ -305,7 +319,7 @@ func (m Model) handleEventFormSave(msg EventFormSaveMsg) (tea.Model, tea.Cmd) {
 				Categories:     msg.Categories,
 				Attachments:    msg.changedAttachments(),
 			}, attendees, alarms)
-			return eventUpdatedMsg{calendarID: calID, fromCalendarID: fromCalendarID, uid: uid, err: err}
+			return eventUpdatedMsg{calendarID: calID, fromCalendarID: fromCalendarID, uid: uid, form: &savedForm, err: err}
 		}
 	}
 	calID := msg.CalendarID
@@ -410,7 +424,21 @@ func (m Model) handleEventCreated(msg eventCreatedMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleEventUpdated(msg eventUpdatedMsg) (tea.Model, tea.Cmd) {
+	if event.IsMoveRefusal(msg.err) && !m.resultMayRestore() {
+		// The user can type in a new event form now. The error must not go to
+		// that form, so the next edit of the event opens the refused one.
+		if msg.form != nil {
+			draft := msg.form.withCalendarError(msg.err.Error())
+			m.eventDraft = &draft
+		}
+		m.err = fmt.Errorf("event not saved: %w. Edit the event again to see your changes", msg.err)
+		m.viewReturnEvent = event.Event{}
+		return m, nil
+	}
 	if event.IsMoveRefusal(msg.err) {
+		if msg.form != nil {
+			m.form = msg.form.SetWeekStart(m.weekStart).SetSize(m.width, m.height)
+		}
 		return m.reopenFormWithError(msg.err), nil
 	}
 	if msg.err != nil {

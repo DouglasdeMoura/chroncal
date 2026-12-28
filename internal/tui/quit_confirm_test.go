@@ -163,7 +163,7 @@ var pendingFieldsOutsideDialog = map[string]bool{
 	"pendingAccountManagementID": true, // account management routing; the manager drains it
 	"pendingDiscoveryAccountID":  true, // OAuth discovery target; the flow drains it
 	"pendingDiscoveryCreated":    true, // OAuth discovery result; the flow drains it
-	"pendingSyncCalendar":        true, // queued sync; syncFinishedMsg drains it
+	"pendingAccountSync":         true, // queued account sync; endSync asks for it
 }
 
 // TestClearPendingZerosWholeStruct fills every pendingAction field, calls
@@ -185,6 +185,7 @@ func TestClearPendingZerosWholeStruct(t *testing.T) {
 				defaultCands: []accountDefaultCandidate{{id: 9, name: "Home"}},
 				entries:      []trash.Entry{{Kind: trash.KindEvent}},
 				move:         &calendarMoveState{sourceID: 1},
+				share:        shareExport{ids: []int64{1}},
 			},
 		},
 	}
