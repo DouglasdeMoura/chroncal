@@ -182,30 +182,25 @@ func InWindow(t, from, to time.Time) bool {
 	return !t.Before(from) && t.Before(to)
 }
 
-// OverlapsWindow reports whether the half-open interval [start, end) intersects
-// [from, to). This matches the SQL range predicate (start_time < to AND
-// end_time > from) used for non-recurring events. A multi-day instance or
-// override that spans into the window is then not dropped just because its
-// start precedes it. Regular RRULE instances are filtered by this same overlap
-// in ExpandEvent/ExpandTodo. Generation starts from from-duration so a
-// occurrence that spans the window edge is produced before it is kept.
+// OverlapsWindow reports whether the half-open interval [start, end) is in
+// [from, to). A multi-day instance or override that spans into the window is
+// then not dropped just because its start precedes it. Regular RRULE
+// instances are filtered by this same overlap in ExpandEvent/ExpandTodo.
+// Generation starts from from-duration so a occurrence that spans the window
+// edge is produced before it is kept.
 //
-// A zero end (for example an override persisted with a blank end_time) is
-// treated as instantaneous and matched by its start alone. The occurrence is
-// then not dropped in silence together with the master slot it replaces.
+// A start in the window is always a match. An instant (end equal to start)
+// at from is then in the window. An override with a zero end, for example a
+// row with a blank end_time, also matches by its start alone. Event.Overlaps
+// uses the same rule for the events that do not repeat.
 func OverlapsWindow(start, end, from, to time.Time) bool {
-	if end.IsZero() {
-		return InWindow(start, from, to)
-	}
-	return start.Before(to) && end.After(from)
+	return start.Before(to) && (end.After(from) || !start.Before(from))
 }
 
 // KeepOccurrence reports whether an expanded occurrence at occ with instance
-// duration dur belongs in the half-open window [from, to). Its [occ, occ+dur)
-// interval overlaps the window. For a zero-duration occurrence whose open
-// end boundary OverlapsWindow would reject, occ itself falls inside it.
+// duration dur belongs in the half-open window [from, to).
 func KeepOccurrence(occ time.Time, dur time.Duration, from, to time.Time) bool {
-	return OverlapsWindow(occ, occ.Add(dur), from, to) || InWindow(occ, from, to)
+	return OverlapsWindow(occ, occ.Add(dur), from, to)
 }
 
 // Checker tests whether a RECURRENCE-ID names a genuine occurrence of its

@@ -73,12 +73,19 @@ func (e Event) LocalEnd() time.Time {
 }
 
 // Overlaps reports whether the event overlaps the half-open window
-// [from, to). The test is the same as the SQL range filter: end_time > from
-// and start_time < to. An all-day event uses the date-only window of
-// timeutil.WindowFor. A zero bound is open.
+// [from, to). An event that ends at from is outside the window. An event
+// with no length is the exception: it starts at from, so it is inside. An
+// all-day event uses the date-only window of timeutil.WindowFor. A zero
+// bound is open.
+//
+// The SQL range filter is wider: end_time >= from and start_time < to. Each
+// caller of a range query keeps its rows with Overlaps.
 func (e Event) Overlaps(from, to time.Time) bool {
 	from, to = timeutil.WindowFor(e.AllDay, from, to)
-	return (from.IsZero() || e.EndTime.After(from)) && (to.IsZero() || e.StartTime.Before(to))
+	if !to.IsZero() && !e.StartTime.Before(to) {
+		return false
+	}
+	return from.IsZero() || e.EndTime.After(from) || !e.StartTime.Before(from)
 }
 
 func (e Event) IsRecurrenceOverride() bool {

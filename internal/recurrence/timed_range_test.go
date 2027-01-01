@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/douglasdemoura/chroncal/internal/event"
 	"github.com/douglasdemoura/chroncal/internal/journal"
 	"github.com/douglasdemoura/chroncal/internal/testutil"
+	"github.com/douglasdemoura/chroncal/internal/timeutil"
 	"github.com/douglasdemoura/chroncal/internal/todo"
 )
 
@@ -70,4 +72,53 @@ func summaries[T any](items []T, summary func(T) string) []string {
 		out = append(out, summary(it))
 	}
 	return out
+}
+
+// TestZeroLengthEvent_AtTheWindowStart checks that an event with no length
+// is on the local day that it starts, also at midnight. An import of a
+// VEVENT with no DTEND stores such an event. An event that ends at midnight
+// must stay off the next day.
+func TestZeroLengthEvent_AtTheWindowStart(t *testing.T) {
+	testutil.ForEachLocalZone(t, func(t *testing.T) {
+		db, q := testutil.NewTestDB(t)
+		ctx := context.Background()
+		svc := NewService(db, q)
+		events := event.NewService(db, q)
+
+		at := func(d, h int) time.Time {
+			return timeutil.InZone(time.Date(2026, 4, d, h, 0, 0, 0, time.UTC), time.Local)
+		}
+		for title, span := range map[string][2]time.Time{
+			"midnight": {at(22, 0), at(22, 0)},
+			"noon":     {at(22, 12), at(22, 12)},
+			"evening":  {at(21, 22), at(22, 0)},
+			"next":     {at(23, 0), at(23, 0)},
+		} {
+			if _, err := events.Create(ctx, event.CreateParams{
+				CalendarID: 1, Title: title, StartTime: span[0], EndTime: span[1],
+			}); err != nil {
+				t.Fatalf("create %s: %v", title, err)
+			}
+		}
+		want := []string{"midnight", "noon"}
+		from, to := localDays(day(4, 22), day(4, 22))
+
+		listed, err := svc.ListFilteredEvents(ctx, EventListParams{From: from, To: to})
+		if err != nil {
+			t.Fatalf("ListFilteredEvents: %v", err)
+		}
+		assertSameSet(t, "ListFilteredEvents", titles(listed), want)
+
+		expanded, err := svc.ListExpandedEvents(ctx, from, to)
+		if err != nil {
+			t.Fatalf("ListExpandedEvents: %v", err)
+		}
+		assertSameSet(t, "ListExpandedEvents", summaries(expanded, func(e ExpandedEvent) string { return e.Title }), want)
+
+		byDate, err := events.ListByDateRange(ctx, from, to)
+		if err != nil {
+			t.Fatalf("ListByDateRange: %v", err)
+		}
+		assertSameSet(t, "ListByDateRange", titles(byDate), want)
+	})
 }
