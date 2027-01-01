@@ -1056,7 +1056,7 @@ func updateInstanceTx(ctx context.Context, qtx *storage.Queries, calendarID int6
 // caller then writes its own attendees and alarms.
 func reviveOverrideTx(ctx context.Context, qtx *storage.Queries, master storage.Event, row storage.Event) error {
 	m := FromStorage(master)
-	if !recurset.NewChecker(m.RecurrenceRule, m.Timezone, m.StartTime, m.ParseRDates()).OccursAt(row.RecurrenceID) {
+	if !recurset.NewChecker(m.RecurrenceRule, m.SeriesTimezone(), m.StartTime, m.ParseRDates()).OccursAt(row.RecurrenceID) {
 		return ErrOccurrenceOutsideSeries
 	}
 	if err := qtx.RestoreEvent(ctx, row.ID); err != nil {

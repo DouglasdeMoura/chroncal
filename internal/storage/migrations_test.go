@@ -1277,3 +1277,76 @@ func TestMigration068UpDown(t *testing.T) {
 		t.Fatalf("re-up: %v", err)
 	}
 }
+
+// TestMigration069AllDaySlots checks that an edit and a delete of an all-day
+// occurrence keep their occurrence. The edit is in a different calendar than
+// its series. The recurrence IDs of the cases are the ones that a build
+// before migration 069 stored.
+func TestMigration069AllDaySlots(t *testing.T) {
+	conn, _, err := Open(t.TempDir() + "/mig.db")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer conn.Close()
+
+	ctx := context.Background()
+	mustExec, _ := migHelpers(t, ctx, conn)
+	provider := migProvider(t, conn)
+	if _, err := provider.DownTo(ctx, 68); err != nil {
+		t.Fatalf("down to 68: %v", err)
+	}
+
+	const thursdays, berlin, newYork = "FREQ=WEEKLY;BYDAY=TH", "Europe/Berlin", "America/New_York"
+	cases := []struct {
+		name, rule, tz string
+		allDay         int
+		id, want       string
+	}{
+		{"east after DST", thursdays, berlin, 1, "2026-04-08T23:00:00Z", "2026-04-09T00:00:00Z"},
+		{"west after DST", "FREQ=WEEKLY", newYork, 1, "2026-04-08T23:00:00Z", "2026-04-09T00:00:00Z"},
+		{"west BYDAY", thursdays, newYork, 1, "2026-01-23T00:00:00Z", "2026-01-22T00:00:00Z"},
+		{"west BYDAY after DST", thursdays, newYork, 1, "2026-04-09T23:00:00Z", "2026-04-09T00:00:00Z"},
+		{"correct", thursdays, berlin, 1, "2026-01-22T00:00:00Z", "2026-01-22T00:00:00Z"},
+		{"after UNTIL", "FREQ=DAILY;UNTIL=20260401", berlin, 1, "2026-04-08T23:00:00Z", "2026-04-08T23:00:00Z"},
+		{"timed", "FREQ=DAILY", berlin, 0, "2026-04-08T23:00:00Z", "2026-04-08T23:00:00Z"},
+	}
+	const imported = "2026-01-29"
+	mustExec(`INSERT INTO calendars (id, name) VALUES (69, 'other')`)
+	for _, c := range cases {
+		// The list holds the EXDATE of the delete and an imported one.
+		mustExec(`INSERT INTO events (uid, calendar_id, title, start_time, end_time, all_day, recurrence_rule, timezone, exdates)
+			VALUES (?, 1, 'master', '2026-01-15T00:00:00Z', '2026-01-16T00:00:00Z', ?, ?, ?, ?)`,
+			c.name, c.allDay, c.rule, c.tz, c.id[:10]+","+imported)
+		mustExec(`INSERT INTO event_exdate_deletes (calendar_id, uid, recurrence_id, hidden_ids, owns_exdate, delete_seq)
+			VALUES (1, ?, ?, '1:', 1, 1)`, c.name, c.id)
+		mustExec(`INSERT INTO sync_resources (calendar_id, uid, owner_type) VALUES (1, ?, 'event')`, c.name)
+		mustExec(`INSERT INTO events (uid, calendar_id, title, start_time, end_time, all_day, timezone, recurrence_id)
+			VALUES (?, 69, 'edit', '2026-04-09T00:00:00Z', '2026-04-10T00:00:00Z', ?, ?, ?)`, c.name, c.allDay, c.tz, c.id)
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	for _, c := range cases {
+		var edit, log, exdates string
+		var dirty bool
+		if err := conn.QueryRowContext(ctx, `
+			SELECT o.recurrence_id, l.recurrence_id, m.exdates, r.dirty
+			FROM events m
+			JOIN events o ON o.uid = m.uid AND o.title = 'edit'
+			JOIN event_exdate_deletes l ON l.uid = m.uid
+			JOIN sync_resources r ON r.uid = m.uid
+			WHERE m.uid = ? AND m.title = 'master'`, c.name).Scan(&edit, &log, &exdates, &dirty); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if edit != c.want || log != c.want {
+			t.Errorf("%s: edit at %s and delete at %s, want %s", c.name, edit, log, c.want)
+		}
+		if !strings.Contains(exdates, c.want[:10]) || !strings.Contains(exdates, imported) || strings.Count(exdates, ",") != 1 {
+			t.Errorf("%s: exdates = %s, want %s and %s", c.name, exdates, c.want[:10], imported)
+		}
+		if moved := c.id != c.want; dirty != moved {
+			t.Errorf("%s: dirty = %v, want %v", c.name, dirty, moved)
+		}
+	}
+}

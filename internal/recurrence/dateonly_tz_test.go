@@ -209,3 +209,37 @@ func titles(events []event.Event) []string {
 	}
 	return out
 }
+
+// TestAllDaySeries_KeepsItsDatesInAZone checks that the timezone of an
+// all-day series does not move its occurrences. The event form of the TUI
+// stores the local zone on each event. The dates must be the same on both
+// sides of a DST change, and an EXDATE must match its occurrence.
+func TestAllDaySeries_KeepsItsDatesInAZone(t *testing.T) {
+	for _, tz := range []string{"", "America/New_York", "Europe/Berlin", "Asia/Tokyo"} {
+		t.Run(tz, func(t *testing.T) {
+			dates := func(times []time.Time) []string {
+				out := make([]string, 0, len(times))
+				for _, v := range times {
+					out = append(out, v.UTC().Format(time.RFC3339))
+				}
+				return out
+			}
+			from, to := day(3, 19), day(4, 10)
+			want := []string{
+				"2026-03-19T00:00:00Z", "2026-03-26T00:00:00Z",
+				"2026-04-02T00:00:00Z",
+			}
+			const rule, exdate = "FREQ=WEEKLY;BYDAY=TH", "2026-04-09"
+
+			evt := event.Event{
+				AllDay: true, Timezone: tz, RecurrenceRule: rule, ExDates: exdate,
+				StartTime: day(1, 15), EndTime: day(1, 16),
+			}
+			got := make([]time.Time, 0, len(want))
+			for _, o := range ExpandEvent(evt, from, to) {
+				got = append(got, o.InstanceTime)
+			}
+			assertSameSet(t, "event", dates(got), want)
+		})
+	}
+}

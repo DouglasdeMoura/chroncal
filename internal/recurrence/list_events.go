@@ -123,7 +123,7 @@ func (s *Service) overrideOwners(ctx context.Context, masters, rows []storage.Ev
 // expansion, with the EXDATEs applied. The occurrence test of an override
 // ignores the EXDATEs and uses recurset.NewChecker instead.
 func newEventRRuleSet(evt event.Event) (recurset.Set, bool) {
-	return recurset.New(evt.RecurrenceRule, evt.Timezone, evt.StartTime,
+	return recurset.New(evt.RecurrenceRule, evt.SeriesTimezone(), evt.StartTime,
 		evt.EndTime.Sub(evt.StartTime), evt.ParseExDates(), evt.ParseRDates())
 }
 
@@ -135,7 +135,7 @@ func newEventOccChecker(evt event.Event) recurset.Checker {
 	if cancelledRecurringMaster(evt.RecurrenceRule, evt.Status) {
 		return recurset.Checker{}
 	}
-	return recurset.NewChecker(evt.RecurrenceRule, evt.Timezone, evt.StartTime, evt.ParseRDates())
+	return recurset.NewChecker(evt.RecurrenceRule, evt.SeriesTimezone(), evt.StartTime, evt.ParseRDates())
 }
 
 // singleEventInstance returns evt as a lone occurrence when it is non-recurring
