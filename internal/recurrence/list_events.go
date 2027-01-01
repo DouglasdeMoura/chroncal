@@ -206,7 +206,7 @@ func (s *Service) ListExpandedEvents(ctx context.Context, from, to time.Time, op
 	qFrom, qTo := timeutil.CoverWindow(from, to)
 	rangeRows, err := s.q.ListEventsByDateRange(ctx, storage.ListEventsByDateRangeParams{
 		StartTime: qTo.UTC().Format(time.RFC3339),   // start_time < to
-		EndTime:   qFrom.UTC().Format(time.RFC3339), // end_time > from
+		EndTime:   qFrom.UTC().Format(time.RFC3339), // end_time >= from
 	})
 	if err != nil {
 		return nil, err
@@ -416,7 +416,7 @@ func (s *Service) ListExpandedByDateRange(ctx context.Context, from, to time.Tim
 	qFrom, qTo := timeutil.CoverWindow(from, to)
 	rangeRows, err := s.q.ListEventsByDateRange(ctx, storage.ListEventsByDateRangeParams{
 		StartTime: qTo.UTC().Format(time.RFC3339),   // start_time < to
-		EndTime:   qFrom.UTC().Format(time.RFC3339), // end_time > from
+		EndTime:   qFrom.UTC().Format(time.RFC3339), // end_time >= from
 	})
 	if err != nil {
 		return nil, err

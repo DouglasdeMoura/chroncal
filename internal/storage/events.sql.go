@@ -995,7 +995,7 @@ func (q *Queries) ListEventRowStatesByIDs(ctx context.Context, ids []int64) ([]L
 
 const listEventsByDateRange = `-- name: ListEventsByDateRange :many
 SELECT id, uid, calendar_id, title, description, location, start_time, end_time, all_day, recurrence_rule, timezone, status, transp, sequence, priority, class, url, exdates, rdates, recurrence_id, geo, created_at, updated_at, duration, dtstamp, conference_uri, deleted_at, delete_token, edit_unowned, meeting_note, event_type FROM events
-WHERE start_time < ? AND end_time > ? AND deleted_at IS NULL
+WHERE start_time < ? AND end_time >= ? AND deleted_at IS NULL
 ORDER BY start_time
 `
 

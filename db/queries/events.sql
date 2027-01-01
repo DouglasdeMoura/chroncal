@@ -1,6 +1,6 @@
 -- name: ListEventsByDateRange :many
 SELECT * FROM events
-WHERE start_time < ? AND end_time > ? AND deleted_at IS NULL
+WHERE start_time < ? AND end_time >= ? AND deleted_at IS NULL
 ORDER BY start_time;
 
 -- name: GetEvent :one
