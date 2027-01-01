@@ -81,6 +81,16 @@ func (e Event) Overlaps(from, to time.Time) bool {
 	return (from.IsZero() || e.EndTime.After(from)) && (to.IsZero() || e.StartTime.Before(to))
 }
 
+// SeriesTimezone returns the time zone of the series expansion. An all-day
+// event is a floating date, so it has no zone. A zone moves midnight UTC to
+// a different local date, and each occurrence then gets the wrong day.
+func (e Event) SeriesTimezone() string {
+	if e.AllDay {
+		return ""
+	}
+	return e.Timezone
+}
+
 func (e Event) IsRecurrenceOverride() bool {
 	return e.RecurrenceID != ""
 }
