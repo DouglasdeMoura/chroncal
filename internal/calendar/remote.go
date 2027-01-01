@@ -399,6 +399,13 @@ func markLinkedItemsDirty(ctx context.Context, qtx *storage.Queries, calendarID 
 	return nil
 }
 
+// ResetRemoteState clears the remote sync state of one calendar. It is the
+// exported form of clearCalendarRemoteState for the declarative account apply,
+// which moves a calendar to another collection in the same launch.
+func ResetRemoteState(ctx context.Context, q *storage.Queries, calendarID int64, preserveColorDirty bool) error {
+	return clearCalendarRemoteState(ctx, q, calendarID, preserveColorDirty)
+}
+
 func clearCalendarRemoteState(ctx context.Context, q *storage.Queries, calendarID int64, preserveColorDirty bool) error {
 	// The moves from the calendar end first (issue #841). lockRemoteLifecycle
 	// holds the locks of their target calendars. A move into the calendar
@@ -452,6 +459,9 @@ func (s *Service) Disconnect(ctx context.Context, cal Calendar, credStore auth.C
 	cal = lockedCal
 	if cal.AccountID == 0 {
 		return nil
+	}
+	if err := s.refuseDeclared(cal.Name); err != nil {
+		return err
 	}
 
 	account, err := s.q.GetAccount(ctx, cal.AccountID)

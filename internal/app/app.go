@@ -81,6 +81,9 @@ func New(dbPath string) (*App, error) {
 	// A calendar move and a discovery relink respect the [[calendars]]
 	// entries that calendar.Service.Apply binds (issue #809).
 	accountSvc.SetDeclaredGuard(calendarSvc.IsDeclared)
+	// Calendar edits respect the [[accounts]] entries that account.Service.Apply
+	// binds.
+	calendarSvc.SetAccountDeclaredGuard(accountSvc.IsDeclaredCalendar)
 
 	return &App{
 		DB:                           db,

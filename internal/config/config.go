@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -121,6 +122,38 @@ type CalendarConfig struct {
 	Path string `mapstructure:"path"`
 }
 
+// AccountCalendarConfig is one [[accounts.calendars]] entry. It declares one
+// local calendar linked to a remote CalDAV collection of the account. The
+// URL is the collection URL; chroncal does not need to run discovery to link
+// it. Color and Description update the stored calendar when they have a
+// value; an empty field keeps the stored value.
+type AccountCalendarConfig struct {
+	Name        string `mapstructure:"name"`
+	URL         string `mapstructure:"url"`
+	Color       string `mapstructure:"color"`
+	Description string `mapstructure:"description"`
+}
+
+// AccountConfig is one [[accounts]] entry. It declares a CalDAV account, its
+// collection links, and where its credential comes from. The account name is
+// the key. The credential source is a file path, never a secret:
+// password_file and bearer_token_file name files whose first line is the
+// secret, so a tool such as sops-nix can materialize the secret at runtime.
+type AccountConfig struct {
+	Name          string `mapstructure:"name"`
+	Server        string `mapstructure:"server"`
+	Username      string `mapstructure:"username"`
+	Auth          string `mapstructure:"auth"`
+	AllowInsecure bool   `mapstructure:"allow_insecure"`
+	// PasswordFile is the path to a file whose first line is the basic-auth
+	// password. Declarative accounts keep secrets in files only.
+	PasswordFile string `mapstructure:"password_file"`
+	// BearerTokenFile is the path to a file whose first line is the bearer
+	// access token. Only bearer accounts use it.
+	BearerTokenFile string                  `mapstructure:"bearer_token_file"`
+	Calendars       []AccountCalendarConfig `mapstructure:"calendars"`
+}
+
 type Config struct {
 	DB         string           `mapstructure:"db"`
 	ProductID  string           `mapstructure:"product_id"`
@@ -139,6 +172,9 @@ type Config struct {
 	// Calendars is the [[calendars]] array. Only the config file sets it.
 	// initApp applies it to the database on every launch.
 	Calendars []CalendarConfig `mapstructure:"calendars"`
+	// Accounts is the [[accounts]] array. Only the config file sets it.
+	// initApp applies it to the database on every launch.
+	Accounts []AccountConfig `mapstructure:"accounts"`
 }
 
 // DefaultSoftDeletePurgeDays is applied by Load when the purge_days key is
@@ -227,6 +263,9 @@ func Load() (Config, error) {
 	if err := validateCalendars(cfg.Calendars); err != nil {
 		return Config{}, err
 	}
+	if err := validateAccounts(cfg.Accounts, cfg.Calendars); err != nil {
+		return Config{}, err
+	}
 	// Load does not validate the [keys] table. Only the TUI reads it, so a
 	// bad remap must not stop the CLI, sync, or the alarm daemon. The TUI
 	// calls ValidateKeys when it starts (see tui.Run).
@@ -293,6 +332,183 @@ func validateCalendars(entries []CalendarConfig) error {
 		e.Path = resolved
 	}
 	return nil
+}
+
+// validateAccounts checks the [[accounts]] entries and resolves their secret
+// file paths in place. An account name is its key, so a missing or duplicate
+// name stops the load. A basic account needs exactly one of password_file and
+// password_cmd; a bearer account needs bearer_token_file. OAuth2 stays
+// interactive because its refresh token needs a writable credential store.
+func validateAccounts(entries []AccountConfig, localCalendars []CalendarConfig) error {
+	type namedSource struct {
+		name   string
+		source string
+	}
+	calendarNames := make([]namedSource, 0, len(localCalendars))
+	for _, c := range localCalendars {
+		calendarNames = append(calendarNames, namedSource{name: c.Name, source: "calendars"})
+	}
+	findCalendarName := func(name string) (string, bool) {
+		for _, earlier := range calendarNames {
+			if strings.EqualFold(earlier.name, name) {
+				return earlier.source, true
+			}
+		}
+		return "", false
+	}
+	for i := range entries {
+		e := &entries[i]
+		e.Name = strings.TrimSpace(e.Name)
+		if e.Name == "" {
+			return fmt.Errorf("accounts[%d]: name is required", i)
+		}
+		if strings.HasPrefix(e.Name, "__calendar_") {
+			return fmt.Errorf("accounts[%d]: account name uses reserved prefix \"__calendar_\"", i)
+		}
+		for _, earlier := range entries[:i] {
+			if strings.EqualFold(earlier.Name, e.Name) {
+				return fmt.Errorf("accounts[%d]: duplicate name %q", i, e.Name)
+			}
+		}
+		e.Server = strings.TrimSpace(e.Server)
+		serverURL, err := validateAccountServerURL(e.Server, e.AllowInsecure)
+		if err != nil {
+			return fmt.Errorf("accounts[%d] (%s): %w", i, e.Name, err)
+		}
+		e.Server = serverURL
+		e.Username = strings.TrimSpace(e.Username)
+		if e.Username == "" {
+			return fmt.Errorf("accounts[%d] (%s): username is required", i, e.Name)
+		}
+		e.Auth = strings.ToLower(strings.TrimSpace(e.Auth))
+		if e.Auth == "" {
+			e.Auth = "basic"
+		}
+		e.PasswordFile = strings.TrimSpace(e.PasswordFile)
+		e.BearerTokenFile = strings.TrimSpace(e.BearerTokenFile)
+		switch e.Auth {
+		case "basic":
+			if e.PasswordFile == "" {
+				return fmt.Errorf("accounts[%d] (%s): basic auth needs password_file", i, e.Name)
+			}
+			if e.BearerTokenFile != "" {
+				return fmt.Errorf("accounts[%d] (%s): bearer_token_file is only valid with auth = \"bearer\"", i, e.Name)
+			}
+		case "bearer":
+			if e.PasswordFile != "" {
+				return fmt.Errorf("accounts[%d] (%s): password_file is only valid with auth = \"basic\"", i, e.Name)
+			}
+			if e.BearerTokenFile == "" {
+				return fmt.Errorf("accounts[%d] (%s): bearer auth needs bearer_token_file", i, e.Name)
+			}
+		case "oauth2":
+			return fmt.Errorf("accounts[%d] (%s): oauth2 is interactive and cannot be declared in config.toml; use basic or bearer", i, e.Name)
+		default:
+			return fmt.Errorf("accounts[%d] (%s): invalid auth type %q", i, e.Name, e.Auth)
+		}
+		if e.PasswordFile != "" {
+			resolved, err := resolveAccountSecretPath("password_file", e.PasswordFile)
+			if err != nil {
+				return fmt.Errorf("accounts[%d] (%s): %w", i, e.Name, err)
+			}
+			e.PasswordFile = resolved
+		}
+		if e.BearerTokenFile != "" {
+			resolved, err := resolveAccountSecretPath("bearer_token_file", e.BearerTokenFile)
+			if err != nil {
+				return fmt.Errorf("accounts[%d] (%s): %w", i, e.Name, err)
+			}
+			e.BearerTokenFile = resolved
+		}
+		for j := range e.Calendars {
+			c := &e.Calendars[j]
+			c.Name = strings.TrimSpace(c.Name)
+			if c.Name == "" {
+				return fmt.Errorf("accounts[%d] (%s): calendars[%d]: name is required", i, e.Name, j)
+			}
+			if owner, exists := findCalendarName(c.Name); exists {
+				return fmt.Errorf("accounts[%d] (%s): calendars[%d]: duplicate calendar name %q (already declared in %s)", i, e.Name, j, c.Name, owner)
+			}
+			source := fmt.Sprintf("accounts[%d].calendars", i)
+			calendarNames = append(calendarNames, namedSource{name: c.Name, source: source})
+			c.URL = strings.TrimSpace(c.URL)
+			collectionURL, err := validateAccountCollectionURL(c.URL, serverURL)
+			if err != nil {
+				return fmt.Errorf("accounts[%d] (%s): calendars[%d] (%s): %w", i, e.Name, j, c.Name, err)
+			}
+			c.URL = collectionURL
+			c.Color = strings.TrimSpace(c.Color)
+			if c.Color != "" {
+				if err := model.ValidateHexColor(c.Color); err != nil {
+					return fmt.Errorf("accounts[%d] (%s): calendars[%d] (%s): %w", i, e.Name, j, c.Name, err)
+				}
+				c.Color = model.NormalizeHexColor(c.Color)
+			}
+			c.Description = strings.TrimSpace(c.Description)
+		}
+	}
+	return nil
+}
+
+func resolveAccountSecretPath(field, raw string) (string, error) {
+	if strings.HasPrefix(raw, "~") && !fsutil.IsAbsOrHome(raw) {
+		return "", fmt.Errorf("%s %q: %w", field, raw, fsutil.ErrOtherUserHome)
+	}
+	if !fsutil.IsAbsOrHome(raw) {
+		return "", fmt.Errorf("%s %q must be absolute, or be ~ or start with ~/", field, raw)
+	}
+	resolved, err := fsutil.ExpandHome(raw)
+	if err != nil {
+		return "", fmt.Errorf("%s %q: %w", field, raw, err)
+	}
+	return resolved, nil
+}
+
+func validateAccountServerURL(raw string, allowInsecure bool) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse server URL: %w", err)
+	}
+	if parsed.Scheme == "" || parsed.Host == "" {
+		return "", fmt.Errorf("server URL must include scheme and host")
+	}
+	if parsed.Scheme != "https" && (!allowInsecure || parsed.Scheme != "http") {
+		return "", fmt.Errorf("server URL must use HTTPS; allow_insecure is required for HTTP")
+	}
+	if parsed.User != nil {
+		return "", fmt.Errorf("server URL must not include credentials")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("server URL must not include query or fragment")
+	}
+	return parsed.String(), nil
+}
+
+func validateAccountCollectionURL(raw, serverURL string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse collection URL: %w", err)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", fmt.Errorf("collection URL must use HTTP or HTTPS")
+	}
+	if parsed.Host == "" {
+		return "", fmt.Errorf("collection URL must include a host")
+	}
+	if parsed.User != nil {
+		return "", fmt.Errorf("collection URL must not include credentials")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("collection URL must not include query or fragment")
+	}
+	server, err := url.Parse(serverURL)
+	if err != nil {
+		return "", fmt.Errorf("parse server URL: %w", err)
+	}
+	if !strings.EqualFold(server.Scheme, parsed.Scheme) || !strings.EqualFold(server.Host, parsed.Host) {
+		return "", fmt.Errorf("collection URL must be on the same origin as the account server")
+	}
+	return parsed.String(), nil
 }
 
 // ErrSMTPPasswordSourceConflict reports a config that sets both an SMTP

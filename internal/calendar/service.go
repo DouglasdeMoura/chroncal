@@ -42,6 +42,9 @@ type Service struct {
 	// calendar again on the next launch.
 	declared   map[string]bool
 	declaredMu sync.RWMutex
+	// accountDeclared reports whether an [[accounts]] entry of config.toml
+	// declares a calendar name. app.New wires it to account.Service.IsDeclaredCalendar.
+	accountDeclared func(name string) bool
 }
 
 func NewService(db *sql.DB, q *storage.Queries) *Service {

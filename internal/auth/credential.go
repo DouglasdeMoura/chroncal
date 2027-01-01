@@ -27,8 +27,15 @@ type Credential struct {
 	// password on its first standard-output line. The credential store keeps
 	// the command, never the password. Password and PasswordCommand are
 	// mutually exclusive.
-	PasswordCommand    string `json:"password_cmd,omitempty"`
-	AccessToken        string `json:"access_token,omitempty"`
+	PasswordCommand string `json:"password_cmd,omitempty"`
+	// PasswordFile holds the path to a file whose first line is the basic-auth
+	// password. The credential store keeps the path, never the secret. It is
+	// mutually exclusive with Password and PasswordCommand.
+	PasswordFile string `json:"password_file,omitempty"`
+	AccessToken  string `json:"access_token,omitempty"`
+	// BearerTokenFile holds the path to a file whose first line is the bearer
+	// access token. The credential store keeps the path, never the token.
+	BearerTokenFile    string `json:"bearer_token_file,omitempty"`
 	RefreshToken       string `json:"refresh_token,omitempty"`
 	TokenExpiry        string `json:"token_expiry,omitempty"` // RFC 3339
 	AccountFingerprint string `json:"account_fingerprint,omitempty"`
@@ -243,6 +250,9 @@ func (s *KeyringStore) Set(cred Credential) error {
 	if err := cred.ValidatePasswordSources(); err != nil {
 		return err
 	}
+	if err := cred.ValidateTokenSources(); err != nil {
+		return err
+	}
 	data, err := json.Marshal(cred)
 	if err != nil {
 		return fmt.Errorf("marshal credential: %w", err)
@@ -322,6 +332,9 @@ func (s *PlaintextFileStore) Set(cred Credential) error {
 // it without a second line. Set wraps it with the warning.
 func (s *PlaintextFileStore) write(cred Credential) (string, error) {
 	if err := cred.ValidatePasswordSources(); err != nil {
+		return "", err
+	}
+	if err := cred.ValidateTokenSources(); err != nil {
 		return "", err
 	}
 	data, err := json.MarshalIndent(cred, "", "  ")

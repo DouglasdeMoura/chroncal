@@ -848,8 +848,8 @@ to stderr.`,
 			}
 			// A declared calendar is refused before any prompt, so the
 			// user never confirms a delete that the service then refuses.
-			if a.Calendars.IsDeclared(cal.Name) {
-				return fmt.Errorf("calendar %q: %w", cal.Name, calendarpkg.ErrDeclaredCalendar)
+			if err := a.Calendars.CheckDeclaredMutable(cal.Name); err != nil {
+				return err
 			}
 			eventCount, err := a.Queries.CountEventsByCalendar(ctx, id)
 			if err != nil {

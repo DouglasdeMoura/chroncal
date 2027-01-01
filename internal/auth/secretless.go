@@ -11,8 +11,9 @@ import (
 var ErrPlaintextRequired = errors.New("no secure credential store is available")
 
 // HasStoredSecret reports whether the credential carries secret material that
-// the store must keep. A password command is not secret material: the store
-// keeps the command, and chroncal runs it for each connection. Every non-empty
+// the store must keep. A password command or a secret file path is not secret
+// material: the store keeps the command or path, and chroncal reads the secret
+// for each connection. Every non-empty
 // secret counts, even a whitespace-only password: the store would still write
 // it to disk.
 func (c Credential) HasStoredSecret() bool {

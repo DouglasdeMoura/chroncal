@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -543,5 +545,72 @@ func testReplyWithoutExpiresInRefreshesOnce(t *testing.T, storedExpiry string) {
 	}
 	if persisted.TokenExpiry != "" {
 		t.Fatalf("persisted TokenExpiry = %q, want empty", persisted.TokenExpiry)
+	}
+}
+
+func TestHTTPClientFromCredential_BasicPasswordFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(path, []byte("file-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var gotUser, gotPassword string
+	var gotOK bool
+	prev := defaultHTTPClient
+	defaultHTTPClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		gotUser, gotPassword, gotOK = r.BasicAuth()
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(http.NoBody), Header: make(http.Header), Request: r}, nil
+	})}
+	t.Cleanup(func() { defaultHTTPClient = prev })
+	httpClient, err := httpClientFromCredential(auth.Credential{
+		Username:     "alice",
+		PasswordFile: path,
+	}, nil)
+	if err != nil {
+		t.Fatalf("httpClientFromCredential: %v", err)
+	}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://example.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := httpClient.Do(req); err != nil {
+		t.Fatalf("Do: %v", err)
+	} else {
+		resp.Body.Close()
+	}
+	if !gotOK || gotUser != "alice" || gotPassword != "file-secret" {
+		t.Errorf("BasicAuth = (%q, %q, %v), want alice/file-secret", gotUser, gotPassword, gotOK)
+	}
+}
+
+func TestHTTPClientFromCredential_BearerTokenFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte("file-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prev := defaultHTTPClient
+	var gotAuth string
+	defaultHTTPClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		gotAuth = r.Header.Get("Authorization")
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(http.NoBody), Header: make(http.Header), Request: r}, nil
+	})}
+	t.Cleanup(func() { defaultHTTPClient = prev })
+	httpClient, err := httpClientFromCredential(auth.Credential{
+		Username:        "alice",
+		BearerTokenFile: path,
+	}, nil)
+	if err != nil {
+		t.Fatalf("httpClientFromCredential: %v", err)
+	}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://example.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := httpClient.Do(req); err != nil {
+		t.Fatalf("Do: %v", err)
+	} else {
+		resp.Body.Close()
+	}
+	if gotAuth != "Bearer file-token" {
+		t.Errorf("Authorization = %q, want Bearer file-token", gotAuth)
 	}
 }

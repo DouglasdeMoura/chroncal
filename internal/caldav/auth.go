@@ -34,10 +34,14 @@ func httpClientFromCredential(cred auth.Credential, persist func(auth.Credential
 	tokens := newTokenSource(cred, persist)
 	cred = tokens.cred
 	switch {
-	case cred.AccessToken != "":
+	case cred.HasBearerSource():
+		accessToken, err := cred.ResolveAccessToken()
+		if err != nil {
+			return nil, err
+		}
 		httpClient := &oauth2HTTPClient{
 			inner:       defaultHTTPClient,
-			accessToken: cred.AccessToken,
+			accessToken: accessToken,
 		}
 		if cred.TokenExpiry != "" {
 			if expiry, err := time.Parse(time.RFC3339, cred.TokenExpiry); err == nil {
@@ -50,9 +54,9 @@ func httpClientFromCredential(cred auth.Credential, persist func(auth.Credential
 			httpClient.finalSave = tokens.finalSave
 		}
 		return httpClient, nil
-	case cred.Password != "" || cred.HasPasswordCommand():
-		// Resolve the password here. A password command keeps the secret out
-		// of the keyring, so it exists only in this client.
+	case cred.HasPasswordSource():
+		// Resolve the password here. A password file or command keeps the
+		// secret out of the keyring, so it exists only in this client.
 		password, err := cred.ResolvePassword(context.Background())
 		if err != nil {
 			return nil, err

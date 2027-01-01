@@ -9,11 +9,11 @@ import (
 	"github.com/douglasdemoura/chroncal/internal/secretcmd"
 )
 
-// ErrPasswordSourceConflict reports a credential that holds both a password
-// and a password command. Two sources hide which secret the program sends,
-// so every write path rejects the pair.
+// ErrPasswordSourceConflict reports a credential that holds more than one
+// basic-auth password source. Two sources hide which secret the program
+// sends, so every write path rejects the pair.
 var ErrPasswordSourceConflict = errors.New(
-	"a password and a password command are mutually exclusive; set only one")
+	"a password, a password command, and a password file are mutually exclusive; set only one")
 
 // HasPasswordCommand reports whether the credential resolves its basic-auth
 // password from a command.
@@ -21,10 +21,33 @@ func (c Credential) HasPasswordCommand() bool {
 	return strings.TrimSpace(c.PasswordCommand) != ""
 }
 
+// HasPasswordFile reports whether the credential resolves its basic-auth
+// password from a file.
+func (c Credential) HasPasswordFile() bool {
+	return strings.TrimSpace(c.PasswordFile) != ""
+}
+
+// HasPasswordSource reports whether the credential carries any basic-auth
+// password source. A literal password keeps its exact value, including
+// whitespace; only the command and file references ignore surrounding space.
+func (c Credential) HasPasswordSource() bool {
+	return c.Password != "" || c.HasPasswordCommand() || c.HasPasswordFile()
+}
+
 // ValidatePasswordSources reports a conflict between the two basic-auth
 // password sources. Call it before a write to the credential store.
 func (c Credential) ValidatePasswordSources() error {
-	if strings.TrimSpace(c.Password) != "" && c.HasPasswordCommand() {
+	count := 0
+	if c.Password != "" {
+		count++
+	}
+	if c.HasPasswordCommand() {
+		count++
+	}
+	if c.HasPasswordFile() {
+		count++
+	}
+	if count > 1 {
 		return ErrPasswordSourceConflict
 	}
 	return nil
@@ -39,6 +62,9 @@ func (c Credential) ValidatePasswordSources() error {
 func (c Credential) ResolvePassword(ctx context.Context) (string, error) {
 	if err := c.ValidatePasswordSources(); err != nil {
 		return "", err
+	}
+	if c.HasPasswordFile() {
+		return ReadSecretFile(c.PasswordFile)
 	}
 	if !c.HasPasswordCommand() {
 		return c.Password, nil

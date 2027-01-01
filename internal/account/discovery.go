@@ -38,6 +38,9 @@ func (s *Service) DiscoverWithCredential(ctx context.Context, accountID int64, r
 	if err != nil {
 		return Discovery{}, fmt.Errorf("get account: %w", err)
 	}
+	if err := s.refuseDeclared(configured.Name); err != nil {
+		return Discovery{}, err
+	}
 	fingerprint := configured.CredentialFingerprint()
 	// Capture the credential through the compensation type. The rollback then
 	// puts it back instead of writing it again. A host with no keyring refuses

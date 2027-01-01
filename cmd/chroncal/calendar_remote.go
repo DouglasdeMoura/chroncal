@@ -102,11 +102,13 @@ func connectCalendarRemote(ctx context.Context, a *app.App, cal calendarpkg.Cale
 	// bearer token, or OAuth access token.
 	metaPassword := cred.Password
 	switch {
-	case cred.AccessToken != "":
-		metaPassword = cred.AccessToken
-	case cred.HasPasswordCommand():
-		// The metadata fetch stays best effort. A password command that
-		// fails leaves the color unset. The next sync reports the failure.
+	case cred.HasBearerSource():
+		if resolved, resolveErr := cred.ResolveAccessToken(); resolveErr == nil {
+			metaPassword = resolved
+		}
+	case cred.HasPasswordSource():
+		// The metadata fetch stays best effort. A password command or file
+		// that fails leaves the color unset. The next sync reports the failure.
 		if resolved, resolveErr := cred.ResolvePassword(ctx); resolveErr == nil {
 			metaPassword = resolved
 		}

@@ -39,6 +39,9 @@ func (s *Service) ReconcileSelection(
 	if err != nil {
 		return SelectionResult{}, fmt.Errorf("get discovery account: %w", err)
 	}
+	if err := s.refuseDeclared(configured.Name); err != nil {
+		return SelectionResult{}, err
+	}
 	if configured.CredentialFingerprint() != discovery.Account.CredentialFingerprint() {
 		return SelectionResult{}, fmt.Errorf("%w: account connection changed", ErrSelectionStale)
 	}

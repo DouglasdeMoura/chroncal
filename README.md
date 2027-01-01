@@ -30,6 +30,7 @@ chroncal keeps your calendar data local and portable. The data follows the calen
 - **Full CLI** for scripts and automation
 - **iCal import/export** with broad RFC 5545 coverage (VEVENT, VTODO, VJOURNAL, VALARM, VTIMEZONE)
 - **CalDAV sync** with collection discovery, selective imports, access metadata, conflict resolution, sync health, and Google re-auth
+- **Declarative accounts and calendars** in `config.toml`, with credential files suitable for sops-nix and similar secret tools
 - **Free/busy queries** from local data or remote CalDAV `VFREEBUSY` reports
 - **Recurring events and todos** via RRULE, RDATE, and EXDATE
 - **Recurring journals** via RRULE, RDATE, and EXDATE
@@ -493,7 +494,7 @@ Chroncal keeps an account credential in the OS keyring: GNOME Keyring or KWallet
 
 Many terminal setups run no keyring. A tiling window manager such as sway is a common example. You have three options on such a host.
 
-**Option 1 — Use a password command (no opt-in).** The credential holds the command, never the password. The command must get the password from your password manager. Chroncal runs the command at each sync and reads the password from your password manager. This needs no keyring and no flag:
+**Option 1 — Use a password command or a secret file (no opt-in).** The credential holds the command or the file path, never the secret. A command must get the password from your password manager; chroncal runs it at each sync. A secret file holds the secret on its first line; an [[accounts]] entry of `config.toml` names the file with `password_file` or `bearer_token_file`. Chroncal reads the file at each discovery and sync. Both need no keyring and no flag:
 
 ```bash
 chroncal account add "Nextcloud" \
@@ -501,7 +502,7 @@ chroncal account add "Nextcloud" \
     --password-cmd "pass show caldav/nextcloud"
 ```
 
-The TUI offers the same field. Open **Calendars**, then **+ Add**, then **Add Account…**, and fill **Password cmd** instead of **Password**. See [Command-retrieved passwords](#command-retrieved-passwords).
+The TUI offers the same field. Open **Calendars**, then **+ Add**, then **Add Account…**, and fill **Password cmd** instead of **Password**. See [Command-retrieved passwords](#command-retrieved-passwords) and [Secret files](#secret-files).
 
 **Option 2 — Install a keyring provider.** On Linux, install `libsecret` and `gnome-keyring` (or KWallet). Start the daemon with your session. Chroncal then finds the keyring with no configuration.
 
@@ -527,12 +528,14 @@ What needs the opt-in, and what does not:
 | Credential | Keyring absent, no opt-in |
 |---|---|
 | Basic auth with `--password-cmd` | Works. The file holds the command, not the password. |
+| Basic auth with `password_file` | Works. The store holds the file path, not the password. |
+| Bearer auth with `bearer_token_file` | Works. The store holds the file path, not the token. |
 | Basic auth with a password | Refused for a new account. |
 | Bearer token | Refused for a new account. |
 | OAuth 2.0 (Google) | Refused for a new account. Chroncal does not open the browser. |
 | A credential an earlier run wrote | Read and rewritten in place. Sync, discovery, and free/busy keep working. |
 
-The last row wins over the three above it. An account whose file already holds a secret keeps that permission: you can rotate its password, reconnect it, and refresh its OAuth token with no keyring and no opt-in. Chroncal refuses a secret only where it would put a **new** one on the disk.
+The last row wins over the earlier rows. An account whose file already holds a secret keeps that permission: you can rotate its password, reconnect it, and refresh its OAuth token with no keyring and no opt-in. Chroncal refuses a secret only where it would put a **new** one on the disk.
 
 Each refusal names the three remedies above. Chroncal refuses before it does the work, but the two front ends ask you for the secret at different times:
 
@@ -1134,6 +1137,7 @@ Configuration loads in this order of precedence:
 | `ui.confirm_quit` | Set to `false` to make `q` and `ctrl+c` quit at once. The default `true` shows the "Quit chroncal?" prompt first. | `true` |
 | `keys.<action>` | Keys for one TUI action, as a list. See [TUI key bindings](#tui-key-bindings). Only the config file sets this table. | (built-in keys) |
 | `calendars` | Declared local calendars, as an array of tables. See [Declared calendars](#declared-calendars). Only the config file sets this table. | (empty) |
+| `accounts` | Declared CalDAV accounts, their calendars, and credential sources. See [Declared accounts](#declared-accounts). Only the config file sets this table. | (empty) |
 | `soft_delete.purge_days` | Days to keep soft-deleted rows before the background purge. `0` disables automatic purge. | `30` |
 | `alarms.default` | Default alarms for events without alarms, as a list of trigger specs (`"-PT30M"`, `"AUDIO:-PT5M"`). See [Default alarms](#default-alarms). Never syncs back to the server. | (empty — off) |
 | `alarms.skip_all_day` | Exclude all-day events from default alarms. | `false` |
@@ -1144,7 +1148,7 @@ Configuration loads in this order of precedence:
 | `security.allow_unsafe_alarm_audio_attach` | Allow AUDIO alarms to attach arbitrary URIs. Off by default. | `false` |
 | `security.allow_unsafe_alarm_email_attendees` | Allow EMAIL alarms to send to unverified attendee addresses. Off by default. | `false` |
 
-Every key except the `[keys]` table and the `[[calendars]]` table is also available as an environment variable (`CHRONCAL_` prefix, dots become underscores). Examples: `CHRONCAL_UI_THEME`, `CHRONCAL_UI_WEEK_START`, `CHRONCAL_UI_LIST_FORMAT`, `CHRONCAL_UI_EVENT_LIST_DAYS`, `CHRONCAL_UI_CONFIRM_QUIT`, `CHRONCAL_SOFT_DELETE_PURGE_DAYS`, `CHRONCAL_SYNC_INTERVAL`.
+Every key except the `[keys]`, `[[calendars]]`, and `[[accounts]]` tables is also available as an environment variable (`CHRONCAL_` prefix, dots become underscores). Examples: `CHRONCAL_UI_THEME`, `CHRONCAL_UI_WEEK_START`, `CHRONCAL_UI_LIST_FORMAT`, `CHRONCAL_UI_EVENT_LIST_DAYS`, `CHRONCAL_UI_CONFIRM_QUIT`, `CHRONCAL_SOFT_DELETE_PURGE_DAYS`, `CHRONCAL_SYNC_INTERVAL`.
 
 ### Declared calendars
 
@@ -1180,11 +1184,81 @@ chroncal applies the entries on every launch:
 
 An entry without a `name`, two entries with one `name`, a `color` that is not `#RRGGBB`, or a relative `path` stops every command with an error. Fix the file, then run the command again.
 
-The table declares local calendars only. chroncal skips an entry whose `name` belongs to a calendar of a CalDAV account, or whose `name` matches several calendars in another case. The skip gives a warning on stderr and a line in the log file. A calendar with a `path` cannot take a CalDAV link. A CalDAV account holds a credential, so it stays in `chroncal account add`. To feed a calendar from a CalDAV server through the table:
+The table declares local calendars only. chroncal skips an entry whose `name` belongs to a calendar of a CalDAV account, or whose `name` matches several calendars in another case. The skip gives a warning on stderr and a line in the log file. A calendar with a `path` cannot take a CalDAV link. A CalDAV account and its collections are declared with the `[[accounts]]` table instead (see [Declared accounts](#declared-accounts)). To feed a calendar from a CalDAV server through the local table:
 
 1. Sync the collections to a directory with a tool such as [pimsync](https://pimsync.whynothugo.nl/).
 2. Declare the directory with `path`.
 3. Run `chroncal ical import` after each sync pass.
+
+### Declared accounts
+
+The `[[accounts]]` table in `config.toml` declares CalDAV accounts, their calendars, and where their credentials come from. A tool such as home-manager can generate the whole account setup from one source, and a secret tool such as sops-nix can materialize the credential file at runtime. Each account has these keys:
+
+| Key | Description |
+|-----|-------------|
+| `name` | The account name. Required. It is the key that ties the entry to the stored account. |
+| `server` | The CalDAV discovery endpoint. Required. It must include scheme and host. |
+| `username` | The user name. Required. |
+| `auth` | `basic` (default) or `bearer`. OAuth2 stays interactive because its refresh token needs a writable credential store. |
+| `allow_insecure` | Allow an `http` server URL. Default `false`. |
+| `password_file` | For `auth = "basic"`: path to a file whose first line is the password. Absolute or `~/...`. |
+| `bearer_token_file` | For `auth = "bearer"`: path to a file whose first line is the access token. Absolute or `~/...`. |
+
+Each account carries one or more `[[accounts.calendars]]` entries:
+
+| Key | Description |
+|-----|-------------|
+| `name` | The local calendar name. Required and unique across all calendars. |
+| `url` | The remote collection URL. Required. |
+| `color` | The hex color of the calendar, as `#RRGGBB`. |
+| `description` | The calendar description. |
+
+```toml
+[[accounts]]
+name = "radicale"
+server = "http://10.100.0.1:5232/"
+username = "koral"
+auth = "basic"
+allow_insecure = true
+password_file = "/home/koral/.config/sops-nix/secrets/chroncal/caldav-password"
+
+[[accounts.calendars]]
+name = "calendar"
+url = "http://10.100.0.1:5232/koral/calendar/"
+
+[[accounts]]
+name = "work-token"
+server = "https://cal.example.com/"
+username = "alice"
+auth = "bearer"
+bearer_token_file = "/run/user/1000/secrets.d/caldav-token"
+
+[[accounts.calendars]]
+name = "Work"
+url = "https://cal.example.com/alice/work/"
+color = "#0F766E"
+description = "Office"
+```
+
+chroncal applies the entries on every launch:
+
+- It creates a missing account and updates a stored `server`, `auth`, or `username` when the entry differs. A changed connection identity clears the sync health of its calendars.
+- It stores a credential record that holds the `password_file` or `bearer_token_file` source, never the secret itself. A credential file is read at discovery and at each sync, so rotating the file needs no command or restart. The record needs no OS keyring and no `security.allow_plaintext`: it holds no secret.
+- It creates a missing declared calendar and links it to the account and collection. An entry that names an existing calendar that another account links, or a local calendar that is not linked to this account, becomes a warning and is skipped. chroncal never adopts, relinks, or deletes such a calendar.
+- It updates a stored `url` when the entry differs. A changed collection clears the old sync state and marks the local items for upload. It updates a stored `color` or `description` when the entry gives one; an empty value keeps the stored value.
+- It never deletes an account or a calendar. A declared account refuses `account remove`, `account calendars set`, `account credentials`, and a rename. A declared calendar refuses a rename, a delete, and a link change, in the CLI and in the TUI. Remove the entry from the file first.
+- An account name is exact and unique (case-insensitive). Every command stops with an error when:
+  - two entries share one name;
+  - a required field is missing;
+  - a secret path is relative;
+  - a collection URL is invalid or on another origin than the account server;
+  - a calendar name clashes with another declared calendar.
+
+  Fix the file, then run the command again.
+- A conflict with an existing calendar or a collection that another calendar links is a warning on stderr and a line in the log file. The other entries still apply.
+- A `[[calendars]]` entry and a `[[accounts.calendars]]` entry cannot share a calendar name. Use `[[accounts.calendars]]` for a CalDAV-backed calendar and `[[calendars]]` for a local one.
+
+An entry without a credential file, or a file that is missing when chroncal reads it, gives a clear error. Error messages name the path, never the secret. Declarative accounts keep secrets in files only: `password_cmd` is not part of `[[accounts]]`. Interactive `chroncal account add --password-cmd` still works for accounts the table does not name. A `password_file` and a `bearer_token_file` conflict with the wrong `auth` value; a saved access token and a `bearer_token_file` are mutually exclusive. The `[[accounts]]` table declares accounts only; it does not manage interactive accounts.
 
 ### TUI themes
 
@@ -1332,6 +1406,15 @@ Chroncal reads a basic-auth secret from these sources, in this order:
 A command source plus `CHRONCAL_PASSWORD` is an error.
 
 In the TUI, the Add Account form and the Update Credentials dialog show a Password cmd field next to Password. Fill one field, not both. Bearer auth and OAuth ignore the command field.
+
+### Secret files
+
+An account credential can point to a file instead of running a command or storing a secret. A declared account uses `password_file` for `auth = "basic"` and `bearer_token_file` for `auth = "bearer"`; commands are only for interactive accounts (`--password-cmd`). See [Declared accounts](#declared-accounts).
+
+- The secret is the first line of the file. The line terminator is stripped. A file that cannot be read, or whose first line is blank, gives an error that names the path and never the content.
+- The path must be absolute or start with `~/`. A tool such as sops-nix or systemd credentials can materialize the file at runtime; the Nix store and `config.toml` hold only the path.
+- The credential store keeps the path, never the secret. It needs no OS keyring and no `--allow-plaintext`. Chroncal reads the file at discovery and at each sync, so changing the file changes the password or token on the next operation.
+- A password, a password command, and a password file are mutually exclusive. An access token and a bearer token file are mutually exclusive. Every write path rejects a conflicting pair.
 
 ### Desktop notification backends
 

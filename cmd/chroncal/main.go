@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	accountpkg "github.com/douglasdemoura/chroncal/internal/account"
 	"github.com/douglasdemoura/chroncal/internal/alarm"
 	"github.com/douglasdemoura/chroncal/internal/app"
 	"github.com/douglasdemoura/chroncal/internal/caldav"
@@ -449,6 +450,50 @@ func initApp() (*app.App, error) {
 			config.SharedStateDirLogger().Warn("config [[calendars]]", "warning", w)
 			if !tuiOwnsTerminal {
 				fmt.Fprintf(os.Stderr, "chroncal: warning: [[calendars]]: %s\n", safeText(w))
+			}
+		}
+	}
+	// Apply the [[accounts]] entries. They declare CalDAV accounts, their
+	// calendars, and the source of their credential (a file path, never a
+	// secret). The apply is idempotent, so it runs on every launch and keeps
+	// the database and the credential source in step with the file.
+	if len(cfg.Accounts) > 0 {
+		declared := make([]accountpkg.DeclaredAccount, 0, len(cfg.Accounts))
+		for _, acct := range cfg.Accounts {
+			cals := make([]accountpkg.DeclaredAccountCalendar, 0, len(acct.Calendars))
+			for _, c := range acct.Calendars {
+				cals = append(cals, accountpkg.DeclaredAccountCalendar{
+					Name:        c.Name,
+					URL:         c.URL,
+					Color:       c.Color,
+					Description: c.Description,
+				})
+			}
+			declared = append(declared, accountpkg.DeclaredAccount{
+				Name:            acct.Name,
+				ServerURL:       acct.Server,
+				Username:        acct.Username,
+				AuthType:        acct.Auth,
+				AllowInsecure:   acct.AllowInsecure,
+				PasswordFile:    acct.PasswordFile,
+				BearerTokenFile: acct.BearerTokenFile,
+				Calendars:       cals,
+			})
+		}
+		credStore, err := newCalendarCredentialStore(a.CredentialNamespace, a.PreviousCredentialNamespaces, a.MigrateLegacyCredentials, a.AllowPlaintext)
+		if err != nil {
+			a.Close()
+			return nil, fmt.Errorf("open credential store for [[accounts]]: %w", err)
+		}
+		warnings, err := a.Accounts.Apply(context.Background(), declared, credStore)
+		if err != nil {
+			a.Close()
+			return nil, fmt.Errorf("apply [[accounts]] from config: %w", err)
+		}
+		for _, w := range warnings {
+			config.SharedStateDirLogger().Warn("config [[accounts]]", "warning", w)
+			if !tuiOwnsTerminal {
+				fmt.Fprintf(os.Stderr, "chroncal: warning: [[accounts]]: %s\n", safeText(w))
 			}
 		}
 	}

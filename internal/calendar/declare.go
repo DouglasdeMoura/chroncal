@@ -33,6 +33,12 @@ type Declared struct {
 var ErrDeclaredCalendar = model.NewInputError(
 	"a [[calendars]] entry in config.toml declares this calendar, so it keeps its name and stays local; remove the entry first")
 
+// ErrDeclaredAccountCalendar reports a rename, a delete, or a link change of a
+// calendar that an [[accounts]] entry of config.toml declares. The account
+// entry manages the name and the remote link. The user changes the entry first.
+var ErrDeclaredAccountCalendar = model.NewInputError(
+	"an [[accounts]] entry in config.toml declares this calendar; change the config entry first")
+
 // ErrDeclaredRemote reports a [[calendars]] entry whose name matches a
 // calendar that a CalDAV account owns. The table declares local calendars
 // only. An apply would push the declared color to the server and feed the
@@ -120,6 +126,23 @@ func (s *Service) IsDeclared(name string) bool {
 	return s.declared[name]
 }
 
+// SetAccountDeclaredGuard installs the check for calendars declared by an
+// [[accounts]] entry of config.toml. account.Service.Apply updates the set on
+// every launch. app.New wires it to account.Service.IsDeclaredCalendar.
+func (s *Service) SetAccountDeclaredGuard(declared func(name string) bool) {
+	s.declaredMu.Lock()
+	defer s.declaredMu.Unlock()
+	s.accountDeclared = declared
+}
+
+// IsAccountDeclared reports whether an [[accounts]] entry declares a calendar
+// with that name.
+func (s *Service) IsAccountDeclared(name string) bool {
+	s.declaredMu.RLock()
+	defer s.declaredMu.RUnlock()
+	return s.accountDeclared != nil && s.accountDeclared(name)
+}
+
 // setDeclared replaces the bound names.
 func (s *Service) setDeclared(names map[string]bool) {
 	s.declaredMu.Lock()
@@ -129,9 +152,18 @@ func (s *Service) setDeclared(names map[string]bool) {
 
 // refuseDeclared returns ErrDeclaredCalendar when Apply bound an entry to
 // a calendar with that name.
+// CheckDeclaredMutable reports whether a calendar is managed by a config entry
+// that refuses a rename, a delete, or a link change.
+func (s *Service) CheckDeclaredMutable(name string) error {
+	return s.refuseDeclared(name)
+}
+
 func (s *Service) refuseDeclared(name string) error {
 	if s.IsDeclared(name) {
 		return fmt.Errorf("calendar %q: %w", name, ErrDeclaredCalendar)
+	}
+	if s.IsAccountDeclared(name) {
+		return fmt.Errorf("calendar %q: %w", name, ErrDeclaredAccountCalendar)
 	}
 	return nil
 }
@@ -143,6 +175,9 @@ func (s *Service) refuseDeclared(name string) error {
 // once the rename commits (rebindDeclared). The guard moves only after
 // the commit, so a rename that fails leaves it on the stored name.
 func (s *Service) checkDeclaredRename(from, to string) (rebind bool, err error) {
+	if s.IsAccountDeclared(from) && from != to {
+		return false, fmt.Errorf("calendar %q: %w", from, ErrDeclaredAccountCalendar)
+	}
 	if !s.IsDeclared(from) {
 		return false, nil
 	}
@@ -206,7 +241,13 @@ func StaysLocal(name, localPath string, declared func(name string) bool) error {
 // before it writes any other field of the calendar, so a refusal costs no
 // prompt, no network request, and no partial update.
 func (s *Service) CheckLinkable(cal Calendar) error {
-	return StaysLocal(cal.Name, cal.LocalPath, s.IsDeclared)
+	if err := StaysLocal(cal.Name, cal.LocalPath, s.IsDeclared); err != nil {
+		return err
+	}
+	if s.IsAccountDeclared(cal.Name) {
+		return fmt.Errorf("calendar %q: %w", cal.Name, ErrDeclaredAccountCalendar)
+	}
+	return nil
 }
 
 // FindByName returns the calendar with that name. An exact match wins. One

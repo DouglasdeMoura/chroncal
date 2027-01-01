@@ -22,8 +22,12 @@ func (s *Service) Import(ctx context.Context, discovery Discovery, selectedPaths
 	}
 	defer release()
 
-	if _, err := s.q.GetAccount(ctx, discovery.Account.ID); err != nil {
+	discoveredAccount, err := s.q.GetAccount(ctx, discovery.Account.ID)
+	if err != nil {
 		return ImportResult{}, fmt.Errorf("get discovery account: %w", err)
+	}
+	if err := s.refuseDeclared(discoveredAccount.Name); err != nil {
+		return ImportResult{}, err
 	}
 	byPath := make(map[string]DiscoveredCalendar, len(discovery.Calendars))
 	for _, item := range discovery.Calendars {

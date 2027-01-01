@@ -22,21 +22,26 @@ func RotationCredential(base Credential, secret, secretCommand string, bearer bo
 	cred := base
 	if bearer {
 		cred.AccessToken = secret
+		cred.BearerTokenFile = ""
 		cred.RefreshToken = ""
 		cred.TokenExpiry = ""
 		cred.Password = ""
 		cred.PasswordCommand = ""
+		cred.PasswordFile = ""
 		return cred
 	}
 	cred.AccessToken = ""
+	cred.BearerTokenFile = ""
 	cred.RefreshToken = ""
 	cred.TokenExpiry = ""
 	if secretCommand != "" {
 		cred.Password = ""
+		cred.PasswordFile = ""
 		cred.PasswordCommand = secretCommand
 		return cred
 	}
 	cred.Password = secret
 	cred.PasswordCommand = ""
+	cred.PasswordFile = ""
 	return cred
 }

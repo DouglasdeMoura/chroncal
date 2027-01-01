@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/douglasdemoura/chroncal/internal/auth"
 	"github.com/douglasdemoura/chroncal/internal/caldav"
@@ -31,6 +32,10 @@ type Service struct {
 	// a calendar, and a discovery does not relink it. app.New wires it to
 	// calendar.Service.IsDeclared. A nil value declares nothing.
 	declared func(name string) bool
+	// declaredMu guards the maps of names that [[accounts]] entries bind.
+	declaredMu        sync.RWMutex
+	declaredAccounts  map[string]bool
+	declaredCalendars map[string]bool
 }
 
 func NewService(db *sql.DB, q *storage.Queries) *Service {
@@ -69,6 +74,16 @@ func (s *Service) Rename(ctx context.Context, id int64, name string) (Account, e
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Account{}, fmt.Errorf("account name is required")
+	}
+	existing, err := s.Get(ctx, id)
+	if err != nil {
+		return Account{}, fmt.Errorf("get account: %w", err)
+	}
+	if err := s.refuseDeclared(existing.Name); err != nil {
+		return Account{}, err
+	}
+	if err := s.refuseDeclared(name); err != nil {
+		return Account{}, err
 	}
 	if strings.HasPrefix(name, legacyHiddenPrefix) {
 		return Account{}, fmt.Errorf("account name uses reserved prefix %q", legacyHiddenPrefix)
@@ -124,6 +139,9 @@ func (s *Service) SetOrder(ctx context.Context, ids []int64) error {
 // If either side fails, the other is rolled back.
 func (s *Service) Create(ctx context.Context, params CreateParams, cred auth.Credential, store auth.CredentialStore) (Account, error) {
 	params.Name = strings.TrimSpace(params.Name)
+	if err := s.refuseDeclared(params.Name); err != nil {
+		return Account{}, err
+	}
 	params.Username = strings.TrimSpace(params.Username)
 	params.AuthType = strings.ToLower(strings.TrimSpace(params.AuthType))
 	serverURL, err := validateServerURL(params.ServerURL, params.AllowInsecure)
@@ -277,6 +295,9 @@ func (s *Service) storeCredentialLocked(ctx context.Context, accountID int64, ex
 	if err != nil {
 		return fmt.Errorf("get account: %w", err)
 	}
+	if err := s.refuseDeclared(account.Name); err != nil {
+		return err
+	}
 	if expectedFingerprint != "" && account.CredentialFingerprint() != expectedFingerprint {
 		return auth.ErrCredentialIdentityMismatch
 	}
@@ -331,6 +352,9 @@ func (s *Service) RemoveWithCalendars(
 	configured, err := s.Get(ctx, accountID)
 	if err != nil {
 		return RemoveResult{}, fmt.Errorf("get account: %w", err)
+	}
+	if err := s.refuseDeclared(configured.Name); err != nil {
+		return RemoveResult{}, err
 	}
 	prior, err := auth.CapturePriorCredential(store, accountID, configured.CredentialFingerprint())
 	if err != nil {
@@ -411,6 +435,9 @@ func (s *Service) Delete(ctx context.Context, accountID int64, store auth.Creden
 	account, err := s.q.GetAccount(ctx, accountID)
 	if err != nil {
 		return fmt.Errorf("get account: %w", err)
+	}
+	if err := s.refuseDeclared(account.Name); err != nil {
+		return err
 	}
 	prior, err := auth.CapturePriorCredential(store, accountID, auth.AccountFingerprint(
 		account.ServerUrl, account.AuthType, account.Username,
